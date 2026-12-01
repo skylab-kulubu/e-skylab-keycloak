@@ -3,7 +3,7 @@
   "apps": [
     {
       "client": "forms",
-      "name": "SkyForms",
+      "name": "Forms",
       "assignmentRequired": true,
       "roles": [
         "skyforms:access",
@@ -17,7 +17,7 @@
     },
     {
       "client": "skynotify",
-      "name": "SkyNotify",
+      "name": "Notify",
       "assignmentRequired": true,
       "roles": [
         "skynotify:access",

@@ -8,14 +8,14 @@
       "client": "forms",
       "roles": ["skyforms:access"],
       "display_name_tr": "Forms: yönetim paneli erişimi",
-      "description_tr": "SkyForms yönetim paneline girer, kendi formlarını yönetir (skyforms:access). Ekip liderleri bu rolü Leader grubundan alır."
+      "description_tr": "Forms yönetim paneline girer, kendi formlarını yönetir (skyforms:access). Ekip liderleri bu rolü Leader grubundan alır."
     },
     {
       "name": "FORMS-ALL",
       "client": "forms",
       "roles": ["skyforms:*"],
       "display_name_tr": "Forms: süper yönetici",
-      "description_tr": "SkyForms'ta her formu ve her yönetim ucunu kullanır (skyforms:*)."
+      "description_tr": "Forms'ta her formu ve her yönetim ucunu kullanır (skyforms:*)."
     },
     {
       "name": "PLACE-ADMIN",
@@ -35,56 +35,56 @@
       "name": "SKYNOTIFY-ACCESS",
       "client": "skynotify",
       "roles": ["skynotify:access"],
-      "display_name_tr": "SkyNotify: erişim",
-      "description_tr": "SkyNotify'a girer (skynotify:access); diğer SkyNotify rolleri bunun üstüne eklenir."
+      "display_name_tr": "Notify: erişim",
+      "description_tr": "Notify'a girer (skynotify:access); diğer Notify rolleri bunun üstüne eklenir."
     },
     {
       "name": "SKYNOTIFY-TEMPLATES-READ",
       "client": "skynotify",
       "roles": ["skynotify:templates:read"],
-      "display_name_tr": "SkyNotify: şablonları görür",
-      "description_tr": "SkyNotify şablonlarını görür (skynotify:templates:read)."
+      "display_name_tr": "Notify: şablonları görür",
+      "description_tr": "Notify şablonlarını görür (skynotify:templates:read)."
     },
     {
       "name": "SKYNOTIFY-TEMPLATE-WRITE",
       "client": "skynotify",
       "roles": ["skynotify:templates:write"],
-      "display_name_tr": "SkyNotify: şablon yazar",
-      "description_tr": "SkyNotify şablonlarını oluşturur ve değiştirir (skynotify:templates:write)."
+      "display_name_tr": "Notify: şablon yazar",
+      "description_tr": "Notify şablonlarını oluşturur ve değiştirir (skynotify:templates:write)."
     },
     {
       "name": "SKYNOTIFY-LISTS-READ",
       "client": "skynotify",
       "roles": ["skynotify:lists:read"],
-      "display_name_tr": "SkyNotify: listeleri görür",
-      "description_tr": "SkyNotify posta listelerini ve alıcılarını görür (skynotify:lists:read)."
+      "display_name_tr": "Notify: listeleri görür",
+      "description_tr": "Notify posta listelerini ve alıcılarını görür (skynotify:lists:read)."
     },
     {
       "name": "SKYNOTIFY-LISTS-WRITE",
       "client": "skynotify",
       "roles": ["skynotify:lists:write"],
-      "display_name_tr": "SkyNotify: liste yazar",
-      "description_tr": "SkyNotify posta listelerini oluşturur, değiştirir, alıcı ekler ve çıkarır (skynotify:lists:write)."
+      "display_name_tr": "Notify: liste yazar",
+      "description_tr": "Notify posta listelerini oluşturur, değiştirir, alıcı ekler ve çıkarır (skynotify:lists:write)."
     },
     {
       "name": "SKYNOTIFY-MAILS-READ",
       "client": "skynotify",
       "roles": ["skynotify:mails:read"],
-      "display_name_tr": "SkyNotify: gönderimleri görür",
-      "description_tr": "SkyNotify gönderimlerini görür, kuyruktaki alıcı adları, adresleri ve teslim durumu dahil (skynotify:mails:read)."
+      "display_name_tr": "Notify: gönderimleri görür",
+      "description_tr": "Notify gönderimlerini görür, kuyruktaki alıcı adları, adresleri ve teslim durumu dahil (skynotify:mails:read)."
     },
     {
       "name": "SKYNOTIFY-MAILS-WRITE",
       "client": "skynotify",
       "roles": ["skynotify:mails:write"],
-      "display_name_tr": "SkyNotify: gönderim yapar",
-      "description_tr": "SkyNotify'dan Mail onayı olmadan gönderim yapar (skynotify:mails:write)."
+      "display_name_tr": "Notify: gönderim yapar",
+      "description_tr": "Notify'dan Mail onayı olmadan gönderim yapar (skynotify:mails:write)."
     },
     {
       "name": "SKYNOTIFY-MAILS-APPROVE",
       "client": "skynotify",
       "roles": ["skynotify:mails:approve"],
-      "display_name_tr": "SkyNotify: gönderim onaylar",
+      "display_name_tr": "Notify: gönderim onaylar",
       "description_tr": "Mail onayı isteklerini onaylar ya da reddeder (skynotify:mails:approve, ADR-0031)."
     },
     {

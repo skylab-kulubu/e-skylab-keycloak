@@ -400,8 +400,11 @@ jq -e --arg text "$suppressions_text" '.[6].name == "skynotify:access" and .[6].
 jq -e --argjson before "$before" '.[6:10] | map(.id) == ($before[6:10] | map(.id))' <<<"$after" >/dev/null || fail 'a role id changed'
 
 role_groups="$REPOSITORY_ROOT/config/role-groups.json"
+# The rename writes the rule's text (SkyNotify); the file shows the plain name Notify (ADR 0091
+# addendum 2026-12-01), which the role-groups step writes over it afterwards.
 for name in SKYNOTIFY-ACCESS SKYNOTIFY-MAILS-WRITE SKYNOTIFY-TEMPLATE-WRITE; do
-  expected=$(jq -c --arg name "$name" '.groups[] | select(.name == $name) | {name, display_name_tr: [.display_name_tr], description_tr: [.description_tr]}' "$role_groups")
+  expected=$(jq -c --arg name "$name" '.groups[] | select(.name == $name)
+    | {name, display_name_tr: [.display_name_tr | gsub("Notify"; "SkyNotify")], description_tr: [.description_tr | gsub("Notify"; "SkyNotify")]}' "$role_groups")
   [[ -n $expected ]] || fail "config/role-groups.json has no $name"
   got=$(jq -c --arg name "$name" '[.[10:12][], .[19]][] | select(.name == $name) | {name, display_name_tr: .attributes.display_name_tr, description_tr: .attributes.description_tr}' <<<"$after")
   [[ $got == "$expected" ]] || fail "group $name is not what config/role-groups.json writes: $got (expected $expected)"

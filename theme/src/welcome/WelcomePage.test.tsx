@@ -62,9 +62,9 @@ describe("the e-SKY LAB landing page", () => {
     const apps = within(screen.getByRole("list", { name: "e-SKY LAB hesabıyla girilen uygulamalar" }));
     const expected: Array<[string, string]> = [
       ["Hesap Merkezi", "my.yildizskylab.com"],
-      ["SkyForms", "forms.yildizskylab.com"],
+      ["Forms", "forms.yildizskylab.com"],
       ["Yönetim paneli", "admin.yildizskylab.com"],
-      ["SkyNotify", "notify.yildizskylab.com"],
+      ["Notify", "notify.yildizskylab.com"],
       ["YıldızPlace", "place.yildizskylab.com"],
       ["Kulüp siteleri", "yildizskylab.com"]
     ];

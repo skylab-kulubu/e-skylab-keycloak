@@ -175,6 +175,12 @@ SCOPE_NAME=account-center-account-api
 CORE_SCOPE_NAME=account-center-core-claims
 SKYAPP_CLIENT_ID=skyapp
 SKYAPP_SCOPE_NAME=skyapp-account-center-audience
+# sky-app calls core with the person's own skyapp token (/v1/users/me, tickets, SkyPass, check-in,
+# media, team pages; core-backend docs/sky-app-team-workspace.md), and core wants aud core on every
+# Bearer. skyapp keeps its full scope, so a person gets aud core only through audience-resolve of a
+# core role (a Privileged group's); a member without one has none: a fixed Audience mapper, as
+# skyforms' and the sites'.
+SKYAPP_CORE_SCOPE_NAME=skyapp-core-audience
 # Login clients whose access token must name the API they call in aud (made by hand in
 # production first, adopted here by name; see reconcile_login_client_audience).
 FRONTEND_MAIN_CLIENT_ID=frontend-main
@@ -2782,6 +2788,10 @@ reconcile_skyapp_audience() {
   # token too, so that file must stay the skynotify audience alone.
   ensure_default_audience_scope "$SKYAPP_CLIENT_ID" "$skyapp_client_uuid" "$SKYNOTIFY_SCOPE_NAME" \
     "$CONFIG_DIR/skynotify-api-audience-mappers.json"
+  # core: sky-app's own scope (SKYAPP_CORE_SCOPE_NAME), one Audience mapper, access token and
+  # introspection only.
+  ensure_default_audience_scope "$SKYAPP_CLIENT_ID" "$skyapp_client_uuid" "$SKYAPP_CORE_SCOPE_NAME" \
+    "$CONFIG_DIR/skyapp-core-audience-mappers.json"
 }
 
 # A login client whose access token must carry the audience of the API it calls, for every

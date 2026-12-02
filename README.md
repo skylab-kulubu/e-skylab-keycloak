@@ -787,8 +787,10 @@ yalnız okur), `default-roles` (`broker/read-token`'ı varsayılan rolden ve onu
 ekiplere SkyForms, Leader gruplarına ve ALGOLAB'a SkyNotify "onaya gönder"; yedekli, işaretli, ikinci
 kez uygulanmaz). `KEYCLOAK_RECONCILE_CHECK=true` tam uzlaştırmanın ve `core-roles`'ın kuru koşusudur:
 her yazma `would kcadm …` satırıdır, hiçbir şey yazılmaz. `skyforms`'un token'ı `skyforms-core-audience`
-kapsamıyla `aud: core` taşır (Forms'un kişi seçicisi core'u kişinin token'ıyla çağırır). Ayrıntı:
-runbook §33.
+kapsamıyla `aud: core` taşır (Forms'un kişi seçicisi core'u kişinin token'ıyla çağırır); `skyapp`'inki de
+`skyapp-core-audience` kapsamıyla (sky-app core'u kişinin token'ıyla çağırır: `/v1/users/me`, biletler,
+SkyPass, yoklama; `skyapp` tam kapsamlıdır, `aud: core` yalnız core rolü olana audience-resolve'dan
+geliyordu). Ayrıntı: runbook §33.
 
 Etkinlik siteleri (ARTLAB, YıldızJam, SkyDays) da canlıdaki inscribed'ın tenant'larıdır (ADR-0056
 eki, 2026-10-03). Site istemcilerini (`frontend-artlab`, `frontend-yildizjam`, `frontend-skydays`)

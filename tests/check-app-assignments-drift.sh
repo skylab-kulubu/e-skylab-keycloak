@@ -27,6 +27,9 @@ seed() { # seed CLIENT ROLE NAMES
   seed_names[$1|$2]=" $3"
 }
 seed skynotify skynotify:mails:approve 'YK'
+# The News roles (icerik-platformu ticket 06): ADMIN and YK, write roles.
+seed core news:approve 'ADMIN YK'
+seed core news:manage 'ADMIN YK'
 seed skynotify skynotify:mails:write 'ADMIN YK'
 seed admin content:read 'ADMIN YK DK'
 # Not the code's set (content:write is ADMIN and YK): DK in the seed set of a write role, so that the
@@ -42,6 +45,7 @@ while IFS= read -r entry; do
   if [[ -n $entry ]]; then dk_write[$entry]=1; fi
 done <<<"$dk_write_roles"
 [[ -n ${dk_write["*|content:write"]:-} && -n ${dk_write["skynotify|skynotify:mails:approve"]:-} && -z ${dk_write["skynotify|skynotify:audit:read"]:-} \
+  && -n ${dk_write["core|news:approve"]:-} && -n ${dk_write["core|news:manage"]:-} \
   && -z ${dk_write["skynotify|skynotify:mails:read"]:-} && -z ${dk_write["skynotify|skynotify:access"]:-} ]] \
   || { printf 'app-assignments drift check failed: dk-read-only.sh --print-write-roles lacks its write roles or holds a SkyNotify read role of DK\n' >&2; exit 1; }
 
@@ -87,6 +91,10 @@ fazla BILGI /DK admin content:read
 fazla drift /UYELER/DK admin content:write
 fazla drift /DK/ALT admin content:write
 fazla drift /UYELER/DK skynotify skynotify:mails:write
+# The News roles: on YK the panel's after the seed; on DK always drift (a write role).
+fazla BILGI /UYELER/YK core news:approve
+fazla drift /UYELER/DK core news:approve
+fazla drift /DK/ALT core news:manage
 # The audit role: DK's own (a read role on DK and its sub-groups is the panel's after the seed); on
 # ADMIN or YK, who may open the content it records, drift (S2-fazla).
 fazla BILGI /UYELER/DK skynotify skynotify:audit:read

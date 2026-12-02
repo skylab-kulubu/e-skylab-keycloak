@@ -113,7 +113,7 @@ WRITE_ROLES=(
   'core|event:manage' 'core|season:manage' 'core|ticket:manage' 'core|ticket:validate'
   'core|competitor:manage' 'core|competition:manage' 'core|media:manage' 'core|media:private:read'
   'core|certificate:manage' 'core|users:manage' 'core|groups:manage' 'core|github:activity:read'
-  'core|url:moderator'
+  'core|url:moderator' 'core|news:approve' 'core|news:manage'
   '*|cms:access' '*|content:write' '*|client:admin'
   'skynotify|skynotify:announcements:send' 'skynotify|skynotify:templates:write' 'skynotify|skynotify:lists:write'
   'skynotify|skynotify:mails:write' 'skynotify|skynotify:mails:send' 'skynotify|skynotify:mails:approve'

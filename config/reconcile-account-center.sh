@@ -294,11 +294,11 @@ RABBITMQ_EVENTS=${KEYCLOAK_RABBITMQ_EVENTS:-keep}
 RABBITMQ_EVENT_LISTENER=keycloak-to-rabbitmq
 ACCOUNT_ROLE_ALLOWLIST=(manage-account view-profile manage-account-links)
 case $RECONCILE_ONLY in
-  '' | admin-panel-client | login-clients | core-roles | service-roles | first-broker-login | broker-flows | email-code-login | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
+  '' | admin-panel-client | login-clients | core-roles | service-roles | news-publisher | first-broker-login | broker-flows | email-code-login | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
   # The step's name before core's service roles became a list (core-internal-auth ticket 03).
   media-attach) RECONCILE_ONLY=service-roles ;;
   *)
-    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, first-broker-login, broker-flows, email-code-login, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
+    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, news-publisher, first-broker-login, broker-flows, email-code-login, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
     exit 2
     ;;
 esac
@@ -307,8 +307,8 @@ case $RECONCILE_CHECK in
   true)
     # The whole reconciliation (the reconciler identity) or one operator step that has a dry run.
     if [[ -n $RECONCILE_ONLY ]] \
-      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
-      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
+      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
+      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
       exit 2
     fi
     ;;
@@ -490,7 +490,7 @@ BASE_URL=$(normalize_account_center_base_url \
 # placeholder answers an empty list (an empty object for one resource or a mapping set, nothing in
 # CSV), so that a step goes on as if the thing were made and empty. Anything else is read live.
 CHECK_WRITES=false
-if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients)$ ) ]]; then
+if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher)$ ) ]]; then
   CHECK_WRITES=true
 fi
 CHECK_ID_PREFIX=checked-not-created-
@@ -3172,6 +3172,11 @@ reconcile_role_scope() {
 # reconciler identity deliberately lacks (ADR-0048's reason for manage-clients): its runs create
 # the roles and warn about unseeded ones; an operator seeds them by running this step alone with
 # their own kcadm session (KEYCLOAK_RECONCILE_ONLY=core-roles, runbook §19).
+# The News roles (icerik-platformu ticket 06, e-skylab ADR 0099): news:approve (YK's decision on a
+# News version: approve, send back, reject, narrow, feature) and news:manage (write, archive and
+# restore any team's and the club's News) are write roles like the others: seeded once to ADMIN and
+# YK, never to DK (ADR-0077; config/dk-read-only.sh counts them as write roles) and never to a Leader
+# group (a Leader's News rights come from core's leadership answer, not from a role).
 # DK reads and does not write (grup-yonetimi GY1, ticket 08; core-backend #244): the write roles go
 # to ADMIN and YK only, DK gets global:read (Entra's Global Reader), audit:read (Reports Reader, with
 # ADMIN and YK) and keeps url:access (its own short links, with ADMIN and YK). The write roles DK got before this change are marked as seeded, so no run takes
@@ -3195,6 +3200,8 @@ CORE_ROLE_DEFINITIONS=(
   'users:manage|Kullanıcıları görür ve yönetir (ADR-0059)'
   'groups:manage|Grupları görür ve yönetir (ADR-0059)'
   'github:activity:read|Kulübün GitHub etkinliğini (özel depolar dahil) görür (ADR-0059)'
+  'news:approve|Haber onayı: her ekibin ve kulübün haberini onaylar, geri gönderir, reddeder; yüzeyini daraltır, öne çıkarır (YK; ADR 0099)'
+  'news:manage|Her ekibin ve kulübün haberini yazar, arşivler, arşivden geri getirir (YK; ADR 0099)'
   'url:moderator|Her kısa linki ve form bağlantısını görür ve yönetir'
   'url:access|Kısa link oluşturur, kendi linklerini görür ve yönetir'
   'global:read|Privileged okumaların hepsini yapar, hiçbir şeyi değiştirmez (DK; Entra Global Reader, grup-yonetimi 08)'
@@ -3755,6 +3762,21 @@ SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=(
 FORMS_SERVICE_ROLE_DEFINITIONS=(
   "skyforms:responses:read-service|core|services|core reads Forms' internal endpoints: a form, its responses and respondents, the overdue reviews (internal network only; ADR 0071, ADR 0075). core's service account only; never a person, a group, a composite or the default role."
 )
+# The News publisher's own client roles (icerik-platformu ticket 06, e-skylab ADR 0099): core's News
+# publisher (client NEWS_PUBLISHER_CLIENT_ID, reconcile_news_publisher_client) writes an approved News
+# version to inscribed's news collection with its client-credentials token. inscribed 2.1.0 takes the
+# capability from the flat roles claim (Auth:RolesClaim roles, CapabilityCatalog content:read and
+# content:write), which the client's inscribed-roles mapper fills from these roles; the collection's
+# write rule narrows writing to azp = this client (inscribed ticket 07). Its own roles, so no role
+# scope mapping is needed (a client's own roles always pass Keycloak's scope filter) and no default
+# scope roles (the token carries no resource_access). Service accounts only (services): a person, a
+# group, a composite or the default role holding one is reported. Made by
+# reconcile_news_publisher_client (the full run) and again here when missing.
+NEWS_PUBLISHER_CLIENT_ID=core-news-publisher
+NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS=(
+  "content:read|$NEWS_PUBLISHER_CLIENT_ID|services|inscribed: koleksiyonları okur (core'un haber yayıncısı; arşivliler dahil tutarlılık denetimi, ADR 0099). Yalnız core-news-publisher servis hesabı; kişiye, gruba, bileşik ya da varsayılan role verilmez."
+  "content:write|$NEWS_PUBLISHER_CLIENT_ID|services|inscribed: news koleksiyonuna yazar, arşivler, geri getirir (core'un haber yayıncısı, ADR 0099). Yalnız core-news-publisher servis hesabı; kişiye, gruba, bileşik ya da varsayılan role verilmez."
+)
 # realm-management roles of SkyNotify's service account (client skynotify-backend): SkyNotify reads
 # people through the Admin REST API: group members and the holders of its approver roles, and the
 # one Keycloak account of a single mail's address for tracking (GET /users?email=…&exact=true,
@@ -3781,7 +3803,7 @@ REALM_MANAGEMENT_GRANT_ATTRIBUTE=skylab.granted-realm-management-roles
 # of forms must always be its service account's; Forms signs people in through skyforms. The
 # reconciler identity verifies and warns; the operator step sets the flags that are not false
 # (KEYCLOAK_RECONCILE_CHECK=true: "would set ..."). No other client is touched.
-CORE_SERVICE_ONLY_CLIENTS=(forms place-service)
+CORE_SERVICE_ONLY_CLIENTS=(forms place-service core-news-publisher)
 CORE_SERVICE_ONLY_FLAGS=(standardFlowEnabled implicitFlowEnabled directAccessGrantsEnabled)
 CORE_SERVICE_ROLE_OPERATOR_STEP='run this step alone with an operator session: KEYCLOAK_RECONCILE_ONLY=service-roles (runbook §20)'
 SERVICE_ROLE_CHANGES=0
@@ -3933,8 +3955,15 @@ reconcile_service_roles() {
       done
       person_logins[$client]=${open# }
     fi
-    scopes=$(service_role_read "The default client scopes of $client" "clients/$client_uuid/default-client-scopes" --fields name)
-    if grep -Fxq roles <<<"$scopes"; then
+    # A client that holds its own roles (the News publisher) carries them through its own mapper:
+    # no default scope roles (no resource_access in its token) and no role scope mapping.
+    scopes=roles
+    if [[ $client != "$resource" ]]; then
+      scopes=$(service_role_read "The default client scopes of $client" "clients/$client_uuid/default-client-scopes" --fields name)
+    fi
+    if [[ $client == "$resource" ]]; then
+      :
+    elif grep -Fxq roles <<<"$scopes"; then
       log "default client scope roles of $client: verified (it puts resource_access and, through audience resolve, aud $resource in the token)"
     else
       # Without it the service token carries neither resource_access.<resource> nor aud <resource>,
@@ -3951,7 +3980,9 @@ reconcile_service_roles() {
       fi
     fi
     mapped=-
-    if [[ $full_scope == false ]]; then
+    if [[ $client == "$resource" ]]; then
+      mapped=own
+    elif [[ $full_scope == false ]]; then
       mapped=$(service_role_read "The role scope of $client" "clients/$client_uuid/scope-mappings/clients/$resource_uuid" --fields name)
       mapped=",$(paste -sd, - <<<"$mapped"),"
     fi
@@ -4029,6 +4060,8 @@ reconcile_service_roles() {
       IFS='|' read -r client_uuid full_scope mapped sa_id sa_name held <<<"${client_lines[$client]}"
       if [[ $mapped == - ]]; then
         log "role scope of $client: unchanged (full scope: the roles of its service account reach its token)"
+      elif [[ $mapped == own ]]; then
+        log "role scope of $client: unchanged ($name is its own role: it always reaches its token)"
       elif [[ $mapped == *",$name,"* ]]; then
         log "role scope of $client: unchanged ($resource/$name is mapped)"
       elif service_role_change "map $resource/$name in the role scope of $client (fullScopeAllowed is false)"; then
@@ -4134,6 +4167,8 @@ reconcile_core_service_roles() {
   reconcile_service_roles "$SKYNOTIFY_CLIENT_ID" SKYNOTIFY_SERVICE_ROLE_DEFINITIONS existing
   reconcile_service_roles "$FORMS_CLIENT_ID" FORMS_SERVICE_ROLE_DEFINITIONS existing
   reconcile_service_roles realm-management REALM_MANAGEMENT_SERVICE_ROLE_DEFINITIONS existing
+  # Last: the News publisher's own roles (its client comes from reconcile_news_publisher_client).
+  reconcile_service_roles "$NEWS_PUBLISHER_CLIENT_ID" NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS create
   [[ -n $OPERATOR_KCADM_CONFIG ]] || return 0
   if [[ $RECONCILE_CHECK == true ]]; then
     log "check: $SERVICE_ROLE_CHANGES change(s) pending; nothing was written"
@@ -4736,6 +4771,188 @@ EOF
     "clients/$client_uuid" -r "$TARGET_REALM"
 }
 
+# core-news-publisher: core's News publisher (icerik-platformu ticket 06, e-skylab ADR 0099). People
+# write and approve News in core; on approval (or at its scheduled time, or on archive and restore)
+# core writes the published version to inscribed's news collection with this client's
+# client-credentials token, and inscribed's write rule for news lets only azp = this client write
+# (inscribed ticket 07). A client of its own, apart from core's general service account (client core):
+# its secret writes News and nothing else, and core's Keycloak and SkyNotify rights stay off it.
+# The contract (inscribed 2.1.0: Auth:Audience skycms, Auth:RolesClaim roles, content:write in roles
+# for ContentWrite, Auth:TenantClaim azp):
+#   - confidential, client credentials only: no browser login, no implicit flow, no password grant,
+#     no redirect URI, no web origin, no device grant, no CIBA, no token exchange;
+#   - fullScopeAllowed=false: its token carries only its own roles (content:read, content:write,
+#     NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS; created here when missing, granted to its service
+#     account by the operator's service-roles step);
+#   - one protocol mapper, inscribed-roles: its own roles as the flat multivalued claim roles, in the
+#     access token and introspection only (config/news-publisher-roles-mappers.json; the same mapper
+#     skyapp and the sites carry, config/inscribed-cms-roles.sh);
+#   - default client scopes exactly basic (sub, which inscribed records as UpdatedBy) and
+#     skycms-audience (aud skycms), plus service_account, which Keycloak attaches to every client
+#     with a service account and again on every update of it (tolerated, as for core-erasure); no
+#     optional client scope. No roles scope, so no resource_access and no realm_access.
+# skycms-audience is the shared realm scope of the site clients (reconcile_login_clients and
+# site-clients.sh make it); it is not made here: in a realm without it the client is left without
+# aud skycms and the run warns. A missing basic is a warning too. Made by the reconciler identity
+# (manage-clients) in every realm it runs in; every run puts the fields, the mapper and the scopes
+# back. Keycloak generates the client secret when it creates the client; it is never read or printed
+# here. Moving it to core (OpenBao, a Dokploy reference: NEWS_PUBLISHER_CLIENT_ID and
+# NEWS_PUBLISHER_CLIENT_SECRET) and the rotator's entry are an operator's step (runbook §20.3).
+NEWS_PUBLISHER_CLIENT_NAME='core haber yayıncısı'
+NEWS_PUBLISHER_CLIENT_DESCRIPTION="core'un haber yayıncısı: onaylanan haberi inscribed news koleksiyonuna yazar (yalnız client credentials; ADR 0099). config/reconcile-account-center.sh yapar; kişi girişi yok."
+NEWS_PUBLISHER_DEFAULT_SCOPES=(basic "$SKYCMS_SCOPE_NAME")
+NEWS_PUBLISHER_TOLERATED_SCOPE=service_account
+NEWS_PUBLISHER_ROLES_MAPPER=inscribed-roles
+
+reconcile_news_publisher_client() {
+  local client_id=$NEWS_PUBLISHER_CLIENT_ID
+  local desired_file="$WORK_DIR/client-$client_id.json" mappers_file="$CONFIG_DIR/news-publisher-roles-mappers.json"
+  local client_uuid definition name description role_id created='' live_file plan action
+  local mapper_id mapper_name body changed='' id scope_name scope_id wanted wanted_id scopes mappers lacks
+  if ! client_uuid=$(optional_lookup client_id_by_client_id "$client_id"); then
+    return 2
+  fi
+  if [[ -z $client_uuid ]]; then
+    # The flags that matter are set when it is made, so that no moment has a login client.
+    client_uuid=$(kcadm create clients -r "$TARGET_REALM" -i \
+      -s "clientId=$client_id" \
+      -s enabled=true \
+      -s protocol=openid-connect \
+      -s publicClient=false \
+      -s bearerOnly=false \
+      -s serviceAccountsEnabled=true \
+      -s standardFlowEnabled=false \
+      -s implicitFlowEnabled=false \
+      -s directAccessGrantsEnabled=false \
+      -s fullScopeAllowed=false)
+    log "client $client_id: created"
+  fi
+  cat >"$desired_file" <<JSON
+{
+  "clientId": "$client_id",
+  "name": "$NEWS_PUBLISHER_CLIENT_NAME",
+  "description": "$NEWS_PUBLISHER_CLIENT_DESCRIPTION",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "clientAuthenticatorType": "client-secret",
+  "publicClient": false,
+  "bearerOnly": false,
+  "standardFlowEnabled": false,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": true,
+  "authorizationServicesEnabled": false,
+  "consentRequired": false,
+  "frontchannelLogout": false,
+  "fullScopeAllowed": false,
+  "redirectUris": [],
+  "webOrigins": [],
+  "attributes": {
+    "oauth2.device.authorization.grant.enabled": "false",
+    "oidc.ciba.grant.enabled": "false",
+    "standard.token.exchange.enabled": "false"
+  }
+}
+JSON
+  apply_fields_if_changed "client $client_id" "$desired_file" "clients/$client_uuid" -r "$TARGET_REALM"
+
+  # Its own roles (the service-roles step grants them to its service account).
+  for definition in "${NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS[@]}"; do
+    IFS='|' read -r name _ _ description <<<"$definition"
+    if ! role_id=$(optional_lookup client_role_id_by_name "$client_uuid" "$name"); then
+      return 2
+    fi
+    if [[ -z $role_id ]]; then
+      kcadm_quiet create "clients/$client_uuid/roles" -r "$TARGET_REALM" \
+        -s "name=$name" -s "description=$description"
+      created="$created, $name"
+    fi
+  done
+  if [[ -z $created ]]; then
+    log "client roles of $client_id (${#NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS[@]}): unchanged"
+  else
+    log "client roles of $client_id (${#NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS[@]}): created (${created#, })"
+  fi
+
+  # Exactly one protocol mapper on the client: inscribed-roles. Another one is deleted (it could put
+  # another claim, or a second roles claim, into the token inscribed reads).
+  live_file=$(mktemp "$WORK_DIR/mappers.XXXXXX")
+  kcadm_json "clients/$client_uuid/protocol-mappers/models" -r "$TARGET_REALM" >"$live_file"
+  mappers=$(kcadm get "clients/$client_uuid/protocol-mappers/models" -r "$TARGET_REALM" \
+    --fields id,name --format csv --noquotes | tr -d '\r')
+  while IFS=, read -r id mapper_name; do
+    [[ -n $id && $mapper_name != "$NEWS_PUBLISHER_ROLES_MAPPER" ]] || continue
+    kcadm delete "clients/$client_uuid/protocol-mappers/models/$id" -r "$TARGET_REALM" >/dev/null
+    changed="$changed -$mapper_name"
+  done <<<"$mappers"
+  plan=$(json_tool mapper-diff "$mappers_file" <"$live_file")
+  while IFS=$'\t' read -r action mapper_id mapper_name body; do
+    [[ -n $action ]] || continue
+    case $action in
+      create)
+        kcadm_quiet create "clients/$client_uuid/protocol-mappers/models" -r "$TARGET_REALM" -b "$body"
+        changed="$changed +$mapper_name"
+        ;;
+      update)
+        kcadm_quiet update "clients/$client_uuid/protocol-mappers/models/$mapper_id" -r "$TARGET_REALM" -n -b "$body"
+        changed="$changed ~$mapper_name"
+        ;;
+      *)
+        printf 'Unexpected mapper plan entry: %s\n' "$action" >&2
+        return 1
+        ;;
+    esac
+  done <<<"$plan"
+  if [[ -z $changed ]]; then
+    log "protocol mappers of client $client_id: unchanged ($NEWS_PUBLISHER_ROLES_MAPPER)"
+  else
+    log "protocol mappers of client $client_id: updated (${changed# })"
+  fi
+
+  # Default client scopes exactly NEWS_PUBLISHER_DEFAULT_SCOPES (and the tolerated service_account),
+  # no optional client scope.
+  changed=''
+  scopes=$(kcadm get "clients/$client_uuid/default-client-scopes" -r "$TARGET_REALM" \
+    --fields id,name --format csv --noquotes | tr -d '\r')
+  while IFS=, read -r scope_id scope_name; do
+    [[ -n $scope_id ]] || continue
+    [[ $scope_name != "$NEWS_PUBLISHER_TOLERATED_SCOPE" ]] || continue
+    for wanted in "${NEWS_PUBLISHER_DEFAULT_SCOPES[@]}"; do
+      [[ $scope_name != "$wanted" ]] || continue 2
+    done
+    kcadm delete "clients/$client_uuid/default-client-scopes/$scope_id" -r "$TARGET_REALM" >/dev/null
+    changed="$changed -$scope_name"
+  done <<<"$scopes"
+  for wanted in "${NEWS_PUBLISHER_DEFAULT_SCOPES[@]}"; do
+    if grep -Eq ",$wanted\$" <<<"$scopes"; then
+      continue
+    fi
+    if ! wanted_id=$(optional_lookup client_scope_id_by_name "$wanted"); then
+      return 2
+    fi
+    if [[ -z $wanted_id ]]; then
+      lacks='aud skycms'
+      [[ $wanted != basic ]] || lacks=sub
+      warn "client scope $wanted does not exist in realm $TARGET_REALM; client $client_id is left without it (its token lacks $lacks)"
+      continue
+    fi
+    kcadm update "clients/$client_uuid/default-client-scopes/$wanted_id" -r "$TARGET_REALM" -n -b '{}' >/dev/null
+    changed="$changed +$wanted"
+  done
+  scopes=$(kcadm get "clients/$client_uuid/optional-client-scopes" -r "$TARGET_REALM" \
+    --fields id,name --format csv --noquotes | tr -d '\r')
+  while IFS=, read -r scope_id scope_name; do
+    [[ -n $scope_id ]] || continue
+    kcadm delete "clients/$client_uuid/optional-client-scopes/$scope_id" -r "$TARGET_REALM" >/dev/null
+    changed="$changed -optional:$scope_name"
+  done <<<"$scopes"
+  if [[ -z $changed ]]; then
+    log "client scopes of $client_id: unchanged (default ${NEWS_PUBLISHER_DEFAULT_SCOPES[*]}; no optional scope)"
+  else
+    log "client scopes of $client_id: updated (${changed# })"
+  fi
+}
+
 # The keycloak-mailer service-account client (K5) is provisioned by the operator with
 # create-mailer-client.sh because assigning its SkyNotify roles needs user permissions the
 # reconciler identity deliberately lacks. Here the client is verified only: a missing client
@@ -4986,6 +5203,25 @@ if [[ $RECONCILE_ONLY == email-code-login ]]; then
   printf 'E-mail code sign-in is reconciled.\n'
   exit 0
 fi
+# The News publisher alone (icerik-platformu ticket 06): its client, its own roles, mapper and scopes,
+# then the grant of its roles to its service account, with an operator's kcadm session. The sandbox
+# realm has no reconciler identity, so this is how the client gets there; in production the full
+# reconciliation makes the client and the service-roles step grants the roles, and this step is the
+# same in one call. KEYCLOAK_RECONCILE_CHECK=true: a dry run (every kcadm write withheld, the grants
+# "would ..."); a second real run: every line unchanged, 0 changes.
+if [[ $RECONCILE_ONLY == news-publisher ]]; then
+  reconcile_news_publisher_client
+  SERVICE_ROLE_CHANGES=0
+  reconcile_service_roles "$NEWS_PUBLISHER_CLIENT_ID" NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS create
+  if [[ $CHECK_WRITES == true ]]; then
+    log "check: $SERVICE_ROLE_CHANGES grant change(s) pending"
+    printf 'News publisher client is checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
+  else
+    log "applied $SERVICE_ROLE_CHANGES grant change(s)"
+    printf 'News publisher client is reconciled.\n'
+  fi
+  exit 0
+fi
 if [[ $RECONCILE_ONLY == service-roles ]]; then
   reconcile_core_service_roles
   if [[ $RECONCILE_CHECK == true ]]; then
@@ -5053,6 +5289,9 @@ reconcile_forms_privileged_roles
 # Place's service client first, so that the service-roles step below maps consent:record into its
 # role scope in this run.
 reconcile_place_service_client
+# The News publisher's client, its own roles, mapper and scopes; the service-roles step below then
+# finds its roles (and, as the operator, grants them to its service account).
+reconcile_news_publisher_client
 # Also before the admin panel's step: a core service role created here enters its scope in this run.
 reconcile_core_service_roles
 # Last: a public admin panel client stops the run, and every other step is done by then; core and

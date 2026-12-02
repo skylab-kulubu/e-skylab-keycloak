@@ -1870,6 +1870,20 @@ Rol listesi ve her rolün core'da hangi denetimin yerini aldığı sky_lab_genel
 `github:activity:read` (yeni) ve `url:moderator`, `url:access` (var olan; kısa link ve form
 bağlantısında Privileged'ın yetkisini bugün de bu ikisi veriyor).
 
+**Haber rolleri (içerik platformu bilet 06, e-skylab ADR 0099).** `news:approve` (YK'nın haber
+sürümü kararı: onayla, geri gönder, reddet, yüzeyi daralt, öne çıkar) ve `news:manage` (her ekibin ve
+kulübün haberini yaz, arşivle, arşivden geri getir) listeye eklendi. Yazma rolleridir: yalnız `ADMIN` ve
+`YK`'ya bir kez tohumlanır (`/ADMIN`, `/YK`, `/UYELER/ADMIN`, `/UYELER/YK`'dan hangisi varsa);
+DK'ya verilmez (ADR-0077; `config/dk-read-only.sh` onları yazma rolü sayar, DK'da görünürlerse
+`app-assignments` S2-fazla der). Leader gruplarına da verilmez: liderin haber hakkı core'un liderlik
+cevabından gelir (Team mail kalıbı). Yayında beklenen satırlar: tam uzlaştırma `client roles of core
+(18 resource roles): created (news:approve, news:manage)` ve `WARNING: core roles not yet granted to
+the Privileged groups: news:approve news:manage (…)`; operatörün `core-roles` kuru koşusu iki rol için
+`/ADMIN` ve `/UYELER/YK` eşlemeleri (production'da 2 rol × 2 grup = 4 eşleme) ve iki işaret yazımı;
+uygulayan koşu `core role news:approve: seeded once to /ADMIN,/UYELER/YK (granted to: /ADMIN,
+/UYELER/YK)` (aynısı `news:manage`); ikinci koşu `group mappings of the core resource roles:
+unchanged`. Panelin token'ı `core`'un her rolünü kapsamında taşıdığı için yeni adım gerekmez.
+
 Davranış değişmesin diye her rol o günkü Privileged gruplara verildi: `ADMIN`, `YK`, `DK`; her biri
 `/<AD>` ve `/UYELER/<AD>` yollarından hangisi varsa (`site-editor-grants.sh` ile aynı kural).
 Keycloak'ta bir grubun rolleri alt gruplarının üyelerine de geçer; bu altı yoldan birinin alt
@@ -1909,7 +1923,7 @@ vermek kullanıcı yetkisi (`manage-users`) ister; uzlaştırıcı kimliğinde y
 - Tam uzlaştırma (uzlaştırıcı kimliği) eksik rolleri oluşturur ve işaretsiz roller için
   `WARNING: core roles not yet granted to the Privileged groups: … run this step alone with an
   operator session: KEYCLOAK_RECONCILE_ONLY=core-roles` yazar. Hepsi işaretliyse iki satır da
-  `unchanged`'dir (`client roles of core (16 resource roles): unchanged`, `group mappings of the
+  `unchanged`'dir (`client roles of core (18 resource roles): unchanged`, `group mappings of the
   core resource roles: unchanged (…)`).
 - Operatör aynı adımı kendi kcadm oturumuyla tek başına koşar ve tohumlar (Keycloak konteynerinde;
   kullanıcı adını `read` sorar, parola kcadm'ın kendi prompt'una girilir, config dosyası sonda
@@ -3227,6 +3241,97 @@ verir ve kaydeder, ikinci koşu 0 değişiklik. `forms`'un gerçek client-creden
 kendi servis hesapları taşır (`consent:record`: `forms` ve `place-service`): başka kullanıcı, grup,
 bileşik rol ve varsayılan rol yok.
 
+### 20.3 core'un haber yayıncısı: `core-news-publisher` (içerik platformu bilet 06, ADR 0099)
+
+core haberin iş akışını tutar (taslak, onay, sürüm, denetim); onaylanan sürümü inscribed'ın `news`
+koleksiyonuna **ayrı bir yayıncı istemcisinin** client-credentials token'ıyla yazar. inscribed'ın
+`news` yazma kuralı (`access.create` ve `access.write`) `azp = core-news-publisher` ve `roles ∋
+content:write` ister (içerik platformu bilet 07, Fatih'in onayıyla). İstemci core'un genel servis
+hesabından (`core`) ayrıdır: sırrı sızarsa yalnız haber yazılır; core'un Keycloak ve SkyNotify
+yetkileri ondan ayrı kalır.
+
+inscribed 2.1.0'ın okuduğu (kaynak `v2.1.0` = `680f271`): `Auth:Audience` = `skycms` (production ve
+sandbox kurulum sihirbazları), `Auth:RolesClaim` = `roles` (`CapabilityCatalog.RolesClaim`),
+`ContentWrite` = `roles ∋ content:write`, `Auth:TenantClaim` = `azp`. `UpdatedBy` token'ın `sub`'ıdır
+(servis hesabının kimliği; kişisel veri değil).
+
+| Alan | Değer |
+| --- | --- |
+| tür | gizli (`publicClient=false`, `clientAuthenticatorType=client-secret`) |
+| akışlar | yalnız client credentials (`serviceAccountsEnabled=true`); `standardFlowEnabled`, `implicitFlowEnabled`, `directAccessGrantsEnabled` `false`; device grant, CIBA ve token exchange kapalı; redirect URI ve web origin yok |
+| kapsam | `fullScopeAllowed=false`: token yalnız istemcinin kendi rollerini taşır (kendi rolleri Keycloak'ın kapsam süzgecinden her zaman geçer; rol kapsamı eşlemesi gerekmez) |
+| roller | istemcinin kendi rolleri `content:read`, `content:write` (`services` sınıfı: yalnız `service-account-core-news-publisher`; kişi, grup, bileşik rol ya da varsayılan rol taşırsa uyarı) |
+| mapper | tek mapper `inscribed-roles` (`oidc-usermodel-client-role-mapper`, kendi rolleri, `claim.name=roles`, çok değerli, yalnız access token ve introspection; `config/news-publisher-roles-mappers.json`). Başka mapper silinir |
+| varsayılan kapsamlar | tam olarak `basic` (`sub`) ve `skycms-audience` (`aud skycms`); Keycloak'ın her servis hesaplı istemciye eklediği `service_account` tolere edilir (`core-erasure` ile aynı). `roles` kapsamı yok: `resource_access` ve `realm_access` yok. İsteğe bağlı kapsam yok |
+
+Beklenen token: `azp` = `client_id` = `core-news-publisher`, `aud` = `skycms` (yalnız), `roles` =
+`["content:read","content:write"]`, `sub` dolu, `resource_access` ve `realm_access` yok.
+
+**Kim yazar.** İstemciyi, rollerini, mapper'ını ve kapsamlarını uzlaştırıcı kimliği
+(`manage-clients`) tam uzlaştırmada kurar (`reconcile_news_publisher_client`, `place-service`'ten sonra,
+servis rolleri adımından önce) ve her koşuda geri koyar. `skycms-audience`'ı burada oluşturmaz (sahibi
+site istemcilerinin adımıdır); yoksa `WARNING: client scope skycms-audience does not exist …` der.
+İki rolü servis hesabına operatörün `service-roles` adımı verir (kullanıcı yetkisi gerekir) ve
+`skylab.granted-service-accounts` ile kaydeder. Sandbox realm'inde uzlaştırıcı kimliği yoktur: orada
+operatör ikisini birden `KEYCLOAK_RECONCILE_ONLY=news-publisher` adımıyla yapar (önce
+`KEYCLOAK_RECONCILE_CHECK=true`).
+
+**Beklenen yazımlar (yeni realm).**
+
+- Tam uzlaştırmanın kuru koşusu (`KEYCLOAK_RECONCILE_CHECK=true`), yayıncı için 7 yazım:
+  `would kcadm create clients (-s clientId=core-news-publisher …)`, istemci alanlarının `update`'i,
+  iki rol (`client roles of core-news-publisher (2): created (content:read, content:write)`), mapper
+  (`protocol mappers of client core-news-publisher: updated (+inscribed-roles)`), iki varsayılan
+  kapsam (`client scopes of core-news-publisher: updated (+basic +skycms-audience)`); ardından
+  `WARNING: client core-news-publisher does not exist in realm …; skipped its service roles`
+  (istemci kuru koşuda yok). Haber rolleri için ayrıca 2 yazım (§19). Kuru koşu Keycloak'ın yeni
+  istemciye kendiliğinden eklediği realm varsayılan kapsamlarını göremez: uygulayan koşu onları ayrıca
+  söker (`client scopes of core-news-publisher: updated (-acr -email -profile -roles -web-origins …
+  +skycms-audience -optional:address …)`); bu satır beklenendir, DUR değildir.
+- Uygulayan tam uzlaştırma: `client core-news-publisher: created`, `client core-news-publisher:
+  updated (…)`, yukarıdaki rol, mapper ve kapsam satırları; iki rol için `WARNING: content:read is
+  not yet granted to service account service-account-core-news-publisher by the operator step`.
+- Operatörün `service-roles` kuru koşusu: `would grant content:read to service account
+  service-account-core-news-publisher`, `would record the grant of content:read
+  (skylab.granted-service-accounts=<now> service-account-core-news-publisher)`, aynısı
+  `content:write` için (4 değişiklik); uygulayan koşu bunları yazar, ikinci kuru koşu 0.
+- `news-publisher` adımı (sandbox): kuru koşu `News publisher client is checked; nothing was written
+  (7 write(s) withheld).`; uygulayan koşu istemciyi kurar ve `applied 4 grant change(s)`; ikinci koşu
+  her satırı `unchanged`, `applied 0 grant change(s)`, admin olayı yok.
+- İkinci tam uzlaştırma: yayıncı satırlarının hepsi `unchanged` (servis hesabı satırı `unchanged
+  (granted by the operator step at …)`).
+
+**Sır (ADR-0049) ve rotasyon.** Sırrı Keycloak istemciyi oluştururken üretir; uzlaştırıcı onu okumaz,
+yazdırmaz (harness sınar). core'a taşıma operatör adımıdır, `place-service` ve `core-erasure`
+kalıbıyla (sky_lab_genel `ops/wizards/core-erasure-client-wizard.sh`): sır Keycloak'tan admin API ile
+okunur ve **yalnız borudan** OpenBao'ya yazılır, `kv/<taraf>/<core appName>/NEWS_PUBLISHER_CLIENT_SECRET`
+(`cas=0`); core'un Dokploy ortamına değer değil referans girer:
+`NEWS_PUBLISHER_CLIENT_ID=core-news-publisher` ve
+`NEWS_PUBLISHER_CLIENT_SECRET=${{vault.<sağlayıcı>.<core appName>/NEWS_PUBLISHER_CLIENT_SECRET:value}}`
+(adları core'un yayıncı bileti 10 kesinleştirir). Gece rotasyonu (ADR-0050) `keycloak` sınıfını ad
+listesiyle tanır: `NEWS_PUBLISHER_CLIENT_SECRET` (eşi `NEWS_PUBLISHER_CLIENT_ID`) o listeye eklenmeden
+otomatik dönmez; liste sky_lab_genel `ops/wizards/openbao/rotate.sh`'tadır (`ACCOUNT_ERASURE_CLIENT_SECRET`
+satırı). Eklenince core'da üçüncü kalem olur, `core` ve `core-erasure` ile aynı birimde döner, core bir
+kez deploy edilir.
+
+**Doğrulama.** Admin Console → Clients → `core-news-publisher` → Client scopes → Evaluate → kullanıcı
+`service-account-core-news-publisher`: access token yukarıdaki biçimdedir. Laboratuvarda atılabilir
+inscribed 2.1.0'a bu token'la `PUT /cms/collections/news/{slug}` 201, aynı kurala karşı bir kişinin
+token'ıyla 403 (içerik platformu bilet 07 ve 21).
+
+**Geri dönüş.** Admin Console → Clients → `core-news-publisher` → Enabled kapalı: istemci token alamaz,
+core inscribed'a yazamaz (giden kutusu bekler, yeniden dener). İstemci silinmez (`place-service` ile
+aynı: kodda kaldıkça tam uzlaştırma yeniden kurar ve bir sonraki yayın `enabled=true`'yu geri koyar).
+Kalıcı geri dönüş istemciyi ve satırlarını koddan çıkaran sürümdür.
+
+Harness (`tests/core-service-roles.sh`): ilk tam koşu istemciyi (bayraklar, servis hesabı, iki rol
+açıklamasıyla, tek `inscribed-roles` mapper'ı, `skycms-audience` henüz yokken yalnız `basic`, isteğe
+bağlı kapsam yok, sır çıktıda yok) kurar ve uyarır; operatörün `service-roles` kuru koşusu verilecekleri
+yazar, uygulayan koşu verir ve kaydeder, ikinci koşu 0. Gerçek client-credentials token'ı yukarıdaki
+sözleşmededir; `core`'un ve `core-erasure`'ın token'ı `roles ∋ content:write` taşımaz. İstemci
+silinip `news-publisher` adımı koşulunca kuru koşu 7 yazımı tutar ve hiçbir şey yazmaz, uygulayan
+koşu kurar ve verir, ikinci koşu 0 değişiklik ve 0 admin olayı.
+
 ## 25. SkyNotify'ın Privileged rolü: `skynotify:system-mails:read` (skynotify-backend #61)
 
 skynotify-backend #61 tekil sistem postalarının (doğrulama, bildirim gibi tek alıcılı postalar)
@@ -3638,7 +3743,7 @@ aynı Keycloak konteynerindedir.
 1. Bu değişikliği taşıyan Keycloak sürümü yayımlanır (Touch ID kapısı). Tam uzlaştırma
    `global:read`, `audit:read` ve `skyforms:read-all`'u oluşturur, admin panelinin kapsamına koyar ve
    `WARNING: core roles not yet granted …: global:read audit:read` ile `WARNING: forms roles not yet
-   granted …: skyforms:read-all` yazar; ayrıca `client roles of core (16 resource roles)` ve
+   granted …: skyforms:read-all` yazar; ayrıca `client roles of core (18 resource roles)` ve
    `Privileged roles of forms (1): created (skyforms:read-all)`. Yayın wizard'ı bunları beklemelidir.
 2. Operatör `core-roles` adımını koşar (§19'daki komut, önce `KEYCLOAK_REALM=e-skylab-sandbox`, sonra
    `e-skylab`); ardından `admin-panel-client` adımı. Beklenen: `core role global:read: seeded once to

@@ -678,6 +678,23 @@ sky_lab_genel'deki admin-token-authz spec'inin sözleşme tablosudur (runbook §
 `competition:manage`, `competitor:manage`'ın yeni adıdır (ADR-0068; geçişte core ikisini eşdeğer
 okur): Privileged gruplara değil, operatör koşusunda eski rolün o an bulunduğu her yere (gruplar,
 kullanıcılar, kompozit roller, rol kapsamları) bir kez verilir; eski rol silinmez (runbook §19.1).
+Haber rolleri `news:approve` (haber onayı: onaylar, geri gönderir, reddeder, yüzeyi daraltır, öne
+çıkarır) ve `news:manage` (her ekibin ve kulübün haberini yazar, arşivler, geri getirir) aynı listede
+yazma rolleridir: yalnız `ADMIN` ve `YK`'ya bir kez tohumlanır; DK'ya (ADR-0077) ve Leader gruplarına
+verilmez (liderin haber hakkı core'un liderlik cevabından gelir; e-skylab ADR 0099, runbook §19).
+
+core'un haber yayıncısı `core-news-publisher` (e-skylab ADR 0099): core onaylanan haberi inscribed'ın
+`news` koleksiyonuna bu istemcinin client-credentials token'ıyla yazar; inscribed'ın `news` yazma kuralı
+`azp`'yi bu istemciye daraltır. Gizli, yalnız client credentials, `fullScopeAllowed=false`; kendi
+rolleri `content:read` ve `content:write`; tek mapper `inscribed-roles` (rolleri düz `roles` claim'ine,
+yalnız access token ve introspection); varsayılan kapsamlar tam olarak `basic` ve `skycms-audience`
+(Keycloak'ın eklediği `service_account` tolere edilir), isteğe bağlı kapsam yok. Token: `azp` =
+`client_id` = `core-news-publisher`, `aud` yalnız `skycms`, `roles` = `content:read`, `content:write`,
+`resource_access` ve `realm_access` yok. İstemciyi tam uzlaştırma kurar; rolleri servis hesabına
+operatörün `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) ikisini birden
+`KEYCLOAK_RECONCILE_ONLY=news-publisher` operatör adımı yapar (kuru koşusu
+`KEYCLOAK_RECONCILE_CHECK=true`). Sırrı Keycloak üretir, uzlaştırıcı okumaz; OpenBao'ya taşıma ve
+rotator kaydı operatör adımıdır (runbook §20.3).
 
 core'un servis rollerini (`media:attach`: ADR-0052, Forms'un core'a Media bağlaması ve anonim form
 yüklemesi; `ticket:forms`: Forms'un cevap bildirimi, core `docs/form-response-tickets.md`; `url:forms`:

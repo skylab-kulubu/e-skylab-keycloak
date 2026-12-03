@@ -854,8 +854,8 @@ stage_core_service_roles_granted_by_operator() {
   csr_token_has_core_audience || fail "the $CSR_AUDIENCE_CLIENT service token does not carry aud core"
   # core's withdrawal: azp core, aud skynotify, skynotify:tracking:withdraw.
   csr_service_token core
-  json_assert "$CSR_PAYLOAD" '.azp == "core" and ((.aud // []) | (if type == "array" then . else [.] end) | index("skynotify") != null) and ((.resource_access.skynotify.roles // []) | index($r) != null)' \
-    "the core service token lacks aud skynotify or $CSR_WITHDRAW_ROLE" --arg r "$CSR_WITHDRAW_ROLE"
+  json_assert "$CSR_PAYLOAD" '.azp == "core" and .client_id == "core" and ((.aud // []) | (if type == "array" then . else [.] end) | index("skynotify") != null) and ((.resource_access.skynotify.roles // []) | index($r) != null)' \
+    "the core service token lacks client_id, aud skynotify or $CSR_WITHDRAW_ROLE" --arg r "$CSR_WITHDRAW_ROLE"
   # core's Notification: azp core, aud skynotify, skynotify:notifications:send (iletisim-servisi 04).
   json_assert "$CSR_PAYLOAD" '.azp == "core" and ((.aud // []) | (if type == "array" then . else [.] end) | index("skynotify") != null) and ((.resource_access.skynotify.roles // []) | index($r) != null)' \
     "the core service token lacks aud skynotify or $CSR_NOTIFY_ROLE" --arg r "$CSR_NOTIFY_ROLE"

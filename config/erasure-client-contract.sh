@@ -35,14 +35,15 @@ ERASURE_FLAG_SETTINGS=(
   -s 'webOrigins=[]'
 )
 # Default client scopes, exactly: roles emits resource_access; basic emits sub, which the
-# services' account-access gate reads to check the caller itself (a token without sub gets 401).
-# Everything else a new client gets from the realm defaults (acr, email, profile, web-origins,
-# and the optional address, phone, offline_access, ...) is removed. The one exception is
-# service_account: Keycloak 26 attaches it to every client with a service account and attaches
-# it again on every update of the client (Admin Console save, the rotator's secret PUT), so it is
-# tolerated rather than fought. Its claims (client_id, clientHost, clientAddress) grant nothing.
-ERASURE_DEFAULT_SCOPES=(basic roles)
-ERASURE_TOLERATED_DEFAULT_SCOPE=service_account
+# services' account-access gate reads to check the caller itself (a token without sub gets 401);
+# service_account emits client_id, which SkyNotify's /v1 erasure and withdrawal routes require to
+# equal azp (a service account's token, e-skylab ADR 0101). Keycloak 26 attaches service_account
+# to every client with a service account and again on every update of the client (Admin Console
+# save, the rotator's secret PUT); here it is required, so a client without it is drift. Its
+# claims (client_id, clientHost, clientAddress) grant nothing. Everything else a new client gets
+# from the realm defaults (acr, email, profile, web-origins, and the optional address, phone,
+# offline_access, ...) is removed.
+ERASURE_DEFAULT_SCOPES=(basic roles service_account)
 
 # One entry per service, same index in every array: the optional client scope core requests,
 # the resource client the service validates as audience and the client role it requires.
@@ -101,17 +102,13 @@ erasure_client_flags() {
     --noquotes
 }
 
-# erasure_client_scopes UUID default|optional: the sorted, comma-separated scope names; the
-# default list leaves the tolerated service_account out.
+# erasure_client_scopes UUID default|optional: the sorted, comma-separated scope names.
 erasure_client_scopes() {
   local names
   names=$(kcadm get "clients/$1/$2-client-scopes" -r "$TARGET_REALM" \
     --fields name \
     --format csv \
     --noquotes)
-  if [[ $2 == default ]]; then
-    names=$(grep -Fvx -- "$ERASURE_TOLERATED_DEFAULT_SCOPE" <<<"$names" || true)
-  fi
   sed '/^$/d' <<<"$names" | sort | paste -sd, -
 }
 

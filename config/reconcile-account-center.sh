@@ -4881,7 +4881,7 @@ EOF
 #     skyapp and the sites carry, config/inscribed-cms-roles.sh);
 #   - default client scopes exactly basic (sub, which inscribed records as UpdatedBy) and
 #     skycms-audience (aud skycms), plus service_account, which Keycloak attaches to every client
-#     with a service account and again on every update of it (tolerated, as for core-erasure); no
+#     with a service account and again on every update of it (tolerated; core-erasure requires it); no
 #     optional client scope. No roles scope, so no resource_access and no realm_access.
 # skycms-audience is the shared realm scope of the site clients (reconcile_login_clients and
 # site-clients.sh make it); it is not made here: in a realm without it the client is left without

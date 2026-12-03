@@ -715,7 +715,7 @@ aynı dosyayı okur.
 | Parça | Durum |
 | --- | --- |
 | `core-erasure` istemcisi | Gizli (`client-secret`), yalnız service account (standard flow, implicit ve direct grant kapalı), `fullScopeAllowed=false`, doğrudan scope mapping yok, `redirectUris` ve `webOrigins` boş |
-| Varsayılan kapsamlar | Tam olarak `basic` ve `roles`. `basic` `sub`'ı verir: servislerin hesap erişim kapısı çağıranın kendi `sub`'ını okur, `sub`'sız token 401 alır (cms-backend #13). `roles` `resource_access`'i verir. Keycloak 26 `service_account` kapsamını her service account istemcisine ekler ve istemcinin her güncellemesinde (Admin Console'da kaydetme, rotatorun secret yazması) yeniden ekler; bu yüzden hoş görülür. Yalnız `client_id`, `clientHost` ve `clientAddress` verir. |
+| Varsayılan kapsamlar | Tam olarak `basic`, `roles` ve `service_account`. `basic` `sub`'ı verir: servislerin hesap erişim kapısı çağıranın kendi `sub`'ını okur, `sub`'sız token 401 alır (cms-backend #13). `roles` `resource_access`'i verir. `service_account` `client_id`'yi verir: SkyNotify'ın `/v1` silme ve geri alma uçları `client_id` = `azp` ister (e-skylab ADR 0101), bu yüzden zorunludur; eksikse uzlaştırma istemciyi kaymış sayar ve operatör komutu ekler. Keycloak 26 bu kapsamı her service account istemcisine ve istemcinin her güncellemesinde yeniden ekler. Yalnız `client_id`, `clientHost` ve `clientAddress` verir. |
 | İsteğe bağlı kapsamlar | Tam olarak `account-erase-skynotify`, `account-erase-cms`, `account-erase-forms` |
 | Her erase kapsamı | `openid-connect`. Tek mapper: `<kapsam>-audience` (`oidc-audience-mapper`, `included.client.audience=<servis istemcisi>`, access token ve introspection'da; ID token ve userinfo'da yok). Tek rol scope mapping'i: o servisin erase rolü. |
 | Erase rolleri | `skynotify` üzerinde `skynotify:account:erase`, `skycms` üzerinde `cms:account:erase`, `forms` üzerinde `skyforms:account:erase`. Yalnız `service-account-core-erasure` taşır. |
@@ -3263,7 +3263,7 @@ sandbox kurulum sihirbazları), `Auth:RolesClaim` = `roles` (`CapabilityCatalog.
 | kapsam | `fullScopeAllowed=false`: token yalnız istemcinin kendi rollerini taşır (kendi rolleri Keycloak'ın kapsam süzgecinden her zaman geçer; rol kapsamı eşlemesi gerekmez) |
 | roller | istemcinin kendi rolleri `content:read`, `content:write` (`services` sınıfı: yalnız `service-account-core-news-publisher`; kişi, grup, bileşik rol ya da varsayılan rol taşırsa uyarı) |
 | mapper | tek mapper `inscribed-roles` (`oidc-usermodel-client-role-mapper`, kendi rolleri, `claim.name=roles`, çok değerli, yalnız access token ve introspection; `config/news-publisher-roles-mappers.json`). Başka mapper silinir |
-| varsayılan kapsamlar | tam olarak `basic` (`sub`) ve `skycms-audience` (`aud skycms`); Keycloak'ın her servis hesaplı istemciye eklediği `service_account` tolere edilir (`core-erasure` ile aynı). `roles` kapsamı yok: `resource_access` ve `realm_access` yok. İsteğe bağlı kapsam yok |
+| varsayılan kapsamlar | tam olarak `basic` (`sub`) ve `skycms-audience` (`aud skycms`); Keycloak'ın her servis hesaplı istemciye eklediği `service_account` tolere edilir (`core-erasure`'da ise zorunludur). `roles` kapsamı yok: `resource_access` ve `realm_access` yok. İsteğe bağlı kapsam yok |
 
 Beklenen token: `azp` = `client_id` = `core-news-publisher`, `aud` = `skycms` (yalnız), `roles` =
 `["content:read","content:write"]`, `sub` dolu, `resource_access` ve `realm_access` yok.

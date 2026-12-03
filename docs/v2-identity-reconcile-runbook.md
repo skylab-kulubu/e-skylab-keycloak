@@ -2268,10 +2268,10 @@ uzlaştırıcı eski adları kaldırır. Uzlaştırıcı daha önce koşarsa `il
 `notify.` henüz açılmamıştır.
 
 **Geri dönüş:** `KEYCLOAK_SKYNOTIFY_UI_ORIGINS` kökenleri ezer (boşlukla ayrılmış, ilki arayüzün kendi
-adresi). Eski adlara dönmek için uzlaştırma bu değerle koşar:
-`KEYCLOAK_SKYNOTIFY_UI_ORIGINS="https://iletisim.yildizskylab.com https://mail.yildizskylab.com"`
-(sandbox'ta `"https://sandbox-iletisim.yildizskylab.com https://sandbox-mail.yildizskylab.com
-http://localhost:3000"`). Değer ayarlı kaldıkça sonraki koşular da onu uygular; değişken kaldırılınca
+adresi). Eski ada dönmek için uzlaştırma bu değerle koşar:
+`KEYCLOAK_SKYNOTIFY_UI_ORIGINS="https://iletisim.yildizskylab.com"`
+(sandbox'ta `"https://sandbox-iletisim.yildizskylab.com http://localhost:3000"`). `mail.`
+(`sandbox-mail.`) bu listeye girmez: o ad artık SkyMail'in (§37); iki istemci aynı kökeni almaz. Değer ayarlı kaldıkça sonraki koşular da onu uygular; değişken kaldırılınca
 `notify.`'a döner. `http://localhost` yalnız `e-skylab-sandbox`'ta kabul edilir; başka realm'de koşu
 hiçbir şey okumadan durur.
 
@@ -4822,7 +4822,11 @@ core'un servis rollerine bir satır ekler.
 `skymail-seed` istemcisi, ya da `skymail` istemcisinde bu üç rolün dışında bir rol varsa (taşıma
 yapılmamış realm) SkyMail'in bütün adımları hiçbir şey yazmaz ve
 `WARNING: SkyNotify's old names are still in realm … SkyMail's clients … were not touched` der. Temiz
-realm'de satır `SkyNotify's old client names in realm …: none (verified)`'dir.
+realm'de satır `SkyNotify's old client names in realm …: none (verified)`'dir. Eski adlar varken
+`KEYCLOAK_RECONCILE_ONLY=skymail` adımı "reconciled" demez: son satırı `SkyMail not touched:
+SkyNotify's old names are still in realm …; rename SkyNotify first (runbook §36)`, çıkış kodu 3'tür.
+Tam uzlaştırma aynı satırı sonda bir kez daha yazar ama çıkış kodunu değiştirmez: öteki adımlar
+uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığı bir realm yüzünden durmaz.
 
 **Kim yazar.**
 - Tam uzlaştırma (uzlaştırıcı kimliği, `manage-clients`): `skymail`'i diğer giriş istemcilerinden sonra,

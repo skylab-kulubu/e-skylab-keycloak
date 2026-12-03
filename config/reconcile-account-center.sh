@@ -213,7 +213,8 @@ SKYNOTIFY_SCOPE_NAME=skynotify-api-audience
 # also signs in; production has no localhost. The old iletisim. and mail. names are not kept, not
 # even as redirects (see reconcile_skynotify_client_addresses). KEYCLOAK_SKYNOTIFY_UI_ORIGINS overrides
 # the list (space-separated origins, the first one the UI's own: rootUrl and baseUrl), for a rollback
-# to the old names, for example "https://iletisim.yildizskylab.com https://mail.yildizskylab.com";
+# to the old name, for example "https://iletisim.yildizskylab.com"; mail. (sandbox-mail.) is not one:
+# it belongs to SkyMail now (runbook §37), and two clients must not share an origin.
 # http://localhost is refused outside the sandbox realm.
 if [[ $TARGET_REALM == e-skylab-sandbox ]]; then
   SKYNOTIFY_UI_ORIGINS_DEFAULT='https://sandbox-notify.yildizskylab.com http://localhost:3000'
@@ -5507,6 +5508,9 @@ fi
 # The sandbox realm has no reconciler identity, so this is how SkyMail gets there; in production the
 # full reconciliation makes the clients and roles, and the core-roles and service-roles steps seed and
 # grant. KEYCLOAK_RECONCILE_CHECK=true: a dry run; a second real run: every line unchanged, 0 changes.
+# A realm that still holds SkyNotify's old names (skymail_name_free) gets nothing from this step: it
+# ends with its own last line and exit 3, so that the operator does not read it as done. The full
+# reconciliation only warns there (see its end): its other steps are applied by then.
 if [[ $RECONCILE_ONLY == skymail ]]; then
   reconcile_skymail_client
   reconcile_skymail_privileged_roles
@@ -5524,6 +5528,11 @@ if [[ $RECONCILE_ONLY == skymail ]]; then
       fi
     done
     reconcile_service_roles "$SKYNOTIFY_CLIENT_ID" SKYMAIL_SKYNOTIFY_SERVICE_ROLE_DEFINITIONS existing
+  fi
+  if [[ $skymail_status == 1 ]]; then
+    printf "SkyMail not touched: SkyNotify's old names are still in realm %s; rename SkyNotify first (runbook §36)\n" \
+      "$TARGET_REALM" >&2
+    exit 3
   fi
   if [[ $CHECK_WRITES == true ]]; then
     log "check: $SERVICE_ROLE_CHANGES grant change(s) pending"
@@ -5615,6 +5624,13 @@ reconcile_core_service_roles
 # forms roles made by earlier steps are already in place to enter the panel's scope.
 reconcile_admin_panel_client
 
+# SkyNotify's old names (skymail_name_free): SkyMail's steps wrote nothing; said again at the end so
+# that the WARNING is not lost in the run's output. The exit status stays as it is: every other step is
+# applied, and a release's full reconciliation must not stop over a realm SkyMail cannot use yet.
+if [[ $SKYMAIL_NAME_STATE == taken ]]; then
+  printf "SkyMail not touched: SkyNotify's old names are still in realm %s; rename SkyNotify first (runbook §36)\n" \
+    "$TARGET_REALM" >&2
+fi
 if [[ -n $RESET_OTP_UNGUARDED ]]; then
   printf 'Account Center Keycloak configuration is reconciled except the reset OTP step (%s); fix the subflow in the Admin Console and run again\n' \
     "$RESET_OTP_UNGUARDED" >&2

@@ -33,6 +33,11 @@ import java.util.Set;
  * <p>The School e-mail is never written here: it belongs to the YTÜ Microsoft link. Keycloak
  * {@code email} is the Primary e-mail, so switching the primary is a plain
  * {@link UserModel#setEmail} and every token, core and SkyNotify follow it on their own.
+ *
+ * <p>No address on the club's domain ({@link ClubEmail#isClubDomain}, subdomains and Unicode
+ * look-alikes included) becomes a Personal or a Primary e-mail: mail to it lands in the club's
+ * shared mailbox ({@code 400 email_club_domain}, ADR-0100's addendum of 2026-12-03). The Club e-mail
+ * itself is never written here.
  */
 public final class EmailResource {
 
@@ -86,8 +91,9 @@ public final class EmailResource {
             if (!isValidAddress(request.session(), address) || isOwnAddress(user, address)) {
                 throw Problems.invalidRequest("address").exception();
             }
-            if (PersonalEmailVerification.isSchoolDomain(address)) {
-                throw Problems.emailSchoolDomain().exception();
+            Problem refused = domainProblem(address);
+            if (refused != null) {
+                throw refused.exception();
             }
             requireFreeAddress(user, address);
 
@@ -150,9 +156,10 @@ public final class EmailResource {
             // Ten minutes passed: somebody else may have taken the address meanwhile. The change
             // is already out of the store by now, so a person who loses this race asks for a new
             // code; that is the price of never letting two confirmations both see it. A code asked for
-            // before university addresses were refused may still be waiting (ten minutes at most).
-            if (PersonalEmailVerification.isSchoolDomain(address)) {
-                throw Problems.emailSchoolDomain().exception();
+            // before university or club addresses were refused may still be waiting (ten minutes at most).
+            Problem refused = domainProblem(address);
+            if (refused != null) {
+                throw refused.exception();
             }
             requireFreeAddressForWrite(user, address);
 
@@ -231,6 +238,10 @@ public final class EmailResource {
                     ? IdentityResource.SCHOOL_EMAIL_ATTRIBUTE
                     : IdentityResource.PERSONAL_EMAIL_ATTRIBUTE);
             boolean proven = school ? request.isVerifiedYtu(user) : IdentityResource.isPersonalEmailVerified(user);
+            if (chosen != null && ClubEmail.isClubDomain(chosen)) {
+                // A Personal e-mail on the club's domain from before the rule: never the primary.
+                throw Problems.primaryClubDomain().exception();
+            }
             switch (choosePrimary(chosen, proven, user.getEmail(), user.isEmailVerified())) {
                 case MISSING -> throw Problems.invalidRequest("which").exception();
                 case UNPROVEN -> throw Problems.emailNotVerified().exception();
@@ -322,6 +333,11 @@ public final class EmailResource {
         if (address.equalsIgnoreCase(previous) && user.isEmailVerified()) {
             return;
         }
+        if (ClubEmail.isClubDomain(address)) {
+            // No address on the club's domain becomes the primary: account mail would land in the
+            // club's shared mailbox (ADR-0100's addendum of 2026-12-03, decision 6).
+            throw Problems.primaryClubDomain().exception();
+        }
         requireFreeAddressForWrite(user, address);
         EventBuilder event = request.event(caller)
                 .event(EventType.UPDATE_EMAIL)
@@ -370,6 +386,21 @@ public final class EmailResource {
      */
     static boolean isOwnAddress(UserModel user, String address) {
         return PersonalEmailVerification.isOwnAddress(user, address);
+    }
+
+    /**
+     * The domain rule of a Personal e-mail, null when it holds: never on the university's domain (it
+     * may close after graduation) nor on the club's (mail to it lands in the club's shared mailbox),
+     * subdomains and Unicode look-alikes included.
+     */
+    static Problem domainProblem(String address) {
+        if (PersonalEmailVerification.isSchoolDomain(address)) {
+            return Problems.emailSchoolDomain();
+        }
+        if (ClubEmail.isClubDomain(address)) {
+            return Problems.emailClubDomain();
+        }
+        return null;
     }
 
     /** Keycloak's own e-mail validator, with the realm this request runs in. */

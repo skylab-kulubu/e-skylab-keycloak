@@ -269,7 +269,8 @@ temasındaki Türkçe mesaj paketinden üretilir.
 | 409 | `duplicate_label` | — | Aynı adda OTP ya da passkey zaten var |
 | 409 | `passkey_already_registered` | — | Bu passkey (credential id) zaten hesabında kayıtlı |
 | 409 | `username_taken` | — | Kullanıcı adı başkasında |
-| 409 | `email_taken` | — | E-posta adresi başka kişide (birincil, okul ya da kişisel) |
+| 400 | `email_club_domain` | `field` | Adres kulüp alan adında ya da alt alan adında (Unicode benzerleri dahil, IDNA `toASCII` sonrası): kişisel e-posta (`field: "address"`) ya da birincil (`field: "which"`, kural öncesinden kalmış kişisel adres) olamaz |
+| 409 | `email_taken` | — | E-posta adresi başka kişide (birincil, okul, kişisel ya da kulüp) |
 | 409 | `email_not_verified` | — | Kişisel adres var ama doğrulanmadı; birincil yapılamaz |
 | 409 | `no_fallback_email` | — | Kişisel adres birincil ve geri düşülecek okul adresi yok |
 | 409 | `username_cooldown` | `retryAfter`, `availableAt` + `Retry-After` | 14 gün dolmadı |
@@ -322,6 +323,7 @@ tarayıcıya ve sonucu SPI'ye taşıyan BFF'dir.
   "schoolEmail": "ada@std.yildiz.edu.tr",
   "personalEmail": "ada@example.com",
   "personalEmailVerified": true,
+  "clubEmail": "ada.lovelace@yildizskylab.com",
   "primary": "school",
   "verifiedYtu": true,
   "nameLocked": true,
@@ -341,6 +343,11 @@ tarayıcıya ve sonucu SPI'ye taşıyan BFF'dir.
   `personalEmailVerifiedAt` (ISO-8601 UTC) damgası okunabiliyor. Özniteliğe doğrudan
   (Admin REST, içe aktarma) yazılmış bir adres doğrulanmış sayılmaz ve birincil
   yapılamaz.
+- `clubEmail`: SkyMail'in yazdığı kulüp e-postası (`clubEmail` özniteliği; ADR-0100
+  2026-12-03 eki), salt okur. Öznitelik yoksa ya da değer kulüp adresi değilse
+  (küçük harf ASCII, tam olarak kulüp alan adı `SKY_CLUB_EMAIL_DOMAIN`, varsayılan
+  `yildizskylab.com`) `null`. Token'a claim olarak girmez; Hesap Merkezi bu alanı
+  okur. Girişte kullanıcı adı alanına yazılabilir; hiçbir hesap postası oraya gitmez.
 - `primary`: Keycloak `email` alanı okul adresine eşitse `school`, kişisel adrese
   eşitse `personal`, ikisine de eşit değilse `none` (büyük/küçük harf duyarsız).
 - `verifiedYtu`: YTÜ Microsoft IdP'sine (varsayılan alias `OBS`) federated identity
@@ -843,8 +850,12 @@ Yanıt `200` + güncel `identity`.
 | Ayar | Kaynak | Varsayılan |
 | --- | --- | --- |
 | YTÜ IdP alias'ı | `--spi-realm-restapi-extension-sky-account-ytu-idp-alias` / `KC_SPI_REALM_RESTAPI_EXTENSION_SKY_ACCOUNT_YTU_IDP_ALIAS`, yoksa `SKY_ACCOUNT_YTU_IDP_ALIAS` ortam değişkeni | `OBS` |
+| Kulüp alan adı | `SKY_CLUB_EMAIL_DOMAIN` ortam değişkeni | `yildizskylab.com` |
 
-Alias `^[A-Za-z0-9._-]{1,64}$` desenine uymazsa Keycloak açılışta durur. Kişisel e-posta doğrulama postası realm'in
+Alias `^[A-Za-z0-9._-]{1,64}$` desenine uymazsa Keycloak açılışta durur. Kulüp alan adı küçük harf
+ASCII bir alan adı değilse de durur. Alan adı değişirse User Profile'daki `clubEmail` `pattern`
+doğrulayıcısı (`config/account-center-user-profile.json`) elle güncellenir: uzlaştırıcı var olan
+doğrulayıcıyı değiştirmez. Kişisel e-posta doğrulama postası realm'in
 SMTP ayarına ihtiyaç duyar; SMTP tanımlı değilse `email/change-request`
 `503 email_not_sent` döner.
 

@@ -212,6 +212,26 @@ final class Problems {
                 .withExtension("field", "address");
     }
 
+    /**
+     * An address on the club's domain (or a subdomain) as the Personal e-mail: mail to it lands in
+     * the club's shared mailbox ({@link ClubEmail}, ADR-0100's addendum of 2026-12-03 decision 7).
+     */
+    static Problem emailClubDomain() {
+        return new Problem(400, "email_club_domain", "Club address cannot be a personal e-mail",
+                "Kulüp adresleri kişisel e-posta olamaz.")
+                .withExtension("field", "address");
+    }
+
+    /**
+     * A stored address on the club's domain chosen as the Primary e-mail (an address from before
+     * the rule): account mail would land in the club's shared mailbox (decision 6).
+     */
+    static Problem primaryClubDomain() {
+        return new Problem(400, "email_club_domain", "Club address cannot be the primary e-mail",
+                "Kulüp adresleri birincil e-posta olamaz.")
+                .withExtension("field", "which");
+    }
+
     static Problem sudoEmailNotAllowed() {
         return new Problem(403, "sudo_email_not_allowed", "E-mail sudo is not allowed",
                 "Hesabında parola, passkey ya da doğrulama uygulaması var; kimliğini onlarla doğrula.");

@@ -97,6 +97,42 @@ class PersonalEmailVerificationTest {
         assertFalse(PersonalEmailVerification.isTakenByAnother(session, realm, person, "free@example.org"));
     }
 
+    // Ortak-kutu 29: another person's Club e-mail is taken like their School or Personal e-mail.
+    @Test
+    void anAddressThatIsAnotherPersonsClubEmailIsTaken() {
+        KeycloakSession session = mock(KeycloakSession.class);
+        RealmModel realm = mock(RealmModel.class);
+        UserProvider users = mock(UserProvider.class);
+        when(session.users()).thenReturn(users);
+        UserModel person = mock(UserModel.class);
+        when(person.getId()).thenReturn("person");
+        UserModel holder = mock(UserModel.class);
+        when(holder.getId()).thenReturn("holder");
+        when(users.searchForUserStream(eq(realm), anyMap(), anyInt(), anyInt())).thenAnswer(call -> {
+            java.util.Map<String, String> params = call.getArgument(1);
+            return "ada@yildizskylab.com".equals(params.get(ClubEmail.ATTRIBUTE)) ? Stream.of(holder) : Stream.empty();
+        });
+
+        assertTrue(PersonalEmailVerification.isTakenByAnother(session, realm, person, "ada@yildizskylab.com"));
+        assertTrue(PersonalEmailVerification.isTakenByAnother(session, realm, null, "ada@yildizskylab.com"),
+                "an account about to be opened may not take it either");
+        assertFalse(PersonalEmailVerification.isTakenByAnother(session, realm, holder, "ada@yildizskylab.com"),
+                "the holder's own Club e-mail is not someone else's");
+    }
+
+    @Test
+    void accountCenterAnswersAClubAddressWith400OnTheAddressField() throws Exception {
+        JsonNode body = JsonSerialization.mapper.readTree(Problems.emailClubDomain().body());
+        assertEquals(400, body.get("status").intValue());
+        assertEquals("email_club_domain", body.get("code").textValue());
+        assertEquals("address", body.get("field").textValue());
+        assertEquals("Kulüp adresleri kişisel e-posta olamaz.", body.get("detail").textValue());
+        body = JsonSerialization.mapper.readTree(Problems.primaryClubDomain().body());
+        assertEquals(400, body.get("status").intValue());
+        assertEquals("email_club_domain", body.get("code").textValue());
+        assertEquals("which", body.get("field").textValue());
+    }
+
     @Test
     void accountCenterAnswersAUniversityAddressWith400OnTheAddressField() throws Exception {
         JsonNode body = JsonSerialization.mapper.readTree(Problems.emailSchoolDomain().body());

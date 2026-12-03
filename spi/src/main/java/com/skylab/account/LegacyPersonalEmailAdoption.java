@@ -29,8 +29,10 @@ import java.util.Optional;
  * {@code my./email}.
  *
  * <p>An address is never adopted when it is on a YTÜ domain ({@code yildiz.edu.tr} or any
- * subdomain: that is a school address, not a personal one), when another person already holds it
- * (as Keycloak {@code email}, {@code schoolEmail} or {@code personalEmail}, compared
+ * subdomain: that is a school address, not a personal one), when it is on the club's domain or a
+ * subdomain ({@link ClubEmail#isClubDomain}: mail to it lands in the club's shared mailbox), when
+ * another person already holds it (as Keycloak {@code email}, {@code schoolEmail},
+ * {@code personalEmail} or {@code clubEmail}, compared
  * case-insensitively, stricter than {@code email/confirm}'s exact attribute search) or when it
  * would become the Personal e-mail of two people. Service accounts are not people.
  *
@@ -57,6 +59,8 @@ public final class LegacyPersonalEmailAdoption {
         UNVERIFIED,
         /** Legacy primary on a YTÜ domain: a school address is never a Personal e-mail. */
         SCHOOL_DOMAIN,
+        /** Legacy primary on the club's domain: never a Personal e-mail (ADR-0100's addendum of 2026-12-03). */
+        CLUB_DOMAIN,
         /** Another verified legacy primary is the same address: neither is adopted. */
         DUPLICATE,
         /** Another person already holds the address: not adopted. */
@@ -101,7 +105,8 @@ public final class LegacyPersonalEmailAdoption {
         for (JsonNode user : users) {
             String id = user.path("id").asText();
             addHolder(holders, text(user, "email"), id);
-            for (String attribute : List.of(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE, PersonalEmailProof.ADDRESS_ATTRIBUTE)) {
+            for (String attribute : List.of(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE, PersonalEmailProof.ADDRESS_ATTRIBUTE,
+                    ClubEmail.ATTRIBUTE)) {
                 for (JsonNode value : user.path("attributes").path(attribute)) {
                     addHolder(holders, value.asText(null), id);
                 }
@@ -119,6 +124,8 @@ public final class LegacyPersonalEmailAdoption {
                 verdict = Verdict.NOT_LEGACY;
             } else if (isSchoolDomain(legacy.get())) {
                 verdict = Verdict.SCHOOL_DOMAIN;
+            } else if (ClubEmail.isClubDomain(legacy.get())) {
+                verdict = Verdict.CLUB_DOMAIN;
             } else if (!user.path("emailVerified").asBoolean(false)) {
                 verdict = Verdict.UNVERIFIED;
             } else {
@@ -150,7 +157,8 @@ public final class LegacyPersonalEmailAdoption {
     public static Optional<ObjectNode> adopted(JsonNode user, String address, long epochSeconds) {
         Optional<String> legacy = legacyPrimary(user);
         if (legacy.isEmpty() || !legacy.get().equals(PersonalEmailProof.normalise(address))
-                || isSchoolDomain(legacy.get()) || !user.path("emailVerified").asBoolean(false)
+                || isSchoolDomain(legacy.get()) || ClubEmail.isClubDomain(legacy.get())
+                || !user.path("emailVerified").asBoolean(false)
                 || isServiceAccount(user)) {
             return Optional.empty();
         }
@@ -254,9 +262,9 @@ public final class LegacyPersonalEmailAdoption {
                 }
                 out.printf("scanned=%d serviceAccounts=%d legacyPrimaries=%d%n",
                         plan.scanned(), plan.serviceAccounts(), plan.legacyPrimaries());
-                out.printf("adopt=%d unverified=%d schoolDomain=%d duplicate=%d taken=%d%n",
+                out.printf("adopt=%d unverified=%d schoolDomain=%d duplicate=%d taken=%d clubDomain=%d%n",
                         counts.get(Verdict.ADOPT), counts.get(Verdict.UNVERIFIED), counts.get(Verdict.SCHOOL_DOMAIN),
-                        counts.get(Verdict.DUPLICATE), counts.get(Verdict.TAKEN));
+                        counts.get(Verdict.DUPLICATE), counts.get(Verdict.TAKEN), counts.get(Verdict.CLUB_DOMAIN));
                 return 0;
             }
             case "adopt" -> {

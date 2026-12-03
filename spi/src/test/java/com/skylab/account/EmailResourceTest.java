@@ -42,6 +42,20 @@ class EmailResourceTest {
         assertFalse(EmailResource.isValidAddress(session, "ada lovelace@example.com"));
     }
 
+    // Ortak-kutu 29 (K7): a Personal e-mail is never on the university's nor on the club's domain,
+    // subdomains and Unicode look-alikes included.
+    @Test
+    void theUniversityAndTheClubDomainAreNeverAPersonalEmail() {
+        assertEquals("email_school_domain", EmailResource.domainProblem("ada@ce.yildiz.edu.tr").code());
+        for (String address : new String[] {"ada@yildizskylab.com", "ada@mail.yildizskylab.com", "ada@\uFF59ildizskylab.com",
+                "ada@yildizskylab\u3002com"}) {
+            Problem problem = EmailResource.domainProblem(address);
+            assertEquals("email_club_domain", problem == null ? null : problem.code(), address);
+        }
+        assertEquals(null, EmailResource.domainProblem("ada@example.com"));
+        assertEquals(null, EmailResource.domainProblem("ada@notyildizskylab.com"));
+    }
+
     @Test
     void anAddressThePersonAlreadyOwnsIsNotAChange() {
         UserModel user = mock(UserModel.class);

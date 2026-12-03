@@ -349,6 +349,22 @@ class PersonalEmailOfferTest {
         assertEquals("code", browser.shown(PersonalEmailOffer.STAGE_ATTRIBUTE));
     }
 
+    // Ortak-kutu 29 (K7): mail to the club's domain lands in the club's shared mailbox.
+    @Test
+    void aClubAddressIsNeverAPersonalEmailAndCostsNoBudget() {
+        for (String address : List.of("someone@yildizskylab.com", "Someone@YildizSkyLab.COM", "someone@mail.yildizskylab.com",
+                "someone@yildizskylab\u3002com", "someone@\uFF59ildizskylab.com")) {
+            browser.send(address);
+            assertEquals("email_club_domain", browser.shown(PersonalEmailOffer.ERROR_ATTRIBUTE), address);
+            assertEquals("address", browser.shown(PersonalEmailOffer.STAGE_ATTRIBUTE));
+        }
+        assertTrue(mailed.isEmpty());
+        assertEquals(0, store.claimedSlots(), "the domain rule says nothing about other accounts");
+
+        browser.send("someone@notyildizskylab.com");
+        assertEquals("code", browser.shown(PersonalEmailOffer.STAGE_ATTRIBUTE));
+    }
+
     @Test
     void budgetKeysArePerRealmAndKeyedWithTheRealmsHmacKeyWhenThereIsOne() {
         RealmModel sandbox = mock(RealmModel.class);

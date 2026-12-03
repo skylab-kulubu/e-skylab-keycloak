@@ -17,6 +17,7 @@ import java.util.Optional;
 
 import static com.skylab.account.LegacyPersonalEmailAdoption.Verdict.ADOPT;
 import static com.skylab.account.LegacyPersonalEmailAdoption.Verdict.DUPLICATE;
+import static com.skylab.account.LegacyPersonalEmailAdoption.Verdict.CLUB_DOMAIN;
 import static com.skylab.account.LegacyPersonalEmailAdoption.Verdict.NOT_LEGACY;
 import static com.skylab.account.LegacyPersonalEmailAdoption.Verdict.SCHOOL_DOMAIN;
 import static com.skylab.account.LegacyPersonalEmailAdoption.Verdict.TAKEN;
@@ -82,6 +83,21 @@ class LegacyPersonalEmailAdoptionTest {
         assertFalse(LegacyPersonalEmailAdoption.isSchoolDomain("ada@notyildiz.edu.tr"), "only the domain itself or its subdomains");
         assertFalse(LegacyPersonalEmailAdoption.isSchoolDomain("ada@yildiz.edu.tr.example.com"));
         assertFalse(LegacyPersonalEmailAdoption.isSchoolDomain("yildiz.edu.tr@example.com"), "the domain is what follows the last @");
+    }
+
+    // Ortak-kutu 29: mail to the club's domain lands in the club's shared mailbox.
+    @Test
+    void anAddressOnTheClubDomainIsNeverAdoptedAsPersonal() {
+        assertEquals(CLUB_DOMAIN, verdictOf(List.of(legacy("a", "ada@yildizskylab.com")), "a"));
+        assertEquals(CLUB_DOMAIN, verdictOf(List.of(legacy("a", "Ada@Mail.YildizSkyLab.COM")), "a"));
+        assertEquals(ADOPT, verdictOf(List.of(legacy("a", "ada@notyildizskylab.com")), "a"));
+        assertTrue(LegacyPersonalEmailAdoption.adopted(legacy("a", "ada@yildizskylab.com"), "ada@yildizskylab.com", NOW).isEmpty());
+    }
+
+    @Test
+    void anAddressThatIsAnotherPersonsClubEmailIsTaken() {
+        ObjectNode holder = user("h", "holder@gmail.com", true, Map.of("clubEmail", List.of("Ada@Example.org")));
+        assertEquals(TAKEN, verdictOf(List.of(legacy("a", "ada@example.org"), holder), "a"));
     }
 
     @Test
@@ -202,13 +218,13 @@ class LegacyPersonalEmailAdoptionTest {
         Path page2 = directory.resolve("page-2.json");
         Path adoptions = directory.resolve("adoptions.tsv");
         Files.writeString(page1, JSON.writeValueAsString(List.of(legacy("a", "ada@gmail.com"), user("b", "b@gmail.com", false, Map.of()))));
-        Files.writeString(page2, JSON.writeValueAsString(List.of(legacy("c", "c@yildiz.edu.tr"))));
+        Files.writeString(page2, JSON.writeValueAsString(List.of(legacy("c", "c@yildiz.edu.tr"), legacy("d", "d@yildizskylab.com"))));
 
         String out = run(new String[] {"plan", adoptions.toString(), page1.toString(), page2.toString()}, "");
 
         assertEquals(String.join("\n",
-                "scanned=3 serviceAccounts=0 legacyPrimaries=3",
-                "adopt=1 unverified=1 schoolDomain=1 duplicate=0 taken=0",
+                "scanned=4 serviceAccounts=0 legacyPrimaries=4",
+                "adopt=1 unverified=1 schoolDomain=1 duplicate=0 taken=0 clubDomain=1",
                 ""), out);
         assertFalse(out.contains("@"), "no address reaches the terminal");
         assertEquals("a\tada@gmail.com\n", Files.readString(adoptions));

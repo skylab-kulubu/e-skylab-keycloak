@@ -67,6 +67,26 @@ class EmailAddressOwnershipTest {
         verify(query).setMaxResults(1);
     }
 
+    // Ortak-kutu 29: the five ownership slots, the Club e-mail among them.
+    @Test
+    void theOwnershipQueryCoversTheFiveSlots() {
+        KeycloakSession session = mock(KeycloakSession.class);
+        RealmModel realm = mock(RealmModel.class);
+        when(realm.getId()).thenReturn("realm-id");
+        when(session.users()).thenReturn(mock(UserProvider.class));
+        EntityManager em = mockDatabase(session, realm);
+
+        assertFalse(EmailAddressOwnership.isTakenAfterLock(session, realm, null, "ada@yildizskylab.com"));
+
+        assertTrue(EmailAddressOwnership.OWNERS_QUERY.contains("lower(u.email) = :address")
+                && EmailAddressOwnership.OWNERS_QUERY.contains("lower(u.username) = :address")
+                && EmailAddressOwnership.OWNERS_QUERY.contains("a.name in (:personal, :school, :club)"));
+        TypedQuery<String> query = em.createQuery(EmailAddressOwnership.OWNERS_QUERY, String.class);
+        verify(query).setParameter("personal", "personalEmail");
+        verify(query).setParameter("school", "schoolEmail");
+        verify(query).setParameter("club", "clubEmail");
+    }
+
     @Test
     void aFreshDatabaseHolderWinsOverStaleNegativeProviderLookups() {
         KeycloakSession session = mock(KeycloakSession.class);

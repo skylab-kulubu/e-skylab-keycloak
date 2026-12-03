@@ -41,7 +41,7 @@ entegrasyon testi bunu doğrular.
 | Kimlik korumaları: core sertifika rolleri, OBS `department mapper`, core'un `manage-clients` rolü | Uzlaştırıcı **dokunmaz**: kimliğinin kullanıcı ve kimlik sağlayıcısı yetkisi yoktur. Operatör `config/identity-guardrails.sh` ile uygular (§8). |
 | Forms'un Privileged rolü (§28) | `forms` istemcisinde `skyforms:read-all` (DK'nın Forms okuması; forms-backend henüz okumuyor) her koşuda var edilir; SkyNotify'ınkiler gibi yalnız `DK`'ya **bir kez** verilir (operatörün `core-roles` koşusu). |
 | SkyNotify'ın Privileged rolleri (§25) | `skynotify` istemcisinde `skynotify:system-mails:read` ve `skynotify:mails:tracking:read` (ADMIN, YK, DK; kişi bazındaki takip raporu, iletisim-servisi 17) ile `skynotify:audit:read` (yalnız DK; maskeli içeriği kimin açtığı, skymail-frontend-rewrite 32) her koşuda var edilir; `skynotify:access` ve `skynotify:mails:read` 2026-11-22'den beri DK'ya da gider (önceden tohumlanmış realm'de bir kezlik tohum eki) (yoksa açıklamasıyla oluşturulur); SkyNotify'ın kendi rolleri `skynotify:access`, `templates:read`, `lists:read`, `mails:read`, `mails:send`, `mails:write` (ADMIN, YK) ve `mails:approve` (yalnız YK) oluşturulmaz, varsa tohumlanır (ekip-yetkileri 03; `announcements:send` listeden çıktı). core'un kaynak rolleri gibi kendi Privileged gruplarına **bir kez** verilir ve `skylab.seeded-group-mappings` ile işaretlenir; tohumlamayı operatörün `KEYCLOAK_RECONCILE_ONLY=core-roles` koşusu yapar. Kişilerin diğer `skynotify:*` rolleri `/ROLLER` rol gruplarına taşınır (§26). |
-| Servis hesaplarının rolleri (§20, §20.1, §20.2) | `place-service` istemcisini oluşturur (gizli, yalnız client credentials, §20.2); `forms`'a core'un beş servis rolü (`consent:record` dahil), `place-service`'e yalnız `consent:record`, `skynotify-backend`'e core'un `audience:read`'i, `communication-preferences:read`'i ve `consent:audience:read`'i ile `realm-management`'ın `view-users` ve `view-clients`'ı, `core`'un servis hesabına SkyNotify'ın `skynotify:access`, `skynotify:mails:send`, `skynotify:lists:read`, `skynotify:lists:write`, `skynotify:tracking:withdraw` rolleri ile Forms'un `skyforms:responses:read-service`'i, `skynotify-seed`'in servis hesabına `skynotify:templates:system`. Uzlaştırıcı kimliği core rollerini, `skynotify:tracking:withdraw`'u, `skynotify:templates:system`'ı ve `skyforms:responses:read-service`'i oluşturur ve raporlar; vermeyi operatör `KEYCLOAK_RECONCILE_ONLY=service-roles` ile yapar. SkyNotify'ın öbür rolleri oluşturulmaz. Yalnız servis hesaplarının rolünü taşıyan kişi, grup, varsayılan rol ve bileşik rol bildirilir. |
+| Servis hesaplarının rolleri (§20, §20.1, §20.2) | `place-service` istemcisini oluşturur (gizli, yalnız client credentials, §20.2); `forms`'a core'un beş servis rolü (`consent:record` dahil), `place-service`'e yalnız `consent:record`, `skymail-service`'e core'un `members:read`'i, `skynotify-backend`'e core'un `audience:read`'i, `communication-preferences:read`'i ve `consent:audience:read`'i ile `realm-management`'ın `view-users` ve `view-clients`'ı, `core`'un servis hesabına SkyNotify'ın `skynotify:access`, `skynotify:mails:send`, `skynotify:lists:read`, `skynotify:lists:write`, `skynotify:tracking:withdraw` rolleri ile Forms'un `skyforms:responses:read-service`'i, `skynotify-seed`'in servis hesabına `skynotify:templates:system`. Uzlaştırıcı kimliği core rollerini, `skynotify:tracking:withdraw`'u, `skynotify:templates:system`'ı ve `skyforms:responses:read-service`'i oluşturur ve raporlar; vermeyi operatör `KEYCLOAK_RECONCILE_ONLY=service-roles` ile yapar. SkyNotify'ın öbür rolleri oluşturulmaz. Yalnız servis hesaplarının rolünü taşıyan kişi, grup, varsayılan rol ve bileşik rol bildirilir. |
 | Rol grupları `/ROLLER/<UYGULAMA>-<ROL>` (§26) ve Leader gruplarının uygulama rolleri (§27) | Uzlaştırıcı **dokunmaz** (gruba rol eşlemek kullanıcı yetkisi ister). Operatör `config/role-groups.sh` ve `config/leader-app-roles.sh` (ya da `KEYCLOAK_RECONCILE_ONLY=role-groups` / `leader-app-roles`) ile kurar; kuru koşu varsayılandır, `--apply` yazar; üye hiç eklenmez. |
 
 Ortam değişkenleri: `KEYCLOAK_PASSKEY_RP_ID` (varsayılan `yildizskylab.com`) ve
@@ -2976,6 +2976,7 @@ Aynı adım iki servis hesabını daha yönetir:
 | `skynotify:access`, `skynotify:mails:send` | `skynotify` (oluşturulmaz) | `core`'un servis hesabı (kişiler de taşır) | core'un tekil postaları, `POST /v1/mail_tasks/single` (core `internal/mail/mail.go`) |
 | `skynotify:lists:read`, `skynotify:lists:write` | `skynotify` (oluşturulmaz) | `core`'un servis hesabı (kişiler de taşır) | core'un etkinlik posta listeleri: `GET /v1/mailing_lists/…` okuma, `POST`/`DELETE` yazma (core `internal/mail/lists.go`, SkyNotify `main.go` rota tablosu) |
 | `consent:audience:read` | `core` (adım oluşturur) | yalnız `skynotify-backend`'in servis hesabı | `GET /v1/consents/audience` ve `POST /v1/consents/renewal-requests`: rıza kaydının davet ve tanıtım kitlesi (core `docs/contact-consents.md`). Ayrıntı ve yayın sırası §20.2 |
+| `members:read` | `core` (adım oluşturur) | yalnız `skymail-service`'in servis hesabı (`service-account-skymail-service`; §37) | `POST /internal/v1/members:resolve` ve `GET /internal/v1/members/yk`: kim Member, kim YK'da, hesabı açık mı ve YK listesi (core `docs/club-members.md`, ortak-kutu bilet 11). core rolü yalnız servis hesabı token'ından okur, kişi token'ını rol taşısa da reddeder (`403 members_service_only`), rolsüz servis hesabına `403 members_role_missing` döner. Rol hiçbir kişiye, gruba, bileşik role ya da varsayılan role girmez |
 | `communication-preferences:read` | `core` (adım oluşturur) | yalnız `skynotify-backend`'in servis hesabı | `POST /internal/v1/communication-preferences/tracking:resolve`: SkyNotify takipli bir gönderimi kuyruğa koymadan önce kimi takip edebileceğini sorar (core #256, core `docs/communication-preferences.md`). core kişi token'ını rol taşısa da 403 ile reddeder |
 | `view-users`, `view-clients` | `realm-management` (Keycloak'ın; oluşturulmaz) | `skynotify-backend`'in servis hesabı (kişiler ve gruplar da taşır) | SkyNotify kişileri Admin REST'ten okur: grup üyeleri, onay rollerinin sahipleri ve tekil postada takip için adresin tek Keycloak hesabı (`GET /users?email=…&exact=true`, skynotify-backend #85). `view-users` gerekir (yalnız `query-users` kullanıcıları döndürmez), `view-clients` istemciyi ve rollerini okur. Production'da 2026-09-23'te elle verildi; burada kodlandı |
 | `view-events` | `realm-management` (Keycloak'ın; oluşturulmaz) | `core`'un servis hesabı (`service-account-core`) | Yönetim panelinin kişi kartı kişinin son girişlerini gösterir: `GET /events?user=…&type=LOGIN…&max=10` (core `docs/user-accounts.md`; ADR-0079 karar 6'nın olay okuma rolü). Yalnız okur. Rol yokken core "okunamıyor" der, hiçbir şey bozulmaz. Kayıt `core` istemcisinin `skylab.granted-realm-management-roles` özniteliğidir |
@@ -4812,11 +4813,12 @@ panelindir (S2-tohum, BİLGİ), DK'daki yazma rolü ve tohum kümesi dışındak
 
 **`skymail-service` (servis hesabı).** `place-service` sözleşmesi (§20.2): gizli, yalnız client
 credentials, `fullScopeAllowed=false`, redirect ve web origin yok; kişi girişi yok. Rol kapsamında ve
-servis hesabında yalnız SkyNotify'ın `skynotify:notifications:send`'i (`POST /v1/notifications`;
-`services` sınıfı, artık `core` ve `skymail-service`; §20). Token: `azp` = `client_id` =
-`skymail-service`, `aud` ∋ `skynotify` (varsayılan `roles` kapsamından), `resource_access` yalnız
-`skynotify` ve bu rol. core'dan YK üye okuma (ortak-kutu bilet 11) burada değildir; gerekirse o bilet
-core'un servis rollerine bir satır ekler.
+servis hesabında yalnız iki rol: SkyNotify'ın `skynotify:notifications:send`'i (`POST /v1/notifications`;
+`services` sınıfı, artık `core` ve `skymail-service`; §20) ve core'un `members:read`'i (ortak-kutu
+bilet 11: `POST /internal/v1/members:resolve`, `GET /internal/v1/members/yk`; kim Member, YK'da, hesabı
+açık; `services` sınıfı, yalnız `skymail-service`; §20.1). Token: `azp` = `client_id` =
+`skymail-service`, `aud` ∋ `skynotify` ve `core` (varsayılan `roles` kapsamının audience resolve'undan),
+`resource_access` yalnız `{"core":{"roles":["members:read"]},"skynotify":{"roles":["skynotify:notifications:send"]}}`.
 
 **Eski adlar.** `skymail` adı ADR 0091'den önce SkyNotify'ındı. Realm'de `skymail-backend` ya da
 `skymail-seed` istemcisi, ya da `skymail` istemcisinde bu üç rolün dışında bir rol varsa (taşıma
@@ -4833,10 +4835,12 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
   rollerini SkyNotify'ın Privileged rollerinden sonra, `skymail-service`'i servis rolleri adımından önce
   kurar; servis hesabına rol veremez, uyarır.
 - Operatörün `core-roles` adımı: üç rolü tohumlar. `service-roles` adımı: `skynotify:notifications:send`'i
-  `service-account-skymail-service`'e verir ve kaydı (`skylab.granted-service-accounts`) iki hesapla yazar.
+  `service-account-skymail-service`'e verir ve kaydı (`skylab.granted-service-accounts`) iki hesapla yazar;
+  core'un `members:read`'ini de verir, kaydı tek hesapla yazar.
 - Sandbox (uzlaştırıcı kimliği yok): hepsini `KEYCLOAK_RECONCILE_ONLY=skymail` operatör adımı yapar:
-  istemci, roller (tohumuyla), servis istemcisi ve SkyNotify rolü (`skymail-service`'i adlandıran
-  satırların tamamı, `core`'unki dahil). `KEYCLOAK_RECONCILE_CHECK=true` kuru koşudur.
+  istemci, roller (tohumuyla), servis istemcisi, core'un `members:read`'i (rolü yoksa oluşturur) ve
+  SkyNotify rolü (`skymail-service`'i adlandıran satırların tamamı, `core`'unki dahil).
+  `KEYCLOAK_RECONCILE_CHECK=true` kuru koşudur.
 
 **Beklenen satırlar (yeni realm).**
 - Tam uzlaştırma: `client skymail: created`, `client skymail: updated (…)`, `client scope
@@ -4846,18 +4850,24 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
   skymail:read …`, `client skymail-service: created`, `role scope of skymail-service: updated
   (+skynotify/skynotify:notifications:send; fullScopeAllowed is false)`, `WARNING:
   skynotify:notifications:send is not yet granted to service account service-account-skymail-service
-  by the operator step …`. Realm'in `groups` yazan varsayılan kapsamı varsa `groups claim of skymail
+  by the operator step …`; aynısı core için: `client role members:read of core: created`, `role scope
+  of skymail-service: updated (+core/members:read; fullScopeAllowed is false)`, `WARNING: members:read
+  is not yet granted to service account service-account-skymail-service by the operator step …`. Realm'in `groups` yazan varsayılan kapsamı varsa `groups claim of skymail
   (none): updated (-default scope …)`.
 - `core-roles` (production): `skymail role skymail:use: seeded once to /UYELER/YK (granted to:
   /UYELER/YK)`, aynısı `skymail:manage`; `skymail role skymail:read: seeded once to /UYELER/DK (granted
   to: /UYELER/DK)`. Kuru koşuda 2 eşleme yazımı (YK'ya iki rol tek istekte, DK'ya bir) ve 3 işaret yazımı.
 - `service-roles`: `would grant skynotify:notifications:send to service account
   service-account-skymail-service` ve kaydın iki hesapla yeniden yazılması (`would record the grant of
-  skynotify:notifications:send (… service-account-core,service-account-skymail-service)`).
+  skynotify:notifications:send (… service-account-core,service-account-skymail-service)`); `would grant
+  members:read to service account service-account-skymail-service` ve `would record the grant of
+  members:read (… service-account-skymail-service)`. Bu yayından önce koşmuş bir realm'de (production)
+  rol ve rol kapsamı eşlemesi yayının tam uzlaştırmasıyla gelir; operatör adımında yalnız bu iki satır
+  yenidir, başka `would grant` çıkarsa uygulamadan önce durulur.
 - İkinci koşular: hepsi `unchanged`; servis hesabı satırı `unchanged (granted by the operator step at …)`.
 - `skymail` adımının kuru koşusu yeni realm'de istemciyi "kurar" ama sonra rolleri ve servis rolünü
   `WARNING: client … does not exist` ile atlar (istemci kuru koşuda yok); uygulayan koşu
-  `applied 2 grant change(s)` (rol kapsamı ve servis hesabı), ikinci koşu `applied 0 grant change(s)`.
+  `applied 4 grant change(s)` (iki rol için rol kapsamı ve servis hesabı), ikinci koşu `applied 0 grant change(s)`.
   Adım `core`'un da tuttuğu satırı yönettiği için `NOTE: service account service-account-core also holds
   the skynotify roles …` satırı beklenendir.
 
@@ -4883,7 +4893,9 @@ Harness (`tests/skymail-client.sh`, `run-integration.sh`'tan): ilk tam koşu iki
 yukarıdaki sözleşmede kurar ve uyarır; sırlar çıktıda yok. `core-roles` sonrası YK üyesinin gerçek
 girişi (PKCE, istemci sırrı) `aud skymail`, yalnız iki YK rolü, `realm_access` ve `groups` yok;
 userinfo aynı `sub`'la cevap verir; Privileged dışı kişi rol almaz. `service-roles` sonrası
-`skymail-service` token'ı yalnız `skynotify:notifications:send` taşır. Eski bir SkyNotify adı varken
+`skymail-service` token'ı yalnız `skynotify:notifications:send` ve core'un `members:read`'ini taşır
+(`aud` ∋ `core`); `members:read`'i başka kullanıcı, grup, bileşik rol ya da varsayılan rol taşımaz,
+`core-erasure`'ın token'ı taşımaz. Eski bir SkyNotify adı varken
 `skymail` adımı yazmaz. İstemciler silinip `skymail` adımı koşulunca kuru koşu hiçbir şey yazmaz,
 uygulayan koşu her şeyi uyarısız kurar, ikinci koşu 0 değişiklik ve 0 admin olayı.
 `tests/check-app-assignments-drift.sh` sapma alarmının üç role bakışını Keycloak'sız sınar.

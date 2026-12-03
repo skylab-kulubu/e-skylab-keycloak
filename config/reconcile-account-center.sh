@@ -3720,6 +3720,10 @@ core_rename_list() {
 #                       GET /v1/consents/audience and POST /v1/consents/renewal-requests: who SkyNotify
 #                       may send an invitation or a promotional mail to (core docs/contact-consents.md,
 #                       KVKK s6 tickets 11 and 12); SkyNotify's service account (skynotify-backend) only.
+#   members:read        POST /internal/v1/members:resolve and GET /internal/v1/members/yk: who is a
+#                       Member, in YK and enabled, and YK's list (core docs/club-members.md, ortak-kutu
+#                       ticket 11); SkyMail's service account (skymail-service) only. core refuses a
+#                       person's token whatever it carries.
 # core refuses a person's token on both consent routes whatever it carries.
 # url:forms and users:read were granted to the forms service account by hand before (forms-url-role
 # wizard, Java era); they are codified here with the other two.
@@ -3758,6 +3762,7 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
   "communication-preferences:read|skynotify-backend|services|SkyNotify asks whom it may track (POST /internal/v1/communication-preferences/tracking:resolve, core docs/communication-preferences.md). SkyNotify's service account only; never a person or a group."
   "consent:record|forms place-service|services|A product records, withdraws and looks up the contact consents its users gave (POST /v1/consents, /v1/consents/withdrawals, /v1/consents/lookup; core docs/contact-consents.md). Service accounts only; never a person or a group."
   "consent:audience:read|skynotify-backend|services|SkyNotify reads who consented to invitations and promotional mail (GET /v1/consents/audience, POST /v1/consents/renewal-requests; core docs/contact-consents.md). SkyNotify's service account only; never a person or a group."
+  "members:read|$SKYMAIL_SERVICE_CLIENT_ID|services|SkyMail asks who is a Member, in YK and enabled, and lists YK (POST /internal/v1/members:resolve, GET /internal/v1/members/yk; core docs/club-members.md). SkyMail's service account only; never a person or a group."
 )
 # SkyNotify's client roles that core's service account (client core) holds: core sends single mails
 # (POST /v1/mail_tasks/single: skynotify:access and skynotify:mails:send, core internal/mail/mail.go) and
@@ -5215,8 +5220,8 @@ reconcile_skymail_privileged_roles() {
 # (reconcile_service_only_client): no browser login, no password grant, no redirect URI, no web
 # origin, fullScopeAllowed=false, so its token carries only the roles mapped into its role scope by
 # the service-roles step: skynotify:notifications:send (SKYNOTIFY_SERVICE_ROLE_DEFINITIONS; aud
-# skynotify through the default scope roles) and nothing else yet. Reading YK's members from core is
-# ortak-kutu ticket 11's (a core role added to CORE_SERVICE_ROLE_DEFINITIONS then). It never signs a
+# skynotify through the default scope roles) and core's members:read (CORE_SERVICE_ROLE_DEFINITIONS,
+# ortak-kutu ticket 11: who is a Member, in YK and enabled; aud core the same way). It never signs a
 # person in: skymail-backend checks people's tokens of the login client skymail. Made by the reconciler
 # identity and by the operator's skymail step; its secret is moved to skymail-backend by an operator.
 SKYMAIL_SERVICE_CLIENT_NAME='SkyMail servis hesabı'
@@ -5503,8 +5508,10 @@ if [[ $RECONCILE_ONLY == news-publisher ]]; then
   exit 0
 fi
 # SkyMail alone (ortak-kutu ticket 08, runbook §37): its login client, its Privileged roles (seeded to YK
-# and DK with an operator's session), its service client skymail-service and the grant of its SkyNotify
-# role (the lines of SKYNOTIFY_SERVICE_ROLE_DEFINITIONS that name it, whole: their other clients too).
+# and DK with an operator's session), its service client skymail-service and the grant of its service
+# roles: core's members:read (ortak-kutu ticket 11) and its SkyNotify role (the lines of
+# CORE_SERVICE_ROLE_DEFINITIONS and SKYNOTIFY_SERVICE_ROLE_DEFINITIONS that name it, whole: their other
+# clients too).
 # The sandbox realm has no reconciler identity, so this is how SkyMail gets there; in production the
 # full reconciliation makes the clients and roles, and the core-roles and service-roles steps seed and
 # grant. KEYCLOAK_RECONCILE_CHECK=true: a dry run; a second real run: every line unchanged, 0 changes.
@@ -5520,6 +5527,14 @@ if [[ $RECONCILE_ONLY == skymail ]]; then
   skymail_name_free || skymail_status=$?
   [[ $skymail_status != 2 ]] || exit 1
   if [[ $skymail_status == 0 ]]; then
+    SKYMAIL_CORE_SERVICE_ROLE_DEFINITIONS=()
+    for definition in "${CORE_SERVICE_ROLE_DEFINITIONS[@]}"; do
+      IFS='|' read -r _ skymail_clients _ <<<"$definition"
+      if [[ " $skymail_clients " == *" $SKYMAIL_SERVICE_CLIENT_ID "* ]]; then
+        SKYMAIL_CORE_SERVICE_ROLE_DEFINITIONS+=("$definition")
+      fi
+    done
+    reconcile_service_roles "$CORE_CLIENT_ID" SKYMAIL_CORE_SERVICE_ROLE_DEFINITIONS create
     SKYMAIL_SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=()
     for definition in "${SKYNOTIFY_SERVICE_ROLE_DEFINITIONS[@]}"; do
       IFS='|' read -r _ skymail_clients _ <<<"$definition"

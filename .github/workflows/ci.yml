@@ -205,6 +205,7 @@ jobs:
           bash tests/check-site-editor-grants-team.sh
           bash tests/check-app-assignments.sh
           bash tests/check-app-assignments-drift.sh
+          bash tests/check-role-descriptions.sh
 
   theme:
     needs: scope

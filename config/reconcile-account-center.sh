@@ -220,22 +220,51 @@ if [[ $TARGET_REALM == e-skylab-sandbox ]]; then
 else
   SKYNOTIFY_UI_ORIGINS_DEFAULT=https://notify.yildizskylab.com
 fi
+# check_ui_origins VARIABLE ORIGIN...: the origins of a UI's login client (VARIABLE names the setting
+# in the messages); anything but an https origin without a path, or http://localhost:PORT in the
+# sandbox realm, stops the run before anything is read (exit 2).
+check_ui_origins() {
+  local variable=$1 origin
+  shift
+  if [[ $# == 0 ]]; then
+    printf '%s must name at least one origin\n' "$variable" >&2
+    exit 2
+  fi
+  for origin in "$@"; do
+    if [[ $origin =~ ^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+      continue
+    fi
+    if [[ $origin =~ ^http://localhost:[0-9]{1,5}$ && $TARGET_REALM == e-skylab-sandbox ]]; then
+      continue
+    fi
+    printf '%s: %s is not an https origin without a path (http://localhost:PORT only in e-skylab-sandbox)\n' "$variable" "$origin" >&2
+    exit 2
+  done
+}
 read -r -a SKYNOTIFY_UI_ORIGINS <<<"${KEYCLOAK_SKYNOTIFY_UI_ORIGINS:-$SKYNOTIFY_UI_ORIGINS_DEFAULT}"
-if [[ ${#SKYNOTIFY_UI_ORIGINS[@]} == 0 ]]; then
-  printf 'KEYCLOAK_SKYNOTIFY_UI_ORIGINS must name at least one origin\n' >&2
-  exit 2
+check_ui_origins KEYCLOAK_SKYNOTIFY_UI_ORIGINS ${SKYNOTIFY_UI_ORIGINS[@]+"${SKYNOTIFY_UI_ORIGINS[@]}"}
+# SkyMail (e-skylab ADR 0100; sky_lab_genel ortak-kutu ticket 08): YK's club addresses and the shared
+# info@ mailbox, its own product since SkyNotify took its old names (ADR 0091). Its UI
+# (skymail-frontend, Next.js with Auth.js) is a BFF: the login client skymail is confidential, the code
+# is exchanged and the tokens refreshed with the client secret on the UI's server, PKCE (S256) on top;
+# the browser never holds a token. The same client is skymail-backend's API audience (its
+# KEYCLOAK_CLIENT_ID): the backend takes a token only when aud names skymail and reads the roles of
+# resource_access.skymail (skymail:use, skymail:manage, skymail:read). Addresses as SkyNotify's:
+# mail.yildizskylab.com, sandbox-mail. and local development's http://localhost:3000 in the sandbox
+# realm; KEYCLOAK_SKYMAIL_UI_ORIGINS overrides the list (the first origin is rootUrl and baseUrl).
+# skymail-service is SkyMail's service account (client credentials only): the new mail notification
+# through SkyNotify (skynotify:notifications:send, SKYNOTIFY_SERVICE_ROLE_DEFINITIONS) and, with
+# ortak-kutu ticket 11, reading YK's members from core. See reconcile_skymail_client (runbook §37).
+SKYMAIL_CLIENT_ID=skymail
+SKYMAIL_SCOPE_NAME=skymail-api-audience
+SKYMAIL_SERVICE_CLIENT_ID=skymail-service
+if [[ $TARGET_REALM == e-skylab-sandbox ]]; then
+  SKYMAIL_UI_ORIGINS_DEFAULT='https://sandbox-mail.yildizskylab.com http://localhost:3000'
+else
+  SKYMAIL_UI_ORIGINS_DEFAULT=https://mail.yildizskylab.com
 fi
-for skynotify_ui_origin in "${SKYNOTIFY_UI_ORIGINS[@]}"; do
-  if [[ $skynotify_ui_origin =~ ^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
-    continue
-  fi
-  if [[ $skynotify_ui_origin =~ ^http://localhost:[0-9]{1,5}$ && $TARGET_REALM == e-skylab-sandbox ]]; then
-    continue
-  fi
-  printf 'KEYCLOAK_SKYNOTIFY_UI_ORIGINS: %s is not an https origin without a path (http://localhost:PORT only in e-skylab-sandbox)\n' "$skynotify_ui_origin" >&2
-  exit 2
-done
-SKYNOTIFY_UI_ORIGIN=${SKYNOTIFY_UI_ORIGINS[0]}
+read -r -a SKYMAIL_UI_ORIGINS <<<"${KEYCLOAK_SKYMAIL_UI_ORIGINS:-$SKYMAIL_UI_ORIGINS_DEFAULT}"
+check_ui_origins KEYCLOAK_SKYMAIL_UI_ORIGINS ${SKYMAIL_UI_ORIGINS[@]+"${SKYMAIL_UI_ORIGINS[@]}"}
 # The admin panel's login client (ADR-0058; see reconcile_admin_panel_client): admin, superadmin in
 # the sandbox realm (as in inscribed-cms-roles.sh); KEYCLOAK_ADMIN_PANEL_CLIENT_ID names another.
 if [[ $TARGET_REALM == e-skylab-sandbox ]]; then
@@ -294,11 +323,11 @@ RABBITMQ_EVENTS=${KEYCLOAK_RABBITMQ_EVENTS:-keep}
 RABBITMQ_EVENT_LISTENER=keycloak-to-rabbitmq
 ACCOUNT_ROLE_ALLOWLIST=(manage-account view-profile manage-account-links)
 case $RECONCILE_ONLY in
-  '' | admin-panel-client | login-clients | core-roles | service-roles | news-publisher | first-broker-login | broker-flows | email-code-login | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
+  '' | admin-panel-client | login-clients | core-roles | service-roles | news-publisher | skymail | first-broker-login | broker-flows | email-code-login | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
   # The step's name before core's service roles became a list (core-internal-auth ticket 03).
   media-attach) RECONCILE_ONLY=service-roles ;;
   *)
-    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, news-publisher, first-broker-login, broker-flows, email-code-login, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
+    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, news-publisher, skymail, first-broker-login, broker-flows, email-code-login, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
     exit 2
     ;;
 esac
@@ -307,8 +336,8 @@ case $RECONCILE_CHECK in
   true)
     # The whole reconciliation (the reconciler identity) or one operator step that has a dry run.
     if [[ -n $RECONCILE_ONLY ]] \
-      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
-      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
+      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
+      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
       exit 2
     fi
     ;;
@@ -490,7 +519,7 @@ BASE_URL=$(normalize_account_center_base_url \
 # placeholder answers an empty list (an empty object for one resource or a mapping set, nothing in
 # CSV), so that a step goes on as if the thing were made and empty. Anything else is read live.
 CHECK_WRITES=false
-if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher)$ ) ]]; then
+if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail)$ ) ]]; then
   CHECK_WRITES=true
 fi
 CHECK_ID_PREFIX=checked-not-created-
@@ -2878,31 +2907,40 @@ reconcile_login_clients() {
 
 # The SkyNotify UI's addresses on its login client (e-skylab ADR-0090; Yusuf, 2026-11-24). Until then
 # they were kept by hand: production allowed iletisim. and mail., the sandbox realm sandbox-iletisim.
-# and sandbox-mail. Now the client allows SKYNOTIFY_UI_ORIGINS alone: per origin the Auth.js callback
-# as a redirect URI, the origin as a web origin and as a post-logout redirect URI (skynotify-frontend
-# signs out to its own origin); rootUrl is the first origin, baseUrl that origin's root page. Every
-# other entry is taken out; the old names are not redirects either, so a login started there is
-# refused. The run logs the values before and after, which the dry run shows too. adminUrl and the
-# front- and back-channel logout URLs are not managed: an absolute one on another host is reported
-# with a warning (a relative one, "/..." under rootUrl, is not). A missing client is skipped
-# (reconcile_narrowed_login_client has warned).
+# and sandbox-mail. Now the client allows SKYNOTIFY_UI_ORIGINS alone (reconcile_ui_client_addresses).
+# A missing client is skipped (reconcile_narrowed_login_client has warned).
 reconcile_skynotify_client_addresses() {
-  local client_uuid desired_file="$WORK_DIR/addresses-$SKYNOTIFY_CLIENT_ID.json" live_file changed
-  local attributes before after field value origin redirects='' origins='' logout='' label
+  local client_uuid
   if ! client_uuid=$(optional_lookup client_id_by_client_id "$SKYNOTIFY_CLIENT_ID"); then
     return 2
   fi
   [[ -n $client_uuid ]] || return 0
-  for origin in "${SKYNOTIFY_UI_ORIGINS[@]}"; do
+  reconcile_ui_client_addresses "$SKYNOTIFY_CLIENT_ID" "$client_uuid" SKYNOTIFY_UI_ORIGINS
+}
+
+# reconcile_ui_client_addresses CLIENT_ID CLIENT_UUID ORIGINS: the addresses of a UI's login client
+# (SkyNotify's, SkyMail's), ORIGINS naming the array of its origins: per origin the Auth.js callback
+# as a redirect URI, the origin as a web origin and as a post-logout redirect URI (the UI signs out to
+# its own origin); rootUrl is the first origin, baseUrl that origin's root page. Every other entry is
+# taken out; old names are not redirects either, so a login started there is refused. The run logs the
+# values before and after, which the dry run shows too. adminUrl and the front- and back-channel
+# logout URLs are not managed: an absolute one on another host is reported with a warning (a relative
+# one, "/..." under rootUrl, is not).
+reconcile_ui_client_addresses() {
+  local client_id=$1 client_uuid=$2
+  local -n ui_origins=$3
+  local root=${ui_origins[0]} desired_file="$WORK_DIR/addresses-$1.json" live_file changed
+  local attributes before after field value origin redirects='' origins='' logout='' label
+  for origin in "${ui_origins[@]}"; do
     redirects="$redirects${redirects:+,}\"$origin/api/auth/callback/keycloak\""
     origins="$origins${origins:+,}\"$origin\""
     logout="$logout${logout:+##}$origin"
   done
-  label="${SKYNOTIFY_UI_ORIGINS[*]}"
+  label="${ui_origins[*]}"
   cat >"$desired_file" <<EOF
 {
-  "rootUrl": "$SKYNOTIFY_UI_ORIGIN",
-  "baseUrl": "$SKYNOTIFY_UI_ORIGIN/",
+  "rootUrl": "$root",
+  "baseUrl": "$root/",
   "redirectUris": [$redirects],
   "webOrigins": [$origins],
   "attributes": {
@@ -2917,24 +2955,24 @@ EOF
   [[ -n $attributes ]] || attributes='{}'
   changed=$(json_tool diff-fields "$desired_file" <"$live_file")
   if [[ -z $changed ]]; then
-    log "client $SKYNOTIFY_CLIENT_ID addresses ($label): unchanged"
+    log "client $client_id addresses ($label): unchanged"
   else
     before="rootUrl $(json_tool field rootUrl <"$live_file") baseUrl $(json_tool field baseUrl <"$live_file")"
     before="$before redirectUris $(json_tool field redirectUris <"$live_file")"
     before="$before webOrigins $(json_tool field webOrigins <"$live_file")"
     before="$before post.logout.redirect.uris $(json_tool field post.logout.redirect.uris <<<"$attributes")"
-    after="rootUrl $SKYNOTIFY_UI_ORIGIN baseUrl $SKYNOTIFY_UI_ORIGIN/ redirectUris [$redirects] webOrigins [$origins] post.logout.redirect.uris $logout"
+    after="rootUrl $root baseUrl $root/ redirectUris [$redirects] webOrigins [$origins] post.logout.redirect.uris $logout"
     kcadm update "clients/$client_uuid" -r "$TARGET_REALM" -n -f "$desired_file" >/dev/null
-    log "client $SKYNOTIFY_CLIENT_ID addresses ($label): updated ($(tr '\n' ' ' <<<"$changed" | sed 's/ $//'); before: $before; after: $after)"
+    log "client $client_id addresses ($label): updated ($(tr '\n' ' ' <<<"$changed" | sed 's/ $//'); before: $before; after: $after)"
   fi
   value=$(json_tool field adminUrl <"$live_file")
-  if [[ -n $value && $value != /* && $value != "$SKYNOTIFY_UI_ORIGIN" && $value != "$SKYNOTIFY_UI_ORIGIN/"* ]]; then
-    warn "client $SKYNOTIFY_CLIENT_ID: adminUrl is $value, not on $SKYNOTIFY_UI_ORIGIN (not managed here)"
+  if [[ -n $value && $value != /* && $value != "$root" && $value != "$root/"* ]]; then
+    warn "client $client_id: adminUrl is $value, not on $root (not managed here)"
   fi
   for field in frontchannel.logout.url backchannel.logout.url; do
     value=$(json_tool field "$field" <<<"$attributes")
-    if [[ -n $value && $value != /* && $value != "$SKYNOTIFY_UI_ORIGIN/"* ]]; then
-      warn "client $SKYNOTIFY_CLIENT_ID: $field is $value, not on $SKYNOTIFY_UI_ORIGIN (not managed here)"
+    if [[ -n $value && $value != /* && $value != "$root/"* ]]; then
+      warn "client $client_id: $field is $value, not on $root (not managed here)"
     fi
   done
 }
@@ -2943,7 +2981,7 @@ EOF
 reconcile_narrowed_login_client() {
   local client_id=$1 groups=$2
   shift 2
-  local client_uuid spec scopes='' desired_file="$WORK_DIR/narrowed-$client_id.json"
+  local client_uuid spec scopes=''
   for spec in "$@"; do
     scopes="$scopes${scopes:+, }${spec%%=*}"
   done
@@ -2954,6 +2992,15 @@ reconcile_narrowed_login_client() {
     warn "client $client_id does not exist in realm $TARGET_REALM; skipped client scope $scopes and its token narrowing"
     return 0
   fi
+  narrow_login_client "$client_id" "$client_uuid" "$groups" "$@"
+}
+
+# narrow_login_client CLIENT UUID keep-groups|drop-groups SCOPE=MAPPERS_FILE...: the narrowing itself,
+# on a client already found (or, in a dry run, just "made": reconcile_skymail_client).
+narrow_login_client() {
+  local client_id=$1 client_uuid=$2 groups=$3
+  shift 3
+  local spec desired_file="$WORK_DIR/narrowed-$client_id.json"
   for spec in "$@"; do
     ensure_default_audience_scope "$client_id" "$client_uuid" "${spec%%=*}" "${spec#*=}"
   done
@@ -3728,9 +3775,10 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # skynotify:notifications:send (iletisim-servisi ticket 04, ADR 0070): core posts a Notification, what
 # happened and to whom, and SkyNotify picks the channels (POST /v1/notifications, skynotify-backend #79;
 # core's new Ticket's Notification, iletisim-servisi 06). SkyNotify takes it from a service account's
-# token only (client_id = azp), so the role is core's service account's only (services), made by the
-# step like tracking:withdraw (its line has a description). Forms and keycloak-mailer keep
-# /v1/mail_tasks/single and do not get it.
+# token only (client_id = azp), so the role is the listed service accounts' only (services), made by
+# the step like tracking:withdraw (its line has a description): core's, and SkyMail's skymail-service
+# (e-skylab ADR 0100 decision 8: SkyMail's new mail notification goes through SkyNotify; ortak-kutu
+# ticket 19). Forms and keycloak-mailer keep /v1/mail_tasks/single and do not get it.
 # skynotify:templates:system: the Template seed (skynotify-frontend seed-templates.yml, client
 # skynotify-seed) marks a template as a system template or takes the mark away (PUT
 # /v1/templates/by-key/{key}, skynotify-backend README "Keycloak"). An account.* or keycloak.* system
@@ -3743,7 +3791,7 @@ SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=(
   "skynotify:mails:send|core|shared|"
   "skynotify:lists:read|core|shared|"
   "skynotify:lists:write|core|shared|"
-  "skynotify:notifications:send|core|services|core tells SkyNotify what happened and to whom (POST /v1/notifications, skynotify-backend docs/notifications.md). core's service account only; never a person, a group, a composite or the default role."
+  "skynotify:notifications:send|core $SKYMAIL_SERVICE_CLIENT_ID|services|core tells SkyNotify what happened and to whom (POST /v1/notifications, skynotify-backend docs/notifications.md); SkyMail too. The service accounts of core and skymail-service only; never a person, a group, a composite or the default role."
   "skynotify:tracking:withdraw|core|services|core withdraws a person's mail tracking (PUT /internal/v1/tracking-withdrawals/{sub}, skynotify-backend README). core's service account only; never a person, a group, a composite or the default role."
   "skynotify:templates:system|skynotify-seed|services|The Template seed marks a template as a system template or takes the mark away (PUT /v1/templates/by-key/{key}, skynotify-backend README). skynotify-seed's service account only; never a person, a group, a composite or the default role."
 )
@@ -3803,7 +3851,7 @@ REALM_MANAGEMENT_GRANT_ATTRIBUTE=skylab.granted-realm-management-roles
 # of forms must always be its service account's; Forms signs people in through skyforms. The
 # reconciler identity verifies and warns; the operator step sets the flags that are not false
 # (KEYCLOAK_RECONCILE_CHECK=true: "would set ..."). No other client is touched.
-CORE_SERVICE_ONLY_CLIENTS=(forms place-service core-news-publisher)
+CORE_SERVICE_ONLY_CLIENTS=(forms place-service core-news-publisher "$SKYMAIL_SERVICE_CLIENT_ID")
 CORE_SERVICE_ONLY_FLAGS=(standardFlowEnabled implicitFlowEnabled directAccessGrantsEnabled)
 CORE_SERVICE_ROLE_OPERATOR_STEP='run this step alone with an operator session: KEYCLOAK_RECONCILE_ONLY=service-roles (runbook §20)'
 SERVICE_ROLE_CHANGES=0
@@ -4333,6 +4381,28 @@ ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS=(
   'content:write|ADMIN YK|-'
 )
 
+# SkyMail's Privileged roles (runbook §37; e-skylab ADR 0100 decision 6, ADR-0076, ADR-0077), the same
+# way as SkyNotify's (same list format), on SkyMail's own login client skymail (reconcile_skymail_client),
+# which skymail-backend reads them from (resource_access.skymail):
+#   skymail:use     YK: "Benim postalarım", the posts of a YK member's own club address (with an
+#                   active address in SkyMail's own table). A write role.
+#   skymail:manage  YK: "info@ / Sahipsiz", the Team inbox (read, reply, assign, send as info@) and the
+#                   club addresses: every YK member. A write role.
+#   skymail:read    DK: reads everything and writes nothing (ADR-0077's general rule, no exception):
+#                   every YK member's own view and the Team inbox; skymail-backend refuses DK on every
+#                   write route and records each opening. config/dk-read-only.sh counts it a reading
+#                   role, the other two write roles.
+# ADMIN gets none: the mailbox is the club's, run by YK (ADR 0100); ADMIN is the platform's
+# administrator. No /ROLLER leaf either: the holders are the two roots (ADR-0076 K4), as for core's
+# News roles; a person outside them would get a leaf only by a decision of its own. SkyMail's roles,
+# made here (their descriptions) whenever the client exists; skymail_name_free keeps SkyNotify's old
+# client of the same name out of it.
+SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS=(
+  'skymail:use|YK|SkyMail: kendi kulüp adresinin postaları, Benim postalarım (ADR 0100)'
+  'skymail:manage|YK|SkyMail: info@ ve sahipsiz posta (ekip kutusu), kulüp adresleri (ADR 0100)'
+  'skymail:read|DK|SkyMail: her şeyi salt okur görür, hiçbir şey yazmaz (DK; ADR 0100, ADR-0077)'
+)
+
 # reconcile_privileged_app_roles CLIENT_ID LABEL OWNER DEFINITIONS SECTION [ADDITIONS]: the Privileged
 # roles of one application client (DEFINITIONS names its list, "name|Privileged groups|description";
 # ADDITIONS, when given, its seed additions, "name|Privileged names"). LABEL names
@@ -4462,8 +4532,8 @@ reconcile_privileged_app_roles() {
 # holds, for config/app-assignments.sh (KEYCLOAK_RECONCILE_ONLY=app-assignments and tohum-atamalar):
 # "privileged<TAB>NAMES<TAB>client<TAB>role" per role of CORE_ROLE_DEFINITIONS (its seed groups),
 # SKYNOTIFY_PRIVILEGED_ROLE_DEFINITIONS, FORMS_PRIVILEGED_ROLE_DEFINITIONS,
-# SKYCLOUD_PRIVILEGED_ROLE_DEFINITIONS and ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS (on this realm's
-# ADMIN_PANEL_CLIENT_ID); NAMES is the space
+# SKYCLOUD_PRIVILEGED_ROLE_DEFINITIONS, ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS (on this realm's
+# ADMIN_PANEL_CLIENT_ID) and SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS; NAMES is the space
 # separated Privileged names (ADMIN, YK, DK), each at /<NAME> and /UYELER/<NAME>.
 write_privileged_expectations() {
   local file=$1 definition name groups
@@ -4487,6 +4557,10 @@ write_privileged_expectations() {
   for definition in "${ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS[@]}"; do
     groups=${definition#*|}
     printf 'privileged\t%s\t%s\t%s\n' "${groups%%|*}" "$ADMIN_PANEL_CLIENT_ID" "${definition%%|*}" >>"$file"
+  done
+  for definition in "${SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS[@]}"; do
+    groups=${definition#*|}
+    printf 'privileged\t%s\t%s\t%s\n' "${groups%%|*}" "$SKYMAIL_CLIENT_ID" "${definition%%|*}" >>"$file"
   done
 }
 
@@ -4721,14 +4795,22 @@ PLACE_SERVICE_CLIENT_NAME='Place service account'
 PLACE_SERVICE_CLIENT_DESCRIPTION="Place backend's service account (client credentials only) for core's contact consents (consent:record). Made by config/reconcile-account-center.sh; never a login client."
 
 reconcile_place_service_client() {
-  local desired_file="$WORK_DIR/client-$PLACE_SERVICE_CLIENT_ID.json" client_uuid
-  if ! client_uuid=$(optional_lookup client_id_by_client_id "$PLACE_SERVICE_CLIENT_ID"); then
+  reconcile_service_only_client "$PLACE_SERVICE_CLIENT_ID" "$PLACE_SERVICE_CLIENT_NAME" "$PLACE_SERVICE_CLIENT_DESCRIPTION"
+}
+
+# reconcile_service_only_client CLIENT_ID NAME DESCRIPTION: a confidential client with the
+# client-credentials grant only (place-service, skymail-service): made when missing, its fields put
+# back on every run; the secret Keycloak generates is never read here.
+reconcile_service_only_client() {
+  local client_id=$1 client_name=$2 client_description=$3
+  local desired_file="$WORK_DIR/client-$1.json" client_uuid
+  if ! client_uuid=$(optional_lookup client_id_by_client_id "$client_id"); then
     return 2
   fi
   if [[ -z $client_uuid ]]; then
     # The flags that matter are set when it is made, so that no moment has a login client.
     client_uuid=$(kcadm create clients -r "$TARGET_REALM" -i \
-      -s "clientId=$PLACE_SERVICE_CLIENT_ID" \
+      -s "clientId=$client_id" \
       -s enabled=true \
       -s protocol=openid-connect \
       -s publicClient=false \
@@ -4738,13 +4820,13 @@ reconcile_place_service_client() {
       -s implicitFlowEnabled=false \
       -s directAccessGrantsEnabled=false \
       -s fullScopeAllowed=false)
-    log "client $PLACE_SERVICE_CLIENT_ID: created"
+    log "client $client_id: created"
   fi
   cat >"$desired_file" <<EOF
 {
-  "clientId": "$PLACE_SERVICE_CLIENT_ID",
-  "name": "$PLACE_SERVICE_CLIENT_NAME",
-  "description": "$PLACE_SERVICE_CLIENT_DESCRIPTION",
+  "clientId": "$client_id",
+  "name": "$client_name",
+  "description": "$client_description",
   "enabled": true,
   "protocol": "openid-connect",
   "clientAuthenticatorType": "client-secret",
@@ -4767,7 +4849,7 @@ reconcile_place_service_client() {
   }
 }
 EOF
-  apply_fields_if_changed "client $PLACE_SERVICE_CLIENT_ID" "$desired_file" \
+  apply_fields_if_changed "client $client_id" "$desired_file" \
     "clients/$client_uuid" -r "$TARGET_REALM"
 }
 
@@ -4953,6 +5035,201 @@ JSON
   fi
 }
 
+# SkyMail (e-skylab ADR 0100; runbook §37). The name skymail was SkyNotify's until its rename (ADR
+# 0091, config/skynotify-rename.sh): a realm that still holds one of SkyNotify's old clients
+# (SKYMAIL_OLD_CLIENT_IDS) or a client skymail with a role that is not SkyMail's (SKYMAIL_ROLE_NAMES) has
+# not been renamed, and SkyMail's steps leave everything there alone (a WARNING, once a run) rather
+# than turn SkyNotify's old login client into SkyMail's. skymail_name_free: 0 free, 1 taken (warned),
+# 2 a read failed.
+SKYMAIL_OLD_CLIENT_IDS=(skymail-backend skymail-seed)
+SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read)
+SKYMAIL_NAME_STATE=''
+skymail_name_free() {
+  local old uuid roles role taken=''
+  if [[ -n $SKYMAIL_NAME_STATE ]]; then
+    [[ $SKYMAIL_NAME_STATE == free ]]
+    return
+  fi
+  for old in "${SKYMAIL_OLD_CLIENT_IDS[@]}"; do
+    if ! uuid=$(optional_lookup client_id_by_client_id "$old"); then
+      return 2
+    fi
+    if [[ -n $uuid ]]; then
+      taken="$taken, client $old"
+    fi
+  done
+  if ! uuid=$(optional_lookup client_id_by_client_id "$SKYMAIL_CLIENT_ID"); then
+    return 2
+  fi
+  if [[ -n $uuid ]]; then
+    if ! roles=$(kcadm get "clients/$uuid/roles" -r "$TARGET_REALM" --fields name --format csv --noquotes); then
+      printf 'Failed to read the roles of client %s\n' "$SKYMAIL_CLIENT_ID" >&2
+      return 2
+    fi
+    while IFS= read -r role; do
+      role=${role%$'\r'}
+      [[ -n $role ]] || continue
+      if [[ " ${SKYMAIL_ROLE_NAMES[*]} " != *" $role "* ]]; then
+        taken="$taken, role $role of $SKYMAIL_CLIENT_ID"
+      fi
+    done <<<"$roles"
+  fi
+  if [[ -n $taken ]]; then
+    SKYMAIL_NAME_STATE=taken
+    warn "SkyNotify's old names are still in realm $TARGET_REALM (${taken#, }): SkyMail's clients $SKYMAIL_CLIENT_ID and $SKYMAIL_SERVICE_CLIENT_ID and its roles were not touched; rename SkyNotify first (config/skynotify-rename.sh, runbook §36)"
+    return 1
+  fi
+  SKYMAIL_NAME_STATE=free
+  log "SkyNotify's old client names in realm $TARGET_REALM: none (verified)"
+}
+
+# skymail: SkyMail's login client, a confidential BFF (skymail-frontend: Auth.js, PKCE, the
+# __Host- session cookie; the tokens stay on its server) and skymail-backend's API audience. The
+# contract:
+#   - confidential (client secret), the authorization code flow alone with PKCE S256 required: no
+#     implicit flow, no password grant, no service account, no device grant, no CIBA, no token
+#     exchange, no front-channel logout (Auth.js has none), no consent screen;
+#   - fullScopeAllowed=false and no role scope mapping: the token carries SkyMail's own roles alone
+#     (a client's own roles always pass Keycloak's scope filter), in resource_access.skymail, which
+#     skymail-backend reads; no realm_access, no other client's roles;
+#   - aud skymail for everyone from its own default scope skymail-api-audience (one Audience mapper,
+#     access token and introspection only; config/skymail-api-audience-mappers.json): skymail-backend
+#     refuses any token whose aud does not name skymail;
+#   - no groups claim (skymail-backend reads none; YK's members come from core): every scope writing
+#     it is detached from skymail alone and a mapper of skymail writing it is deleted;
+#   - the default scopes SKYMAIL_LOGIN_SCOPES kept: basic (sub), roles (resource_access) and profile
+#     (the name in Keycloak's userinfo, which skymail-backend asks for every token);
+#   - the addresses of SKYMAIL_UI_ORIGINS (reconcile_ui_client_addresses).
+# Made by the reconciler identity (manage-clients) in every realm it runs in, and by the operator's
+# skymail step (the sandbox realm has no reconciler identity); every run puts the contract back.
+# Keycloak generates the client secret when it creates the client; it is never read or printed here.
+# Moving it to skymail-frontend (OpenBao, a Dokploy reference: KEYCLOAK_CLIENT_SECRET) is an
+# operator's step (runbook §37).
+SKYMAIL_CLIENT_NAME=SkyMail
+SKYMAIL_CLIENT_DESCRIPTION="SkyMail: YK'nın kulüp adresleri ve ortak info@ kutusu (ADR 0100). Gizli BFF istemcisi ve skymail-backend'in audience'ı; config/reconcile-account-center.sh yapar."
+SKYMAIL_LOGIN_SCOPES=(basic roles profile)
+
+reconcile_skymail_client() {
+  local client_id=$SKYMAIL_CLIENT_ID status=0
+  local desired_file="$WORK_DIR/client-$SKYMAIL_CLIENT_ID.json" client_uuid
+  skymail_name_free || status=$?
+  [[ $status != 2 ]] || return 2
+  [[ $status == 0 ]] || return 0
+  if ! client_uuid=$(optional_lookup client_id_by_client_id "$client_id"); then
+    return 2
+  fi
+  if [[ -z $client_uuid ]]; then
+    # The flags that matter are set when it is made: no moment with a public client or a full scope.
+    client_uuid=$(kcadm create clients -r "$TARGET_REALM" -i \
+      -s "clientId=$client_id" \
+      -s enabled=true \
+      -s protocol=openid-connect \
+      -s publicClient=false \
+      -s bearerOnly=false \
+      -s standardFlowEnabled=true \
+      -s implicitFlowEnabled=false \
+      -s directAccessGrantsEnabled=false \
+      -s serviceAccountsEnabled=false \
+      -s fullScopeAllowed=false)
+    log "client $client_id: created"
+  fi
+  cat >"$desired_file" <<JSON
+{
+  "clientId": "$client_id",
+  "name": "$SKYMAIL_CLIENT_NAME",
+  "description": "$SKYMAIL_CLIENT_DESCRIPTION",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "clientAuthenticatorType": "client-secret",
+  "publicClient": false,
+  "bearerOnly": false,
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "authorizationServicesEnabled": false,
+  "consentRequired": false,
+  "frontchannelLogout": false,
+  "fullScopeAllowed": false,
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "oauth2.device.authorization.grant.enabled": "false",
+    "oidc.ciba.grant.enabled": "false",
+    "standard.token.exchange.enabled": "false"
+  }
+}
+JSON
+  apply_fields_if_changed "client $client_id" "$desired_file" "clients/$client_uuid" -r "$TARGET_REALM"
+  narrow_login_client "$client_id" "$client_uuid" drop-groups \
+    "$SKYMAIL_SCOPE_NAME=$CONFIG_DIR/skymail-api-audience-mappers.json"
+  ensure_login_client_default_scopes "$client_id" "$client_uuid" "${SKYMAIL_LOGIN_SCOPES[@]}"
+  reconcile_ui_client_addresses "$client_id" "$client_uuid" SKYMAIL_UI_ORIGINS
+}
+
+# ensure_login_client_default_scopes CLIENT UUID SCOPE...: each of the realm's scopes SCOPE among the
+# client's default scopes (an optional link of it is dropped first: Keycloak keeps one link per client
+# and scope). Other scopes are not touched. A scope the realm lacks is a WARNING.
+ensure_login_client_default_scopes() {
+  local client_id=$1 client_uuid=$2
+  shift 2
+  local scope scope_id defaults optionals changed=''
+  defaults=$(kcadm get "clients/$client_uuid/default-client-scopes" -r "$TARGET_REALM" \
+    --fields id,name --format csv --noquotes | tr -d '\r')
+  optionals=$(kcadm get "clients/$client_uuid/optional-client-scopes" -r "$TARGET_REALM" \
+    --fields id,name --format csv --noquotes | tr -d '\r')
+  for scope in "$@"; do
+    if grep -Eq ",$scope\$" <<<"$defaults"; then
+      continue
+    fi
+    if ! scope_id=$(optional_lookup client_scope_id_by_name "$scope"); then
+      return 2
+    fi
+    if [[ -z $scope_id ]]; then
+      warn "client scope $scope does not exist in realm $TARGET_REALM; client $client_id is left without it"
+      continue
+    fi
+    if grep -Eq "^$scope_id," <<<"$optionals"; then
+      kcadm delete "clients/$client_uuid/optional-client-scopes/$scope_id" -r "$TARGET_REALM" >/dev/null
+      changed="$changed -optional:$scope"
+    fi
+    kcadm update "clients/$client_uuid/default-client-scopes/$scope_id" -r "$TARGET_REALM" -n -b '{}' >/dev/null
+    changed="$changed +$scope"
+  done
+  if [[ -z $changed ]]; then
+    log "default client scopes of $client_id ($*): unchanged"
+  else
+    log "default client scopes of $client_id ($*): updated (${changed# })"
+  fi
+}
+
+reconcile_skymail_privileged_roles() {
+  local status=0
+  skymail_name_free || status=$?
+  [[ $status != 2 ]] || return 2
+  [[ $status == 0 ]] || return 0
+  reconcile_privileged_app_roles "$SKYMAIL_CLIENT_ID" skymail "SkyMail's" SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS '§37'
+}
+
+# skymail-service: SkyMail's service account (client credentials only), the place-service contract
+# (reconcile_service_only_client): no browser login, no password grant, no redirect URI, no web
+# origin, fullScopeAllowed=false, so its token carries only the roles mapped into its role scope by
+# the service-roles step: skynotify:notifications:send (SKYNOTIFY_SERVICE_ROLE_DEFINITIONS; aud
+# skynotify through the default scope roles) and nothing else yet. Reading YK's members from core is
+# ortak-kutu ticket 11's (a core role added to CORE_SERVICE_ROLE_DEFINITIONS then). It never signs a
+# person in: skymail-backend checks people's tokens of the login client skymail. Made by the reconciler
+# identity and by the operator's skymail step; its secret is moved to skymail-backend by an operator.
+SKYMAIL_SERVICE_CLIENT_NAME='SkyMail servis hesabı'
+SKYMAIL_SERVICE_CLIENT_DESCRIPTION="skymail-backend'in servis hesabı (yalnız client credentials): SkyNotify'a yeni posta bildirimi (ADR 0100). config/reconcile-account-center.sh yapar; kişi girişi yok."
+
+reconcile_skymail_service_client() {
+  local status=0
+  skymail_name_free || status=$?
+  [[ $status != 2 ]] || return 2
+  [[ $status == 0 ]] || return 0
+  reconcile_service_only_client "$SKYMAIL_SERVICE_CLIENT_ID" "$SKYMAIL_SERVICE_CLIENT_NAME" \
+    "$SKYMAIL_SERVICE_CLIENT_DESCRIPTION"
+}
+
 # The keycloak-mailer service-account client (K5) is provisioned by the operator with
 # create-mailer-client.sh because assigning its SkyNotify roles needs user permissions the
 # reconciler identity deliberately lacks. Here the client is verified only: a missing client
@@ -5134,6 +5411,8 @@ if [[ $RECONCILE_ONLY == core-roles ]]; then
   reconcile_forms_privileged_roles
   reconcile_skycloud_privileged_roles
   reconcile_admin_panel_privileged_roles
+  # SkyMail's (§37): a realm without its client skips them with a WARNING.
+  reconcile_skymail_privileged_roles
   if [[ $CHECK_WRITES == true ]]; then
     printf 'Core resource roles are checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
   else
@@ -5152,8 +5431,8 @@ if [[ $RECONCILE_ONLY == default-roles ]]; then
 fi
 if [[ $RECONCILE_ONLY == app-assignments || $RECONCILE_ONLY == tohum-atamalar ]]; then
   # config/app-assignments.sh with the Privileged expectations of this file (core's resource roles,
-  # SkyNotify's, Forms', SkyCloud's and the admin panel's Privileged roles), which only the reconciler
-  # knows.
+  # SkyNotify's, Forms', SkyCloud's, the admin panel's and SkyMail's Privileged roles), which only the
+  # reconciler knows.
   write_privileged_expectations "$WORK_DIR/privileged-expected.tsv"
   app_arguments=(--kcadm-config "$OPERATOR_KCADM_CONFIG" --privileged-file "$WORK_DIR/privileged-expected.tsv")
   if [[ $RECONCILE_ONLY == tohum-atamalar ]]; then
@@ -5222,6 +5501,39 @@ if [[ $RECONCILE_ONLY == news-publisher ]]; then
   fi
   exit 0
 fi
+# SkyMail alone (ortak-kutu ticket 08, runbook §37): its login client, its Privileged roles (seeded to YK
+# and DK with an operator's session), its service client skymail-service and the grant of its SkyNotify
+# role (the lines of SKYNOTIFY_SERVICE_ROLE_DEFINITIONS that name it, whole: their other clients too).
+# The sandbox realm has no reconciler identity, so this is how SkyMail gets there; in production the
+# full reconciliation makes the clients and roles, and the core-roles and service-roles steps seed and
+# grant. KEYCLOAK_RECONCILE_CHECK=true: a dry run; a second real run: every line unchanged, 0 changes.
+if [[ $RECONCILE_ONLY == skymail ]]; then
+  reconcile_skymail_client
+  reconcile_skymail_privileged_roles
+  reconcile_skymail_service_client
+  SERVICE_ROLE_CHANGES=0
+  skymail_status=0
+  skymail_name_free || skymail_status=$?
+  [[ $skymail_status != 2 ]] || exit 1
+  if [[ $skymail_status == 0 ]]; then
+    SKYMAIL_SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=()
+    for definition in "${SKYNOTIFY_SERVICE_ROLE_DEFINITIONS[@]}"; do
+      IFS='|' read -r _ skymail_clients _ <<<"$definition"
+      if [[ " $skymail_clients " == *" $SKYMAIL_SERVICE_CLIENT_ID "* ]]; then
+        SKYMAIL_SKYNOTIFY_SERVICE_ROLE_DEFINITIONS+=("$definition")
+      fi
+    done
+    reconcile_service_roles "$SKYNOTIFY_CLIENT_ID" SKYMAIL_SKYNOTIFY_SERVICE_ROLE_DEFINITIONS existing
+  fi
+  if [[ $CHECK_WRITES == true ]]; then
+    log "check: $SERVICE_ROLE_CHANGES grant change(s) pending"
+    printf 'SkyMail clients and roles are checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
+  else
+    log "applied $SERVICE_ROLE_CHANGES grant change(s)"
+    printf 'SkyMail clients and roles are reconciled.\n'
+  fi
+  exit 0
+fi
 if [[ $RECONCILE_ONLY == service-roles ]]; then
   reconcile_core_service_roles
   if [[ $RECONCILE_CHECK == true ]]; then
@@ -5266,6 +5578,8 @@ reconcile_skyapp_audience
 # frontend-main and frontend-arge get their core audience scopes here as well (the scopes of
 # reconcile_login_client_audience), together with the narrowing.
 reconcile_login_clients
+# SkyMail's login client (§37), after the other login clients and before its roles below.
+reconcile_skymail_client
 reconcile_login_client_audience "$SKYFORMS_CLIENT_ID" "$SKYFORMS_SCOPE_NAME" \
   "$CONFIG_DIR/skyforms-forms-audience-mappers.json"
 # Forms' sidebar label reads the person's groups from the skyforms access token (Fatih, 2026-10-15;
@@ -5284,6 +5598,7 @@ verify_erasure_client
 # Before the admin panel's step, so that a core role created here enters its scope in this run.
 reconcile_core_roles
 reconcile_skynotify_privileged_roles
+reconcile_skymail_privileged_roles
 # Before the admin panel's step too: a forms role created here enters its scope in this run.
 reconcile_forms_privileged_roles
 # Place's service client first, so that the service-roles step below maps consent:record into its
@@ -5292,6 +5607,8 @@ reconcile_place_service_client
 # The News publisher's client, its own roles, mapper and scopes; the service-roles step below then
 # finds its roles (and, as the operator, grants them to its service account).
 reconcile_news_publisher_client
+# SkyMail's service client, before the service-roles step that maps its SkyNotify role into its scope.
+reconcile_skymail_service_client
 # Also before the admin panel's step: a core service role created here enters its scope in this run.
 reconcile_core_service_roles
 # Last: a public admin panel client stops the run, and every other step is done by then; core and

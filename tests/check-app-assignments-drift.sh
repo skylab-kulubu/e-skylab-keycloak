@@ -40,14 +40,19 @@ seed forms 'skyforms:*' 'YK'
 seed skynotify skynotify:audit:read 'DK'
 # DK reads the sends (Yusuf, 2026-11-22): SkyNotify's seat and mails:read to ADMIN, YK and DK.
 seed skynotify skynotify:mails:read 'ADMIN YK DK'
+# SkyMail (ADR 0100): use and manage to YK (write roles), read to DK alone.
+seed skymail skymail:use 'YK'
+seed skymail skymail:manage 'YK'
+seed skymail skymail:read 'DK'
 dk_write_roles=$(bash "$DK_SCRIPT" --print-write-roles)
 while IFS= read -r entry; do
   if [[ -n $entry ]]; then dk_write[$entry]=1; fi
 done <<<"$dk_write_roles"
 [[ -n ${dk_write["*|content:write"]:-} && -n ${dk_write["skynotify|skynotify:mails:approve"]:-} && -z ${dk_write["skynotify|skynotify:audit:read"]:-} \
   && -n ${dk_write["core|news:approve"]:-} && -n ${dk_write["core|news:manage"]:-} \
+  && -n ${dk_write["skymail|skymail:use"]:-} && -n ${dk_write["skymail|skymail:manage"]:-} && -z ${dk_write["skymail|skymail:read"]:-} \
   && -z ${dk_write["skynotify|skynotify:mails:read"]:-} && -z ${dk_write["skynotify|skynotify:access"]:-} ]] \
-  || { printf 'app-assignments drift check failed: dk-read-only.sh --print-write-roles lacks its write roles or holds a SkyNotify read role of DK\n' >&2; exit 1; }
+  || { printf 'app-assignments drift check failed: dk-read-only.sh --print-write-roles lacks its write roles or holds a SkyNotify or SkyMail read role of DK\n' >&2; exit 1; }
 
 status=0
 # fazla WANT PATH CLIENT ROLE: a mapping the realm has and the code does not expect.
@@ -105,6 +110,19 @@ eksik S2-tohum /UYELER/DK skynotify skynotify:audit:read evet
 # mails:read on DK: a read role of its seed set, the panel's after the seed (no S2-fazla).
 fazla BILGI /UYELER/DK skynotify skynotify:mails:read
 eksik S2-tohum /UYELER/DK skynotify skynotify:mails:read evet
+# SkyMail: use and manage on YK the panel's after the seed, on DK always drift (write roles); read on
+# DK and its sub-groups the panel's after the seed, on YK or ADMIN drift (outside its seed set).
+fazla BILGI /UYELER/YK skymail skymail:use
+fazla BILGI /UYELER/YK/ALT skymail skymail:manage
+fazla drift /UYELER/DK skymail skymail:use
+fazla drift /DK skymail skymail:manage
+fazla BILGI /UYELER/DK skymail skymail:read
+fazla BILGI /UYELER/DK/ALT skymail skymail:read
+fazla drift /UYELER/YK skymail skymail:read
+fazla drift /ADMIN skymail skymail:use
+eksik S2-tohum /UYELER/YK skymail skymail:manage evet
+eksik S2-tohum /UYELER/DK skymail skymail:read evet
+eksik S2-eksik /ADMIN skymail skymail:read evet
 # Missing: in the seed set BILGI (S2-tohum), DK's write role taken away included; DK's temporary
 # Forms roles taken away S2-geçici; outside the seed set or never seeded S2-eksik.
 eksik S2-tohum /ADMIN skynotify skynotify:mails:write evet
@@ -116,6 +134,6 @@ eksik S2-eksik /UYELER/YK forms skyforms:access evet
 eksik S2-eksik /ADMIN skynotify skynotify:mails:approve evet
 
 if [[ $status == 0 ]]; then
-  printf 'app-assignments drift decision: 30 cases as expected\n'
+  printf 'app-assignments drift decision: 44 cases as expected\n'
 fi
 exit "$status"

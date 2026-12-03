@@ -1026,14 +1026,17 @@ belgesindedir.
   User Profile'da kişi ve yönetici görür, kimse düzenleyemez (`edit: []`; Admin REST
   oluştururken düşürür, değiştirmeyi `error-user-attribute-read-only` ile reddeder, aynı
   değeri taşıyan ya da hiç taşımayan oku-değiştir-yaz geçer ve değeri korur). Yalnız
-  eklentinin `sky-club-email` ucu yazar (ortak-kutu 30). Kulüp adresi (küçük harf ASCII,
-  tam olarak `SKY_CLUB_EMAIL_DOMAIN`, varsayılan `yildizskylab.com`) giriş tanımlayıcısıdır:
+  eklentinin `sky-club-email` ucu yazar (ortak-kutu 30). Kulüp adresi (ASCII, küçük harfe
+  çevrilerek karşılaştırılır, tam olarak `SKY_CLUB_EMAIL_DOMAIN`, varsayılan
+  `yildizskylab.com`) giriş tanımlayıcısıdır:
   parola formu, giriş kodu ve "Şifremi unuttum" kişiyi bulur; iki hesapta aynı değer,
   alan adı dışındaki değer ve servis hesabı sayılmaz. Sıfırlama bağlantısı ve giriş kodu
   Primary'ye (giriş kodunda yoksa YTÜ bağlı okul adresine) gider, kulüp adresine hiçbir
-  posta gitmez. Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
+  posta gitmez (istisna, ortak-kutu 36'ya kadar: Primary'si kural öncesinden kulüp alan
+  adında kalmış hesabın postası Primary olarak oraya gider). Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
   sonrası) kişisel e-posta, kayıt adresi (kod gönderilmez, sayfa aynı, olay `club_domain`),
-  ilk YTÜ girişi önerisi ve birincil adres olamaz (`email_club_domain`). `GET identity`
+  ilk YTÜ girişi önerisi ve yeni birincil adres olamaz (`email_club_domain`; zaten doğrulanmış
+  birincil olanı yeniden seçmek değişiklik yapmaz). `GET identity`
   `clubEmail` alanını döner; token'a claim eklenmez.
 
 Entegrasyon testi (`tests/sky-account-contract.sh`, `tests/run-integration.sh`

@@ -269,13 +269,14 @@ temasındaki Türkçe mesaj paketinden üretilir.
 | 409 | `duplicate_label` | — | Aynı adda OTP ya da passkey zaten var |
 | 409 | `passkey_already_registered` | — | Bu passkey (credential id) zaten hesabında kayıtlı |
 | 409 | `username_taken` | — | Kullanıcı adı başkasında |
-| 400 | `email_club_domain` | `field` | Adres kulüp alan adında ya da alt alan adında (Unicode benzerleri dahil, IDNA `toASCII` sonrası): kişisel e-posta (`field: "address"`) ya da birincil (`field: "which"`, kural öncesinden kalmış kişisel adres) olamaz |
+| 400 | `email_club_domain` | `field` | Adres kulüp alan adında ya da alt alan adında (Unicode benzerleri dahil, IDNA `toASCII` sonrası): kişisel e-posta (`field: "address"`) ya da yeni birincil (`field: "which"`, kural öncesinden kalmış kişisel adres; zaten doğrulanmış birincil olanı yeniden seçmek değişiklik yapmaz) olamaz |
 | 409 | `email_taken` | — | E-posta adresi başka kişide (birincil, okul, kişisel ya da kulüp) |
 | 409 | `email_not_verified` | — | Kişisel adres var ama doğrulanmadı; birincil yapılamaz |
 | 409 | `no_fallback_email` | — | Kişisel adres birincil ve geri düşülecek okul adresi yok |
 | 409 | `username_cooldown` | `retryAfter`, `availableAt` + `Retry-After` | 14 gün dolmadı |
 | 429 | `rate_limited` | `retryAfter` + `Retry-After` | Hız sınırı |
 | 503 | `unmanaged_attributes_enabled` | — | Realm User Profile'ı `unmanagedAttributePolicy=ENABLED`; değişiklikler kapalı (okuma açık) |
+| 503 | `protected_attribute_editable` | — | Realm User Profile'ı kişiye `clubEmail`'i düzenletiyor (`permissions.edit` içinde `user`; uzlaştırma `[]` yapar); değişiklikler kapalı (okuma açık) |
 | 503 | `webauthn_not_configured` | — | Keycloak passwordless WebAuthn sağlayıcısı yok (web-authn özelliği kapalı) |
 | 503 | `email_not_sent` | — | Doğrulama postası gönderilemedi (realm SMTP kapalı ya da erişilemiyor); bekleyen değişiklik silinir |
 | 500 | `internal_error` | — | Beklenmeyen hata (işlem geri alınır) |
@@ -345,9 +346,12 @@ tarayıcıya ve sonucu SPI'ye taşıyan BFF'dir.
   yapılamaz.
 - `clubEmail`: SkyMail'in yazdığı kulüp e-postası (`clubEmail` özniteliği; ADR-0100
   2026-12-03 eki), salt okur. Öznitelik yoksa ya da değer kulüp adresi değilse
-  (küçük harf ASCII, tam olarak kulüp alan adı `SKY_CLUB_EMAIL_DOMAIN`, varsayılan
-  `yildizskylab.com`) `null`. Token'a claim olarak girmez; Hesap Merkezi bu alanı
-  okur. Girişte kullanıcı adı alanına yazılabilir; hiçbir hesap postası oraya gitmez.
+  (ASCII, küçük harfe çevrilerek karşılaştırılır, tam olarak kulüp alan adı
+  `SKY_CLUB_EMAIL_DOMAIN`, varsayılan `yildizskylab.com`) `null`; değer küçük harfle
+  döner. Token'a claim olarak girmez; Hesap Merkezi bu alanı okur. Girişte kullanıcı adı
+  alanına yazılabilir; hiçbir hesap postası oraya gitmez (istisna, ortak-kutu 36'ya kadar:
+  Primary'si kural öncesinden kulüp alan adında kalmış hesabın postası Primary olarak oraya
+  gider).
 - `primary`: Keycloak `email` alanı okul adresine eşitse `school`, kişisel adrese
   eşitse `personal`, ikisine de eşit değilse `none` (büyük/küçük harf duyarsız).
 - `verifiedYtu`: YTÜ Microsoft IdP'sine (varsayılan alias `OBS`) federated identity

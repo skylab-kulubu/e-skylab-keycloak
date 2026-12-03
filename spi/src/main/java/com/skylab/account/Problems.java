@@ -259,6 +259,13 @@ final class Problems {
                 "Doğrulama e-postası gönderilemedi. Lütfen daha sonra tekrar dene.");
     }
 
+    /** The User Profile lets the person edit an attribute only this extension writes (clubEmail). */
+    static Problem protectedAttributeEditable() {
+        return new Problem(503, "protected_attribute_editable", "Account changes are paused",
+                "Hesap değişiklikleri geçici olarak kapalı: realm yapılandırması yalnız sistemin yazdığı bir "
+                        + "özniteliğin kişi tarafından düzenlenmesine izin veriyor. Yönetimle iletişime geç.");
+    }
+
     static Problem unmanagedAttributesEnabled() {
         return new Problem(503, "unmanaged_attributes_enabled", "Account changes are paused",
                 "Hesap değişiklikleri geçici olarak kapalı: realm yapılandırması yönetilmeyen özniteliklerin "

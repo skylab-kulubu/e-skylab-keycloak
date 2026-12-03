@@ -655,8 +655,8 @@ Devralınmayan, yalnız sayılanlar:
 - `clubDomain`: kulüp alan adındaki (`yildizskylab.com` ve alt alan adları) adres; kulüp adresi
   kişisel e-posta olamaz (ADR-0100 2026-12-03 eki). Satırın sonunda; SPI 1.30.0'dan önceki imajlar
   basmaz.
-- `taken`: adres başka bir kişide (`email`, `schoolEmail` ya da `personalEmail`,
-  büyük/küçük harf duyarsız).
+- `taken`: adres başka bir kişide (`email`, `schoolEmail`, `personalEmail` ya da
+  `clubEmail`, büyük/küçük harf duyarsız).
 - `duplicate`: aynı adres iki kişinin kişisel e-postası olacaktı; ikisi de
   atlanır. (`duplicateEmailsAllowed=false` olan realm'de pratikte oluşmaz.)
 

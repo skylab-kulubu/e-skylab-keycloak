@@ -10,7 +10,9 @@ import java.util.regex.Pattern;
  * Only SkyMail writes it, through this extension's sky-club-email endpoint; the User Profile lets
  * nobody edit it ({@code permissions.edit = []}, config/account-center-user-profile.json), neither
  * the person nor an administrator. It is a sign-in identifier like the School and Personal e-mail
- * ({@link LoginIdentifiers}), never a Primary e-mail, and no account mail goes to it.
+ * ({@link LoginIdentifiers}), never a Primary e-mail, and no account mail goes to it. The one
+ * exception until ortak-kutu 36: an account whose Primary e-mail is still on the club's domain
+ * (from before this rule) gets its account mail there, as a Primary e-mail.
  *
  * <p>The club's domain is {@value #DOMAIN_ENV} (default {@value #DEFAULT_DOMAIN}). Two questions,
  * two strictnesses:
@@ -20,8 +22,8 @@ import java.util.regex.Pattern;
  *   asked after IDNA {@code toASCII} ({@link MailDomains#ascii}), so a Unicode look-alike that a mail
  *   server turns back into the club's domain (a fullwidth letter, an ideographic full stop, a
  *   zero-width space) is refused too: mail to it would land in the club's shared mailbox.</li>
- *   <li>{@link #address}: whether a value is a Club e-mail at all: lowercase ASCII only, exactly
- *   the club's domain (not a subdomain). The same rule as core's {@code validAddress}, which refuses
+ *   <li>{@link #address}: whether a value is a Club e-mail at all: ASCII only (compared after
+ *   lowercasing, so case does not matter), exactly the club's domain (not a subdomain). The same rule as core's {@code validAddress}, which refuses
  *   a domain with any non-ASCII character. A stored value or a typed identifier that is not one
  *   names nobody by this route.</li>
  * </ul>

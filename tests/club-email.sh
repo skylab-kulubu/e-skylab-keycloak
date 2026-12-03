@@ -11,7 +11,7 @@
 #     value stays), and a read-modify-write that carries it unchanged or leaves it out keeps it;
 #     the person's Account REST refuses a change too;
 #   - the Club e-mail signs the person in with the password (any case, spaces around it), and neither
-#     the ID nor the access token carries it;
+#     the ID token, the access token nor userinfo carries it;
 #   - it names nobody, exactly as an unknown address (the wrong password's answer, user_not_found),
 #     when two accounts hold it, when the stored value is not on the club's domain, when it sits on a
 #     service account, and when the typed domain is a Unicode look-alike of the club's;
@@ -58,7 +58,7 @@ stage_club_email() {
   CURRENT_STAGE='Club e-mail: User Profile, sign-in, reset and identity'
   local client_secret=$1
   local person shared_a shared_b outside no_primary dropped service_client service_user
-  local reference stored status account changed tasks attempt identity
+  local reference stored status account changed tasks attempt identity userinfo
   person=$(lbe_create_person ce-kisi "$CE_PRIMARY" "$LBE_PASSWORD" \
     personalEmail="$CE_PRIMARY" "personalEmailVerifiedAt=$LBE_VERIFIED_AT")
 
@@ -94,11 +94,15 @@ stage_club_email() {
   reference=$(lbe_answer "$LBE_BODY")
   kcadm delete "attack-detection/brute-force/users/$person" -r "$V2_REALM" >/dev/null
 
-  # The Club e-mail signs in, in any case and with spaces around it; no token carries it.
+  # The Club e-mail signs in, in any case and with spaces around it; no token and no userinfo
+  # answer carries it.
   lbe_expect_signed_in_as ce-club ' CE.Kisi@YildizSkyLab.COM ' "$client_secret" "$person"
-  for payload in "$V2_ID_PAYLOAD" "$V2_ACCESS_PAYLOAD"; do
+  userinfo=$(curl --fail --silent --show-error -H "Authorization: Bearer $V2_ACCESS_TOKEN" \
+    "http://localhost:18080/realms/$V2_REALM/protocol/openid-connect/userinfo")
+  json_assert "$userinfo" '.sub == $sub' 'club e-mail: userinfo did not answer for the person' --arg sub "$person"
+  for payload in "$V2_ID_PAYLOAD" "$V2_ACCESS_PAYLOAD" "$userinfo"; do
     json_assert "$payload" '([paths | .[] | strings] | index("clubEmail")) == null and ([.. | strings | ascii_downcase] | index($a)) == null' \
-      'club e-mail: a token carries the Club e-mail' --arg a "$CE_ADDRESS"
+      'club e-mail: a token or userinfo carries the Club e-mail' --arg a "$CE_ADDRESS"
   done
 
   # The person's own Account REST: they see it and cannot change it.

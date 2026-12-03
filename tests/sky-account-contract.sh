@@ -442,6 +442,11 @@ sky PATCH identity/name "$token_a" - '{"firstName":"Ada","lastName":"Lovelace"}'
 expect 503 unmanaged_attributes_enabled 'mutations must stop while people may edit unmanaged attributes'
 sky GET identity "$token_a" -
 expect 200 - 'reads must continue while mutations are paused'
+# Ortak-kutu 29: a profile that lets the person edit clubEmail (only the SPI writes it) pauses them too.
+jq '.unmanagedAttributePolicy = "ADMIN_EDIT" | .attributes |= map(if .name == "clubEmail" then .permissions.edit = ["admin", "user"] else . end)' \
+  <<<"$user_profile_before" | kcadm update users/profile -r "$REALM" -f - >/dev/null
+sky PATCH identity/name "$token_a" - '{"firstName":"Ada","lastName":"Lovelace"}'
+expect 503 protected_attribute_editable 'mutations must stop while people may edit clubEmail'
 jq '.unmanagedAttributePolicy = "ADMIN_EDIT"' <<<"$user_profile_before" \
   | kcadm update users/profile -r "$REALM" -f - >/dev/null
 
@@ -1111,6 +1116,13 @@ json_assert "$SKY_BODY" '.field == "which"' 'email_club_domain on the primary mu
 kcadm get "users/$email_club_uuid" -r "$REALM" -c \
   | jq -e '.email == "email-club@example.invalid"' >/dev/null \
   || fail 'the refused primary change still moved Keycloak email'
+# A verified primary already on the club domain (ticket 36 asks the person to change it) is not
+# locked in: choosing it again stays a no-op.
+kcadm update "users/$email_club_uuid" -r "$REALM" -s email=email-club@yildizskylab.com -s emailVerified=true >/dev/null
+sky POST email/primary "$token_c" "$sudo_c" '{"which":"personal"}'
+expect 200 - 'choosing the verified club-domain primary again must stay a no-op'
+json_assert "$SKY_BODY" '.email == "email-club@yildizskylab.com" and .primary == "personal"' \
+  'the no-op primary choice changed the primary'
 kcadm delete "users/$email_club_uuid" -r "$REALM" >/dev/null
 
 CURRENT_STAGE='sky-account rate limit'

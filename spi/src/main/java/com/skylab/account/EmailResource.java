@@ -238,12 +238,9 @@ public final class EmailResource {
                     ? IdentityResource.SCHOOL_EMAIL_ATTRIBUTE
                     : IdentityResource.PERSONAL_EMAIL_ATTRIBUTE);
             boolean proven = school ? request.isVerifiedYtu(user) : IdentityResource.isPersonalEmailVerified(user);
-            if (chosen != null && ClubEmail.isClubDomain(chosen)) {
-                // A Personal e-mail on the club's domain from before the rule: never the primary.
-                throw Problems.primaryClubDomain().exception();
-            }
             switch (choosePrimary(chosen, proven, user.getEmail(), user.isEmailVerified())) {
                 case MISSING -> throw Problems.invalidRequest("which").exception();
+                case CLUB_DOMAIN -> throw Problems.primaryClubDomain().exception();
                 case UNPROVEN -> throw Problems.emailNotVerified().exception();
                 case APPLY -> applyPrimary(caller, user, chosen);
                 case UNCHANGED -> { }
@@ -301,6 +298,11 @@ public final class EmailResource {
         APPLY,
         /** The person has no such address. */
         MISSING,
+        /**
+         * It is on the club's domain (a Personal e-mail from before the rule) and not yet the verified
+         * primary: it never becomes one (ADR-0100's addendum of 2026-12-03, decision 6).
+         */
+        CLUB_DOMAIN,
         /** It exists but nobody proved it: the personal code was never confirmed, or the school
          *  attribute has no YTÜ link behind it (CONTEXT, Verified YTÜ account). */
         UNPROVEN
@@ -312,6 +314,9 @@ public final class EmailResource {
      * and no school address can still choose it. Choosing the current verified primary changes
      * nothing and is therefore allowed even when this extension cannot prove it, which keeps
      * members whose school address was imported before the YTÜ link from being refused a no-op.
+     * The same no-op holds for a verified primary already on the club's domain (from before the
+     * rule; ortak-kutu 36 asks the person to change it); any other choice of an address on the
+     * club's domain is refused, and the rule never touches an address off it.
      */
     static PrimaryChoice choosePrimary(String chosen, boolean proven, String currentEmail, boolean emailVerified) {
         if (chosen == null) {
@@ -319,6 +324,9 @@ public final class EmailResource {
         }
         if (chosen.equalsIgnoreCase(currentEmail) && emailVerified) {
             return PrimaryChoice.UNCHANGED;
+        }
+        if (ClubEmail.isClubDomain(chosen)) {
+            return PrimaryChoice.CLUB_DOMAIN;
         }
         return proven ? PrimaryChoice.APPLY : PrimaryChoice.UNPROVEN;
     }

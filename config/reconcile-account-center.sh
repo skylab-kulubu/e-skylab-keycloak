@@ -5076,7 +5076,7 @@ skymail_name_free() {
   fi
   if [[ -n $taken ]]; then
     SKYMAIL_NAME_STATE=taken
-    warn "SkyNotify's old names are still in realm $TARGET_REALM (${taken#, }): SkyMail's clients $SKYMAIL_CLIENT_ID and $SKYMAIL_SERVICE_CLIENT_ID and its roles were not touched; rename SkyNotify first (config/skynotify-rename.sh, runbook §36)"
+    warn "SkyNotify's old names are still in realm $TARGET_REALM (${taken#, }): SkyMail's clients $SKYMAIL_CLIENT_ID and $SKYMAIL_SERVICE_CLIENT_ID and its roles were not touched; rename SkyNotify first (its rename script, runbook §36)"
     return 1
   fi
   SKYMAIL_NAME_STATE=free

@@ -100,6 +100,8 @@ CSR_NEWS_SORTED='["content:read","content:write"]'
 # core's Notifications (iletisim-servisi 04 and 06, POST /v1/notifications): made by the step like the
 # withdraw role, core's service account's only.
 CSR_NOTIFY_ROLE=skynotify:notifications:send
+# SkyMail's service account holds it too (e-skylab ADR 0100; tests/skymail-client.sh).
+CSR_SKYMAIL_ACCOUNT=service-account-skymail-service
 # core reads Forms' internal endpoints (forms-posta-core 04): made by the step on forms, core's only.
 CSR_FORMS_READ_ROLE=skyforms:responses:read-service
 # A realm role the stage makes composite over the withdraw role, to see it reported.
@@ -261,6 +263,16 @@ csr_composite_parents() {
       printf '%s/%s\n' "$container" "$parent_name"
     fi
   done
+}
+
+# The service accounts a SkyNotify role of CSR_SKYNOTIFY_ROLES is granted to, as the grant record lists
+# them (sorted, comma separated): core's, and for the Notifications role SkyMail's too.
+csr_skynotify_accounts() {
+  if [[ $1 == "$CSR_NOTIFY_ROLE" ]]; then
+    printf '%s,%s\n' "$CSR_CORE_ACCOUNT" "$CSR_SKYMAIL_ACCOUNT"
+  else
+    printf '%s\n' "$CSR_CORE_ACCOUNT"
+  fi
 }
 
 # B2: role $1 of client $2 is held by the users $3 (service accounts, sorted, comma separated) alone:
@@ -595,7 +607,7 @@ stage_core_service_roles_granted_by_operator() {
   before=$(csr_newest_event)
   output=$(csr_operator -e KEYCLOAK_RECONCILE_CHECK=true) || { printf '%s\n' "$output" >&2; fail 'the dry run failed'; }
   operator_lines=('Core service roles are checked; nothing was written.'
-    '[reconcile] check: 39 change(s) pending; nothing was written'
+    '[reconcile] check: 40 change(s) pending; nothing was written'
     "[reconcile] would grant $CSR_AUDIENCE_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
     "[reconcile] would record the grant of $CSR_AUDIENCE_ROLE ($CSR_ATTRIBUTE=<now> $CSR_AUDIENCE_ACCOUNT)"
     "[reconcile] would grant $CSR_TRACKING_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
@@ -606,6 +618,7 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] would grant skynotify:lists:read to service account $CSR_CORE_ACCOUNT"
     "[reconcile] would grant skynotify:lists:write to service account $CSR_CORE_ACCOUNT"
     "[reconcile] would grant $CSR_NOTIFY_ROLE to service account $CSR_CORE_ACCOUNT"
+    "[reconcile] would grant $CSR_NOTIFY_ROLE to service account $CSR_SKYMAIL_ACCOUNT"
     "[reconcile] would grant $CSR_WITHDRAW_ROLE to service account $CSR_CORE_ACCOUNT"
     "[reconcile] WARNING: $CSR_WITHDRAW_ROLE is in the composite roles realm/$CSR_WITHDRAW_PARENT (nothing was removed"
     "[reconcile] would grant $CSR_FORMS_READ_ROLE to service account $CSR_CORE_ACCOUNT"
@@ -631,7 +644,7 @@ stage_core_service_roles_granted_by_operator() {
     [[ $role == "$CSR_HAND_ROLE" ]] || operator_lines+=("[reconcile] would grant $role to service account $CSR_ACCOUNT")
   done
   for role in "${CSR_SKYNOTIFY_ROLES[@]}"; do
-    operator_lines+=("[reconcile] would record the grant of $role ($CSR_ATTRIBUTE=<now> $CSR_CORE_ACCOUNT)")
+    operator_lines+=("[reconcile] would record the grant of $role ($CSR_ATTRIBUTE=<now> $(csr_skynotify_accounts "$role"))")
   done
   for role in "${CSR_SKYNOTIFY_HAND[@]}"; do
     operator_lines+=("[reconcile] service account $CSR_CORE_ACCOUNT: $role unchanged (held)")
@@ -661,7 +674,7 @@ stage_core_service_roles_granted_by_operator() {
   CURRENT_STAGE='core service roles: granted by the operator step, other holders reported and kept'
   output=$(csr_operator) || { printf '%s\n' "$output" >&2; fail 'the service-roles operator step failed'; }
   operator_lines=('Core service roles are reconciled.'
-    '[reconcile] applied 39 change(s)'
+    '[reconcile] applied 40 change(s)'
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ADMIN_HAND unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: view-clients granted"
     "[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_CORE_ADMIN_ROLE granted"
@@ -676,6 +689,7 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] service account $CSR_CORE_ACCOUNT: skynotify:lists:read granted"
     "[reconcile] service account $CSR_CORE_ACCOUNT: skynotify:lists:write granted"
     "[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_NOTIFY_ROLE granted"
+    "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: $CSR_NOTIFY_ROLE granted"
     "[reconcile] client role $CSR_NOTIFY_ROLE of skynotify: grant recorded ($CSR_ATTRIBUTE="
     "[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_WITHDRAW_ROLE granted"
     "[reconcile] client role $CSR_WITHDRAW_ROLE of skynotify: grant recorded ($CSR_ATTRIBUTE="
@@ -745,7 +759,7 @@ stage_core_service_roles_granted_by_operator() {
   [[ $admin_marker =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $CSR_CORE_ADMIN_ROLE$ ]] \
     || fail "the realm-management grant record of core is wrong: $admin_marker"
   for role in "${CSR_SKYNOTIFY_ROLES[@]}"; do
-    [[ $(csr_marker_of skynotify "$role") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $CSR_CORE_ACCOUNT$ ]] \
+    [[ $(csr_marker_of skynotify "$role") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $(csr_skynotify_accounts "$role")$ ]] \
       || fail "the grant record of $role is wrong: $(csr_marker_of skynotify "$role")"
   done
   json_assert "$(kcadm get "users/$user_id/role-mappings/clients/$core_uuid" -r "$V2_REALM" -c)" \
@@ -816,7 +830,7 @@ stage_core_service_roles_granted_by_operator() {
     "the core-erasure service token carries $CSR_TRACKING_ROLE" --arg r "$CSR_TRACKING_ROLE"
   # Each held by its one service account: no other user, no group, no composite, not the default role.
   csr_held_by_service_account_only "$CSR_WITHDRAW_ROLE" skynotify "$CSR_CORE_ACCOUNT"
-  csr_held_by_service_account_only "$CSR_NOTIFY_ROLE" skynotify "$CSR_CORE_ACCOUNT"
+  csr_held_by_service_account_only "$CSR_NOTIFY_ROLE" skynotify "$CSR_CORE_ACCOUNT,$CSR_SKYMAIL_ACCOUNT"
   csr_held_by_service_account_only "$CSR_TRACKING_ROLE" core "$CSR_AUDIENCE_ACCOUNT"
 
   CURRENT_STAGE='core service roles: Forms internal read role in the core service token only'

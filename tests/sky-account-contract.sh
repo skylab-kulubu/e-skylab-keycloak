@@ -430,7 +430,7 @@ session_a=$LOGIN_SESSION_ID
 sky GET identity "$token_a" -
 expect 200 - 'identity must be readable with an Account Center session'
 json_assert "$SKY_BODY" \
-  '.sub == $sub and .username == "account-fixture" and .firstName == "Account" and .lastName == "Fixture" and .email == "account-fixture@example.invalid" and .emailVerified == true and .schoolEmail == "fixture@std.yildiz.edu.tr" and .personalEmail == "account-fixture@example.invalid" and .primary == "personal" and .verifiedYtu == false and .nameLocked == false and .usernameChangeAvailableAt == null and .credentials.password == true and .credentials.totp == [] and (.credentials.passkeys | type) == "array"' \
+  '.sub == $sub and .username == "account-fixture" and .firstName == "Account" and .lastName == "Fixture" and .email == "account-fixture@example.invalid" and .emailVerified == true and .schoolEmail == "fixture@std.yildiz.edu.tr" and .personalEmail == "account-fixture@example.invalid" and .clubEmail == null and .primary == "personal" and .verifiedYtu == false and .nameLocked == false and .usernameChangeAvailableAt == null and .credentials.password == true and .credentials.totp == [] and (.credentials.passkeys | type) == "array"' \
   'identity contract differs' --arg sub "$FIXTURE_USER_UUID"
 passkeys_before=$(jq '.credentials.passkeys | length' <<<"$SKY_BODY")
 grep -Eiq '^cache-control:[[:space:]]*no-store' "$SKY_HEADERS" || fail 'identity must not be cacheable'

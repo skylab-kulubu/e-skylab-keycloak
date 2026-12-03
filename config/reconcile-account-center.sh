@@ -3697,13 +3697,15 @@ core_rename_list() {
 #                       docs/form-response-tickets.md); core accepts it only from the forms
 #                       product's service account.
 #   url:forms           form-bound short links, /v1/urls/forms/{formId} and GET /v1/urls/availability.
-#   users:read          GET /v1/users/{id}.
+#   users:read          GET /v1/users/{id}; for Forms also GET /v1/users/{sub}/teams (e-skylab
+#                       ADR 0101; core takes it there from a service account's token only).
 #   audience:read       POST /v1/audiences/resolve: who a News send goes to (core #242,
-#                       docs/news-audience.md); SkyNotify's service account (client skynotify-backend,
+#                       docs/news-audience.md); also POST /v1/audiences/recipients/resolve and
+#                       GET /v1/users/{sub}/teams (e-skylab ADR 0101); SkyNotify's service account (client skynotify-backend,
 #                       skynotify-backend's KEYCLOAK_SERVICE_CLIENT_ID) only (duyuru-haber ticket 04).
 #   communication-preferences:read
-#                       POST /internal/v1/communication-preferences/tracking:resolve: whom SkyNotify may
-#                       track (core #256, docs/communication-preferences.md); SkyNotify's service
+#                       POST /v1/communication-preferences/tracking/resolve (e-skylab ADR 0101):
+#                       whom SkyNotify may track (core #256, docs/communication-preferences.md); SkyNotify's service
 #                       account (skynotify-backend) only, core refuses a person's token whatever it
 #                       carries (iletisim-servisi ticket 17).
 #   consent:record      POST /v1/consents, /v1/consents/withdrawals and /v1/consents/lookup: a
@@ -3720,7 +3722,7 @@ core_rename_list() {
 #                       GET /v1/consents/audience and POST /v1/consents/renewal-requests: who SkyNotify
 #                       may send an invitation or a promotional mail to (core docs/contact-consents.md,
 #                       KVKK s6 tickets 11 and 12); SkyNotify's service account (skynotify-backend) only.
-#   members:read        POST /internal/v1/members:resolve and GET /internal/v1/members/yk: who is a
+#   members:read        POST /v1/members/resolve and GET /v1/members/yk (e-skylab ADR 0101): who is a
 #                       Member, in YK and enabled, and YK's list (core docs/club-members.md, ortak-kutu
 #                       ticket 11); SkyMail's service account (skymail-service) only. core refuses a
 #                       person's token whatever it carries.
@@ -3758,11 +3760,11 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
   "ticket:forms|forms|services|Forms reports its answers (POST /v1/forms/{formId}/responses, core docs/form-response-tickets.md); core writes the Tickets an accepted answer to an Event's form earns. Service accounts only; never a person or a group."
   "url:forms|forms|services|Forms service account: form-bound short links (/v1/urls/forms/{formId}) and GET /v1/urls/availability only. Grants nothing on the generic /v1/urls endpoints."
   "users:read|forms|shared|Reads a person's profile (GET /v1/users/{id}); held by the Forms service account."
-  "audience:read|skynotify-backend|services|SkyNotify asks who a News send goes to (POST /v1/audiences/resolve, core docs/news-audience.md). SkyNotify's service account only; never a person or a group."
-  "communication-preferences:read|skynotify-backend|services|SkyNotify asks whom it may track (POST /internal/v1/communication-preferences/tracking:resolve, core docs/communication-preferences.md). SkyNotify's service account only; never a person or a group."
+  "audience:read|skynotify-backend|services|SkyNotify asks who a News send goes to (POST /v1/audiences/resolve), whether picked recipients may get it (POST /v1/audiences/recipients/resolve) and a person's teams (GET /v1/users/{sub}/teams). SkyNotify's service account only."
+  "communication-preferences:read|skynotify-backend|services|SkyNotify asks whom it may track (POST /v1/communication-preferences/tracking/resolve, core docs/communication-preferences.md; ADR 0101). SkyNotify's service account only; never a person or a group."
   "consent:record|forms place-service|services|A product records, withdraws and looks up the contact consents its users gave (POST /v1/consents, /v1/consents/withdrawals, /v1/consents/lookup; core docs/contact-consents.md). Service accounts only; never a person or a group."
   "consent:audience:read|skynotify-backend|services|SkyNotify reads who consented to invitations and promotional mail (GET /v1/consents/audience, POST /v1/consents/renewal-requests; core docs/contact-consents.md). SkyNotify's service account only; never a person or a group."
-  "members:read|$SKYMAIL_SERVICE_CLIENT_ID|services|SkyMail asks who is a Member, in YK and enabled, and lists YK (POST /internal/v1/members:resolve, GET /internal/v1/members/yk; core docs/club-members.md). SkyMail's service account only; never a person or a group."
+  "members:read|$SKYMAIL_SERVICE_CLIENT_ID|services|SkyMail asks who is a Member, in YK and enabled, and lists YK (POST /v1/members/resolve, GET /v1/members/yk; core docs/club-members.md; ADR 0101). SkyMail's service account only; never a person or a group."
 )
 # SkyNotify's client roles that core's service account (client core) holds: core sends single mails
 # (POST /v1/mail_tasks/single: skynotify:access and skynotify:mails:send, core internal/mail/mail.go) and
@@ -3772,10 +3774,11 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # skynotify:mails:write also allows the single send; a core service account that holds it is reported
 # in a NOTE and keeps it.
 # skynotify:tracking:withdraw (iletisim-servisi ticket 17): core withdraws a person's mail tracking
-# when they turn it off (PUT /internal/v1/tracking-withdrawals/{sub}, skynotify-backend #75, core
-# #256). SkyNotify checks azp core, aud skynotify and this role, not that the token is a service
-# account's, so the role is core's service account's only (services): a person, a group, a
-# composite role or the default role holding it is reported (review condition B2). It and
+# when they turn it off (PUT /v1/tracking-withdrawals/{sub}, e-skylab ADR 0101; skynotify-backend #75,
+# core #256). SkyNotify checks azp core, aud skynotify and this role, and on the /v1 route also
+# that the token is a service account's (client_id = azp); the role is core's service account's
+# only (services): a person, a group, a composite role or the default role holding it is reported
+# (review condition B2). It and
 # skynotify:templates:system are the lines with a description: nothing else makes them, so the step
 # creates them like core's roles.
 # skynotify:notifications:send (iletisim-servisi ticket 04, ADR 0070): core posts a Notification, what
@@ -3798,14 +3801,15 @@ SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=(
   "skynotify:lists:read|core|shared|"
   "skynotify:lists:write|core|shared|"
   "skynotify:notifications:send|core $SKYMAIL_SERVICE_CLIENT_ID|services|core tells SkyNotify what happened and to whom (POST /v1/notifications, skynotify-backend docs/notifications.md); SkyMail too. The service accounts of core and skymail-service only; never a person, a group, a composite or the default role."
-  "skynotify:tracking:withdraw|core|services|core withdraws a person's mail tracking (PUT /internal/v1/tracking-withdrawals/{sub}, skynotify-backend README). core's service account only; never a person, a group, a composite or the default role."
+  "skynotify:tracking:withdraw|core|services|core withdraws a person's mail tracking (PUT /v1/tracking-withdrawals/{sub}, skynotify-backend README; ADR 0101). core's service account only; never a person, a group, a composite or the default role."
   "skynotify:templates:system|skynotify-seed|services|The Template seed marks a template as a system template or takes the mark away (PUT /v1/templates/by-key/{key}, skynotify-backend README). skynotify-seed's service account only; never a person, a group, a composite or the default role."
 )
 # Forms' client roles that core's service account (client core) holds:
 # skyforms:responses:read-service (forms-posta-core ticket 04; ADR 0071's internal read role, ADR
 #                     0075): core reads Forms' internal endpoints (GET /internal/v1/forms/{id}, its
 #                     responses, a response, the overdue reviews and the respondents with the
-#                     sender's role), which Forms serves from the internal network only. The line has
+#                     sender's role), which Forms serves from the internal network only (Forms keeps
+#                     them under /internal; e-skylab ADR 0101 leaves them to Forms' owner). The line has
 #                     a description: Forms does not make the role, so the step creates it on forms
 #                     like skynotify:tracking:withdraw. core's service account only (services): a person,
 #                     a group, a composite role or the default role holding it is reported. aud forms
@@ -4877,7 +4881,7 @@ EOF
 #     skyapp and the sites carry, config/inscribed-cms-roles.sh);
 #   - default client scopes exactly basic (sub, which inscribed records as UpdatedBy) and
 #     skycms-audience (aud skycms), plus service_account, which Keycloak attaches to every client
-#     with a service account and again on every update of it (tolerated, as for core-erasure); no
+#     with a service account and again on every update of it (tolerated; core-erasure requires it); no
 #     optional client scope. No roles scope, so no resource_access and no realm_access.
 # skycms-audience is the shared realm scope of the site clients (reconcile_login_clients and
 # site-clients.sh make it); it is not made here: in a realm without it the client is left without

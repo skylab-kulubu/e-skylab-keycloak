@@ -2,7 +2,8 @@
 # One-off, idempotent provisioning of the core-erasure service-account client (account erasure,
 # ADR-0051, ticket 03). core sends SkyNotify, CMS and Forms an Account erasure command each; the
 # token for one service must not carry another service's erase role. In this order it
-#   1. requires the resource clients skynotify, skycms and forms and the scopes basic and roles;
+#   1. requires the resource clients skynotify, skycms and forms and the scopes basic, roles and
+#      service_account;
 #      when one is missing it stops and writes nothing;
 #   2. creates the erase roles skynotify:account:erase (skynotify), cms:account:erase (skycms) and
 #      skyforms:account:erase (forms) when they are missing;
@@ -10,8 +11,8 @@
 #      account-erase-forms at exactly one audience mapper (aud = the resource client) and one
 #      role scope mapping (that service's erase role, nothing else);
 #   4. creates or repairs the confidential client core-erasure: service account only (standard,
-#      implicit and direct grants off), fullScopeAllowed=false, default scopes exactly basic and
-#      roles (plus service_account, which Keycloak manages), optional scopes exactly the three
+#      implicit and direct grants off), fullScopeAllowed=false, default scopes exactly basic,
+#      roles and service_account (client_id in the token, e-skylab ADR 0101), optional scopes exactly the three
 #      erase scopes, no direct scope mappings;
 #   5. gives service-account-core-erasure exactly the three erase roles of these clients;
 #   6. reports (never removes) anyone else who holds an erase role directly or through a group.
@@ -378,7 +379,7 @@ fi
 # Detach first: a scope moves between the two lists only after it has left the other one.
 while IFS=, read -r scope_id scope_name; do
   [[ -n $scope_id ]] || continue
-  in_list "$scope_name" "${ERASURE_DEFAULT_SCOPES[@]}" "$ERASURE_TOLERATED_DEFAULT_SCOPE" && continue
+  in_list "$scope_name" "${ERASURE_DEFAULT_SCOPES[@]}" && continue
   change "detach default scope $scope_name from $ERASURE_CLIENT_ID"
   if [[ $MODE == apply ]]; then
     kcadm_write delete "clients/$client_uuid/default-client-scopes/$scope_id" -r "$TARGET_REALM"

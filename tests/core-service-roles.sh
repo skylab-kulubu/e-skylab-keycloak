@@ -847,15 +847,15 @@ stage_core_service_roles_granted_by_operator() {
     "the core service token does not carry SkyNotify's six roles" --argjson want "$CSR_SKYNOTIFY_SORTED"
 
   CURRENT_STAGE='core service roles: mail tracking roles in their service tokens only (B2)'
-  # SkyNotify's tracking:resolve call: azp skynotify-backend, aud core, communication-preferences:read.
+  # SkyNotify's tracking/resolve call: azp skynotify-backend, aud core, communication-preferences:read.
   csr_service_token "$CSR_AUDIENCE_CLIENT"
   json_assert "$CSR_PAYLOAD" '.azp == $c and ((.resource_access.core.roles // []) | index($r) != null)' \
     "the $CSR_AUDIENCE_CLIENT service token lacks $CSR_TRACKING_ROLE" --arg c "$CSR_AUDIENCE_CLIENT" --arg r "$CSR_TRACKING_ROLE"
   csr_token_has_core_audience || fail "the $CSR_AUDIENCE_CLIENT service token does not carry aud core"
   # core's withdrawal: azp core, aud skynotify, skynotify:tracking:withdraw.
   csr_service_token core
-  json_assert "$CSR_PAYLOAD" '.azp == "core" and ((.aud // []) | (if type == "array" then . else [.] end) | index("skynotify") != null) and ((.resource_access.skynotify.roles // []) | index($r) != null)' \
-    "the core service token lacks aud skynotify or $CSR_WITHDRAW_ROLE" --arg r "$CSR_WITHDRAW_ROLE"
+  json_assert "$CSR_PAYLOAD" '.azp == "core" and .client_id == "core" and ((.aud // []) | (if type == "array" then . else [.] end) | index("skynotify") != null) and ((.resource_access.skynotify.roles // []) | index($r) != null)' \
+    "the core service token lacks client_id, aud skynotify or $CSR_WITHDRAW_ROLE" --arg r "$CSR_WITHDRAW_ROLE"
   # core's Notification: azp core, aud skynotify, skynotify:notifications:send (iletisim-servisi 04).
   json_assert "$CSR_PAYLOAD" '.azp == "core" and ((.aud // []) | (if type == "array" then . else [.] end) | index("skynotify") != null) and ((.resource_access.skynotify.roles // []) | index($r) != null)' \
     "the core service token lacks aud skynotify or $CSR_NOTIFY_ROLE" --arg r "$CSR_NOTIFY_ROLE"
@@ -924,7 +924,7 @@ stage_core_service_roles_granted_by_operator() {
   csr_held_by_service_account_only "$CSR_CONSENT_AUDIENCE_ROLE" core "$CSR_AUDIENCE_ACCOUNT"
 
   CURRENT_STAGE='core service roles: members:read in the SkyMail service token only'
-  # SkyMail's POST /internal/v1/members:resolve and GET /internal/v1/members/yk: azp and client_id
+  # SkyMail's POST /v1/members/resolve and GET /v1/members/yk: azp and client_id
   # skymail-service, aud core, members:read. The forms, SkyNotify and core-erasure tokens lack it.
   csr_service_token "$CSR_SKYMAIL_CLIENT"
   json_assert "$CSR_PAYLOAD" '.azp == $c and .client_id == $c and (.resource_access.core.roles // []) == [$r]' \

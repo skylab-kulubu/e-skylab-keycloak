@@ -183,7 +183,7 @@ stage_skymail_roles_seeded_by_operator() {
 # skymail-service its SkyNotify role), before the no-op reconciliation.
 stage_skymail_after_operator_steps() {
   CURRENT_STAGE='SkyMail: the skymail-service token carries skynotify:notifications:send alone'
-  local output before skymail_uuid service_uuid dk_id seed_uuid old_role_id role
+  local output before skymail_uuid service_uuid dk_id seed_uuid old_role_id role status
   csr_service_token "$SM_SERVICE_CLIENT"
   json_assert "$CSR_PAYLOAD" \
     '.azp == $c and .client_id == $c and ((.aud // []) | if type == "array" then . else [.] end | index("skynotify")) != null and ((.resource_access // {}) | keys) == ["skynotify"] and .resource_access.skynotify.roles == [$r] and (has("realm_access") | not)' \
@@ -192,19 +192,26 @@ stage_skymail_after_operator_steps() {
   CURRENT_STAGE='SkyMail: SkyNotify'"'"'s old names stop the skymail step'
   seed_uuid=$(kcadm create clients -r "$V2_REALM" -s clientId=skymail-seed -s publicClient=false -i)
   before=$(csr_newest_event)
-  output=$(sm_operator) || { printf '%s\n' "$output" >&2; fail 'the skymail step failed next to an old SkyNotify client'; }
+  status=0
+  output=$(sm_operator) || status=$?
+  [[ $status == 3 ]] || { printf '%s\n' "$output" >&2; fail "the skymail step next to an old SkyNotify client exited $status, not 3"; }
   csr_expect_lines "$output" 'the skymail step next to an old SkyNotify client' \
     "[reconcile] WARNING: SkyNotify's old names are still in realm $V2_REALM (client skymail-seed): SkyMail's clients" \
-    '[reconcile] applied 0 grant change(s)'
+    "SkyMail not touched: SkyNotify's old names are still in realm $V2_REALM; rename SkyNotify first (runbook §36)"
+  ! grep -Fq 'SkyMail clients and roles are' <<<"$output" \
+    || { printf '%s\n' "$output" >&2; fail 'the skymail step next to an old SkyNotify client said it reconciled SkyMail'; }
   [[ $(csr_events_since "$before") == 0 ]] || fail 'the skymail step wrote something next to an old SkyNotify client'
   kcadm delete "clients/$seed_uuid" -r "$V2_REALM" >/dev/null
   skymail_uuid=$(lca_client_uuid "$SM_CLIENT")
   kcadm create "clients/$skymail_uuid/roles" -r "$V2_REALM" -s name=skymail:access >/dev/null
   old_role_id=$(kcadm get "clients/$skymail_uuid/roles" -r "$V2_REALM" -c | jq -r '.[] | select(.name == "skymail:access") | .id')
   before=$(csr_newest_event)
-  output=$(sm_operator) || { printf '%s\n' "$output" >&2; fail 'the skymail step failed next to an old SkyNotify role'; }
+  status=0
+  output=$(sm_operator) || status=$?
+  [[ $status == 3 ]] || { printf '%s\n' "$output" >&2; fail "the skymail step next to an old SkyNotify role exited $status, not 3"; }
   csr_expect_lines "$output" 'the skymail step next to an old SkyNotify role' \
-    "[reconcile] WARNING: SkyNotify's old names are still in realm $V2_REALM (role skymail:access of skymail): SkyMail's clients"
+    "[reconcile] WARNING: SkyNotify's old names are still in realm $V2_REALM (role skymail:access of skymail): SkyMail's clients" \
+    "SkyMail not touched: SkyNotify's old names are still in realm $V2_REALM; rename SkyNotify first (runbook §36)"
   [[ $(csr_events_since "$before") == 0 ]] || fail 'the skymail step wrote something next to an old SkyNotify role'
   kcadm delete "roles-by-id/$old_role_id" -r "$V2_REALM" >/dev/null
 

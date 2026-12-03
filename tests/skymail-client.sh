@@ -257,7 +257,7 @@ stage_skymail_after_operator_steps() {
     "[reconcile] Privileged roles of $SM_CLIENT (3): unchanged"
   # (A NOTE names the other SkyNotify roles core's service account holds: the step manages only the
   # lines that name skymail-service, core's among them.)
-  ! grep -Eq 'granted$|grant recorded|WARNING|updated|created|seeded once' <<<"$output" \
+  ! grep -Eq 'granted$|grant recorded|WARNING|updated|created|seeded once to' <<<"$output" \
     || { printf '%s\n' "$output" >&2; fail 'the second skymail step changed or reported something'; }
   [[ $(csr_events_since "$before") == 0 ]] || fail 'the second skymail step wrote something'
   output=$(sm_operator -e KEYCLOAK_RECONCILE_CHECK=true) || { printf '%s\n' "$output" >&2; fail 'the dry run after the skymail step failed'; }

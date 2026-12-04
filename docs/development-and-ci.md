@@ -45,15 +45,18 @@ PR'da da koşsunlar istenirse PR'a `full-ci` etiketi konur. Hiçbir iş akışı
 bir işe ulaşır ya da `LOCAL_ONLY` listesindedir (`check-fresh-runner.sh` denetler). Hızlı
 `production` koşusu (terfi) tam takım işi koşturmaz: ağacı zaten tam test edildi. Bu koşuların
 makbuzları yayın kanıtı sayılmaz (bulucu yalnız tam push, gece ve elle koşularına bakar).
-*Tam takım* `main` push'unda, her gece (01:23 UTC), elle (`gh workflow run ci.yml --ref <dal>`)
+*Tam takım* `main` push'unda (ağacı zaten tam test edilmediyse), her gece (01:23 UTC), elle (`gh workflow run ci.yml --ref <dal>`)
 ve `full-ci` etiketli PR'larda (etiket PR açılırken/push'ta okunur; etiket eklenince
 `full-ci.yml` dalın başında hemen elle bir tam koşu başlatır; bu koşunun `gate`'i aynı commit'teki
 en yeni `gate` olur ve PR'ın birleşim (merge) commit'ini değil dalın başını test eder) koşar. `ci.yml` `labeled` olayında
 koşmaz: başka bir etiketin koşusu atlanmış (`skipped`) bir `gate` bırakırdı, GitHub atlanan zorunlu
-kontrolü geçmiş sayar ve aynı commit'in kırmızı `gate`'ini örterdi. `production`'a açılan
-PR'lar ve `production` push'u, ağaçlarını tamamen yeşil bir tam koşu zaten test ettiyse (yayın
-PR'ı ve yayın push'u, `main` push koşusundan sonra) hızlı kümeyi koşar; etmediyse (hotfix) tam
-takımı. Kanıtı `tests/find-green-full-ci-run.sh` bulur: yalnız push, gece ya da elle koşuları
+kontrolü geçmiş sayar ve aynı commit'in kırmızı `gate`'ini örterdi. `main` push'u, `production`'a
+açılan PR'lar ve `production` push'u, ağaçlarını tamamen yeşil bir tam koşu zaten test ettiyse
+hızlı kümeyi koşar (aynı ağaç iki kez tam test edilmez; yayın aday imajı o koşudan terfi ettirir):
+`main` push'unda bu, elle tam koşusu yeşil olan bir PR dalı `main`'e değişmeden squash edildiğinde
+olur (dal `main`'in güncel ucundan ise ağaç aynıdır); `production`'da yayın PR'ı ve yayın push'u,
+`main` push koşusundan sonra. Ağacı tam test edilmemişse (`main`'de olağan durum, `production`'da
+hotfix) tam takımı koşar; gece ve elle koşular her zaman tam. Kanıtı `tests/find-green-full-ci-run.sh` bulur: yalnız push, gece ya da elle koşuları
 sayılır (PR koşusu GitHub'ın merge commit'ini test eder), `scope (full)` ve her iş başarılı
 olmalı. Tek zorunlu kontrol `gate`: bir iş düşer ya da iptal olursa kırmızı; tam koşuda atlanan
 iş de kırmızı; `mode`'un seçimini olayla karşılaştırır, terfi eden bir production koşusunda

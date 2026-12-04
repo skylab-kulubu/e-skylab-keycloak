@@ -1,22 +1,17 @@
 package com.skylab.account;
 
-import com.skylab.account.PendingEmailChanges.Outcome;
 import com.skylab.account.PendingEmailChanges.Waiting;
+import com.skylab.account.SignInPersonalEmail.Next;
+import com.skylab.account.SignInPersonalEmail.Problem;
+import com.skylab.account.SignInPersonalEmail.Stage;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
-import org.jboss.logging.Logger;
 import org.keycloak.Config;
 import org.keycloak.authentication.RequiredActionContext;
 import org.keycloak.authentication.RequiredActionFactory;
 import org.keycloak.authentication.RequiredActionProvider;
 import org.keycloak.broker.provider.AbstractIdentityProvider;
-import org.keycloak.common.util.Base64Url;
-import org.keycloak.common.util.SecretGenerator;
 import org.keycloak.common.util.Time;
-import org.keycloak.events.Details;
-import org.keycloak.events.Errors;
-import org.keycloak.events.EventBuilder;
-import org.keycloak.events.EventType;
 import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
@@ -24,8 +19,6 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.RequiredActionProviderModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.sessions.AuthenticationSessionModel;
-
-import java.util.List;
 
 /**
  * {@code sky-personal-email-offer}: once, at the end of a first YTÜ login that opened an account with
@@ -41,7 +34,8 @@ import java.util.List;
  * application. The code follows ADR-0044 and CONTEXT's Login code: six digits, ten minutes, dead after
  * five wrong tries, single use, valid only in this sign-in session (the store entry is keyed by a
  * random handle kept in an authentication note of this session), only a salted hash stored
- * ({@link PendingEmailChanges}). Who may receive a code, the mail and the proof are Account center's
+ * ({@link PendingEmailChanges}); the code part is shared with the club-domain Primary step
+ * ({@link SignInPersonalEmail}). Who may receive a code, the mail and the proof are Account center's
  * ({@link PersonalEmailVerification}); an address on the university's domain is never a Personal
  * e-mail (it may close after graduation), nor one on the club's domain ({@link ClubEmail}: mail to
  * it lands in the club's shared mailbox). Sending is limited per sign-in session, per address, per IP
@@ -91,40 +85,9 @@ public final class PersonalEmailOffer implements RequiredActionProvider, Require
     static final String ATTEMPTS_LEFT_ATTRIBUTE = "skyOfferAttemptsLeft";
     static final String CODE_MINUTES_ATTRIBUTE = "skyOfferCodeMinutes";
 
-    /** Which part of the page is shown. */
-    enum Stage {
-        ADDRESS("address"), CODE("code");
-
-        final String value;
-
-        Stage(String value) {
-            this.value = value;
-        }
-    }
-
-    /** The page's error codes; the theme turns each into one sentence. */
-    enum Problem {
-        INVALID_ADDRESS("invalid_address"),
-        OWN_ADDRESS("own_address"),
-        SCHOOL_DOMAIN("email_school_domain"),
-        CLUB_DOMAIN("email_club_domain"),
-        TAKEN("email_taken"),
-        RATE_LIMITED("rate_limited"),
-        NOT_SENT("email_not_sent"),
-        MALFORMED_CODE("malformed_code"),
-        WRONG_CODE("wrong_code"),
-        CODE_EXPIRED("code_expired"),
-        TOO_MANY_TRIES("too_many_tries");
-
-        final String value;
-
-        Problem(String value) {
-            this.value = value;
-        }
-    }
-
-    private static final Logger LOG = Logger.getLogger(PersonalEmailOffer.class);
-    private static final int HANDLE_BYTES = 32;
+    /** The code part, shared with the club-domain Primary step. */
+    private static final SignInPersonalEmail CODE =
+            new SignInPersonalEmail(HANDLE_NOTE, PROVIDER_ID, EVENT_DETAIL, "The first-login personal e-mail offer");
 
     /**
      * Called by {@code sky-ytu-first-login} when it writes {@code schoolAddress} as the Primary e-mail
@@ -169,9 +132,9 @@ public final class PersonalEmailOffer implements RequiredActionProvider, Require
         }
         if (authSession.getAuthNote(SHOWN_NOTE) == null) {
             authSession.setAuthNote(SHOWN_NOTE, Boolean.TRUE.toString());
-            event(context, "shown").success();
+            CODE.event(context, "shown").success();
         }
-        Waiting waiting = waiting(context);
+        Waiting waiting = CODE.waiting(context);
         context.challenge(waiting == null
                 ? page(context, Stage.ADDRESS, null, null, null)
                 : page(context, Stage.CODE, waiting.address(), null, null));
@@ -189,11 +152,18 @@ public final class PersonalEmailOffer implements RequiredActionProvider, Require
         if (SKIP.equals(action)) {
             skip(context);
         } else if (SEND.equals(action)) {
-            send(context, form.getFirst(ADDRESS_PARAM));
+            show(context, CODE.send(context, form.getFirst(ADDRESS_PARAM)));
         } else if (VERIFY.equals(action)) {
-            verify(context, form.getFirst(CODE_PARAM));
+            Next next = CODE.verify(context, form.getFirst(CODE_PARAM));
+            if (next.isProven()) {
+                forget(context);
+                context.getEvent().detail(EVENT_DETAIL, "added");
+                context.success();
+            } else {
+                show(context, next);
+            }
         } else if (CHANGE.equals(action)) {
-            discardCode(context);
+            CODE.discard(context);
             context.challenge(page(context, Stage.ADDRESS, null, null, null));
         } else {
             requiredActionChallenge(context);
@@ -208,193 +178,17 @@ public final class PersonalEmailOffer implements RequiredActionProvider, Require
         context.success();
     }
 
-    /** "Kod gönder": the same address rule as Account center, the budgets, then the code by mail. */
-    private void send(RequiredActionContext context, String typed) {
-        KeycloakSession session = context.getSession();
-        RealmModel realm = context.getRealm();
-        UserModel user = context.getUser();
-        if (typed == null || typed.isBlank() || typed.length() > 2 * PersonalEmailVerification.MAX_ADDRESS_LENGTH) {
-            context.challenge(page(context, Stage.ADDRESS, null, Problem.INVALID_ADDRESS, null));
-            return;
-        }
-        String address = PersonalEmailProof.normalise(typed);
-        if (address.length() > PersonalEmailVerification.MAX_ADDRESS_LENGTH
-                || !PersonalEmailVerification.isValidAddress(session, address)) {
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.INVALID_ADDRESS, null));
-            return;
-        }
-        if (address.equalsIgnoreCase(user.getEmail()) || PersonalEmailVerification.isOwnAddress(user, address)) {
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.OWN_ADDRESS, null));
-            return;
-        }
-        // Before the budgets: it says nothing about other accounts.
-        if (PersonalEmailVerification.isSchoolDomain(address)) {
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.SCHOOL_DOMAIN, null));
-            return;
-        }
-        if (ClubEmail.isClubDomain(address)) {
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.CLUB_DOMAIN, null));
-            return;
-        }
-        // Charged before the address is looked up, as Account center charges its budget before
-        // saying that another account uses it: every probe costs a mail's worth.
-        if (!claimBudgets(context, address)) {
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.RATE_LIMITED, null));
-            return;
-        }
-        if (PersonalEmailVerification.isTakenByAnother(session, realm, user, address)) {
-            event(context, "address_taken").error(Errors.EMAIL_IN_USE);
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.TAKEN, null));
-            return;
-        }
-
-        PendingEmailChanges pending = PendingEmailChanges.forLoginSessions(session.singleUseObjects());
-        discardCode(context);
-        String handle = Base64Url.encode(SecretGenerator.getInstance().randomBytes(HANDLE_BYTES));
-        String code = pending.issue(handle, address, false);
-        try {
-            PersonalEmailVerification.send(session, realm, user, address, code);
-        } catch (Exception exception) {
-            pending.discard(handle);
-            // Neither the address nor the code may reach the log; the SMTP diagnostics (which quote
-            // the recipient) stay at DEBUG.
-            LOG.errorf("The first-login personal e-mail offer could not send a code for user %s", user.getId());
-            LOG.debug("first-login personal e-mail offer send failure", exception);
-            event(context, "send_failed").error(Errors.EMAIL_SEND_FAILED);
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.NOT_SENT, null));
-            return;
-        }
-        context.getAuthenticationSession().setAuthNote(HANDLE_NOTE, handle);
-        event(context, "code_sent").success();
-        context.challenge(page(context, Stage.CODE, address, null, null));
-    }
-
-    /** The code from the mail: right once, wrong at most five times, dead after ten minutes. */
-    private void verify(RequiredActionContext context, String typed) {
-        AuthenticationSessionModel authSession = context.getAuthenticationSession();
-        String handle = authSession.getAuthNote(HANDLE_NOTE);
-        PendingEmailChanges pending = PendingEmailChanges.forLoginSessions(context.getSession().singleUseObjects());
-        Waiting waiting = handle == null ? null : pending.peek(handle);
-        if (waiting == null) {
-            discardCode(context);
-            context.challenge(page(context, Stage.ADDRESS, null, Problem.CODE_EXPIRED, null));
-            return;
-        }
-        String code = PersonalEmailVerification.codeFromInput(typed);
-        if (code == null) {
-            context.challenge(page(context, Stage.CODE, waiting.address(), Problem.MALFORMED_CODE, null));
-            return;
-        }
-        Outcome outcome = pending.confirm(handle, code);
-        switch (outcome.status()) {
-            case NONE -> {
-                discardCode(context);
-                context.challenge(page(context, Stage.ADDRESS, waiting.address(), Problem.CODE_EXPIRED, null));
-            }
-            case WRONG_CODE -> {
-                event(context, "wrong_code").error(Errors.INVALID_CODE);
-                if (outcome.attemptsLeft() > 0) {
-                    context.challenge(page(context, Stage.CODE, waiting.address(), Problem.WRONG_CODE,
-                            outcome.attemptsLeft()));
-                } else {
-                    discardCode(context);
-                    context.challenge(page(context, Stage.ADDRESS, waiting.address(), Problem.TOO_MANY_TRIES, null));
-                }
-            }
-            case CONFIRMED -> confirmed(context, outcome.change().address());
-        }
-    }
-
-    private void confirmed(RequiredActionContext context, String address) {
-        UserModel user = context.getUser();
-        if (PersonalEmailVerification.isSchoolDomain(address)) {
-            discardCode(context);
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.SCHOOL_DOMAIN, null));
-            return;
-        }
-        if (ClubEmail.isClubDomain(address)) {
-            discardCode(context);
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.CLUB_DOMAIN, null));
-            return;
-        }
-        // Ten minutes passed: somebody else may have taken the address meanwhile (Account center
-        // checks again at this point too).
-        if (EmailAddressOwnership.isTakenAfterLock(context.getSession(), context.getRealm(), user, address)) {
-            discardCode(context);
-            event(context, "address_taken").error(Errors.EMAIL_IN_USE);
-            context.challenge(page(context, Stage.ADDRESS, address, Problem.TAKEN, null));
-            return;
-        }
-        PersonalEmailVerification.prove(user, address, Time.currentTime());
-        forget(context);
-        context.getEvent().detail(EVENT_DETAIL, "added");
-        context.success();
-    }
-
-    /**
-     * One slot of each budget, in order, stopping at the first that is spent: this sign-in session,
-     * the IP class, everybody, then the address. The IP class and address budgets are per realm (the
-     * sandbox realm shares the server with production). Every key is a keyed hash ({@link BudgetKeys#keyed}) or
-     * an id, never the address or the IP itself; a key lives in memory until its hour ends.
-     */
-    private static boolean claimBudgets(RequiredActionContext context, String address) {
-        RateLimiter limiter = new RateLimiter(context.getSession().singleUseObjects());
-        for (Budget budget : budgets(context, address)) {
-            if (limiter.claim(budget.limit(), budget.key()) > 0) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** A sending budget and the key this request spends it under. */
-    record Budget(RateLimiter.Limit limit, String key) {
-    }
-
-    static List<Budget> budgets(RequiredActionContext context, String address) {
-        AuthenticationSessionModel authSession = context.getAuthenticationSession();
-        String remote = context.getConnection() == null ? null : context.getConnection().getRemoteAddr();
-        KeycloakSession session = context.getSession();
-        RealmModel realm = context.getRealm();
-        return List.of(
-                new Budget(RateLimiter.OFFER_SESSION,
-                        BudgetKeys.keyed(session, realm, "session:" + authSession.getParentSession().getId() + "/" + authSession.getTabId())),
-                new Budget(RateLimiter.OFFER_IP_CLASS, BudgetKeys.keyed(session, realm, "ip-class:" + BudgetKeys.ipClass(remote))),
-                new Budget(RateLimiter.OFFER_ALL, realm.getId()),
-                new Budget(RateLimiter.OFFER_ADDRESS, BudgetKeys.keyed(session, realm, "address:" + address)));
-    }
-
-    /** This session's code, if one is waiting. */
-    private static Waiting waiting(RequiredActionContext context) {
-        String handle = context.getAuthenticationSession().getAuthNote(HANDLE_NOTE);
-        return handle == null ? null
-                : PendingEmailChanges.forLoginSessions(context.getSession().singleUseObjects()).peek(handle);
-    }
-
-    /** Drops this session's code, if any, so it never works again. */
-    private static void discardCode(RequiredActionContext context) {
-        AuthenticationSessionModel authSession = context.getAuthenticationSession();
-        String handle = authSession.getAuthNote(HANDLE_NOTE);
-        if (handle != null) {
-            PendingEmailChanges.forLoginSessions(context.getSession().singleUseObjects()).discard(handle);
-            authSession.removeAuthNote(HANDLE_NOTE);
-        }
-    }
-
     /** Everything the offer kept on this sign-in session, so it cannot come back in it. */
     private static void forget(RequiredActionContext context) {
-        discardCode(context);
+        CODE.discard(context);
         AuthenticationSessionModel authSession = context.getAuthenticationSession();
         authSession.removeAuthNote(SCHEDULED_NOTE);
         authSession.removeAuthNote(SHOWN_NOTE);
     }
 
-    /** A separate event of the offer, so the login's own event keeps only the final outcome. */
-    private static EventBuilder event(RequiredActionContext context, String what) {
-        return context.getEvent().clone()
-                .event(EventType.CUSTOM_REQUIRED_ACTION)
-                .detail(Details.CUSTOM_REQUIRED_ACTION, PROVIDER_ID)
-                .detail(EVENT_DETAIL, what);
+    /** The page {@link SignInPersonalEmail} says comes next. */
+    private static void show(RequiredActionContext context, Next next) {
+        context.challenge(page(context, next.stage(), next.address(), next.problem(), next.attemptsLeft()));
     }
 
     private static Response page(RequiredActionContext context, Stage stage, String address, Problem problem,

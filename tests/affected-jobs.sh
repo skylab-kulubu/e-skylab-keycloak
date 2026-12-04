@@ -72,6 +72,7 @@ FAST_ENTRIES=(
   'login-by-email-code tests/login-by-email-code.sh'
   'email-code-persistent-counter tests/existing-account-counter.sh tests/login-code-persistent.sh'
   'microsoft-reauthentication tests/microsoft-reauthentication.sh'
+  'club-primary-change tests/club-primary-change.sh'
   'sign-up-by-email-code tests/sign-up-by-email-code.sh'
   'existing-account-link tests/existing-account-link.sh'
   'welcome-page tests/welcome-page.sh'

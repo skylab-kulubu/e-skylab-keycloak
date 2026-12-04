@@ -1136,6 +1136,20 @@ textarea.sl-legacy-input {
   font-size: 0.875rem;
 }
 
+/* "Birincil e-postanı değiştir" (sky-club-primary.ftl): the offer's rhythm, the person's own addresses first. */
+.sl-club-primary__choices {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.sl-club-primary__choices .sl-legacy-submit {
+  overflow-wrap: anywhere;
+}
+
+.sl-club-primary__or {
+  margin: 1rem 0;
+}
+
 /* "E-postayla devam et" (sky-email-code.ftl): the same rhythm as the personal e-mail offer. */
 .sl-email-code__sent,
 .sl-email-code__identifier {

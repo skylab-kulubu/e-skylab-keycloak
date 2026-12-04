@@ -64,9 +64,11 @@
 # own do not, and it is held by no other user, no group, no composite role and not the default role.
 # SkyMail's Member reads (ortak-kutu ticket 11, core docs/club-members.md): members:read on core, made by
 # the step, mapped by the reconciler into the role scope of skymail-service (fullScopeAllowed=false) and
-# granted by the operator step to its service account alone; its real token then carries it with aud
-# core, the forms, SkyNotify and core-erasure tokens do not, and it is held by no other user, no group,
-# no composite role and not the default role.
+# granted by the operator step to its service account and to SkyNotify's (skynotify-backend #180: its
+# erasure command asks core POST /v1/members/resolve; full scope in the fixture, so no mapping); the
+# grant record names both accounts. Both real tokens then carry it with aud core, the forms and
+# core-erasure tokens do not, and it is held by no other user, no group, no composite role and not the
+# default role.
 # SkyMail's notification through SkyNotify's /v1 (ortak-kutu tickets 19 and 35): skynotify:access, the
 # gate of SkyNotify's /v1 routes under protectedAPI, mapped into skymail-service's role scope by the
 # reconciler and granted by the operator step next to core's; the grant record names both accounts.
@@ -126,8 +128,10 @@ CSR_NOTIFY_ROLE=skynotify:notifications:send
 CSR_SKYMAIL_ACCOUNT=service-account-skymail-service
 CSR_SKYMAIL_CLIENT=skymail-service
 CSR_SKYMAIL_SKYNOTIFY_ROLES=(skynotify:access "$CSR_NOTIFY_ROLE")
-# SkyMail's Member reads from core (ortak-kutu ticket 11): made by the step, SkyMail's only.
+# SkyMail's Member reads from core (ortak-kutu ticket 11): made by the step, SkyMail's and SkyNotify's
+# (skynotify-backend #180) only; its grant record names both accounts.
 CSR_MEMBERS_ROLE=members:read
+CSR_MEMBERS_ACCOUNTS=service-account-skymail-service,service-account-skynotify-backend
 # SkyMail's own Application permission for the sky-club-email provider (ortak-kutu ticket 30): made on
 # skymail-service by the step, its service account's only.
 CSR_CLUB_ROLE=club-email:write
@@ -412,7 +416,7 @@ stage_core_service_roles_after_first_reconciliation() {
   grep -Fq "[reconcile] WARNING: $CSR_CONSENT_AUDIENCE_ROLE is not yet granted to service account $CSR_AUDIENCE_ACCOUNT by the operator step" "$log" \
     || fail "the first reconciliation did not report $CSR_CONSENT_AUDIENCE_ROLE for $CSR_AUDIENCE_ACCOUNT"
   # SkyMail's Member reads: members:read on core, created, mapped into the role scope of
-  # skymail-service, held by nobody, reported for SkyMail's service account.
+  # skymail-service, held by nobody, reported for SkyMail's and SkyNotify's service accounts.
   grep -Fq "[reconcile] client role $CSR_MEMBERS_ROLE of core: created" "$log" \
     || fail "the first reconciliation did not create $CSR_MEMBERS_ROLE"
   json_assert "$(kcadm get "clients/$core_uuid/roles/$CSR_MEMBERS_ROLE" -r "$V2_REALM" -c)" '.composite == false and (.description | startswith("SkyMail asks who is a Member, in YK and enabled"))' \
@@ -427,6 +431,8 @@ stage_core_service_roles_after_first_reconciliation() {
     "the core role scope of $CSR_SKYMAIL_CLIENT is not exactly core/$CSR_MEMBERS_ROLE" --arg r "$CSR_MEMBERS_ROLE"
   grep -Fq "[reconcile] WARNING: $CSR_MEMBERS_ROLE is not yet granted to service account $CSR_SKYMAIL_ACCOUNT by the operator step" "$log" \
     || fail "the first reconciliation did not report $CSR_MEMBERS_ROLE for $CSR_SKYMAIL_ACCOUNT"
+  grep -Fq "[reconcile] WARNING: $CSR_MEMBERS_ROLE is not yet granted to service account $CSR_AUDIENCE_ACCOUNT by the operator step" "$log" \
+    || fail "the first reconciliation did not report $CSR_MEMBERS_ROLE for $CSR_AUDIENCE_ACCOUNT"
   [[ $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" core) == '[]' ]] || fail "the reconciler identity granted a core role to $CSR_SKYMAIL_ACCOUNT"
   # SkyMail's own club-email:write: created on skymail-service with its description, its own role (no
   # role scope mapping), held by nobody, reported for SkyMail's service account.
@@ -603,6 +609,7 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] client $CSR_SKYMAIL_CLIENT: service account only, verified (standardFlowEnabled implicitFlowEnabled directAccessGrantsEnabled false)"
     "[reconcile] role scope of $CSR_SKYMAIL_CLIENT: unchanged (core/$CSR_MEMBERS_ROLE is mapped)"
     "[reconcile] WARNING: $CSR_MEMBERS_ROLE is not yet granted to service account $CSR_SKYMAIL_ACCOUNT by the operator step"
+    "[reconcile] WARNING: $CSR_MEMBERS_ROLE is not yet granted to service account $CSR_AUDIENCE_ACCOUNT by the operator step"
     "[reconcile] role scope of $CSR_SKYMAIL_CLIENT: unchanged (skynotify/skynotify:access is mapped)"
     "[reconcile] WARNING: skynotify:access is not yet granted to service account $CSR_SKYMAIL_ACCOUNT by the operator step"
     "[reconcile] client role $CSR_CLUB_ROLE of $CSR_SKYMAIL_CLIENT: unchanged"
@@ -722,7 +729,7 @@ stage_core_service_roles_granted_by_operator() {
   before=$(csr_newest_event)
   output=$(csr_operator -e KEYCLOAK_RECONCILE_CHECK=true) || { printf '%s\n' "$output" >&2; fail 'the dry run failed'; }
   operator_lines=('Core service roles are checked; nothing was written.'
-    '[reconcile] check: 47 change(s) pending; nothing was written'
+    '[reconcile] check: 48 change(s) pending; nothing was written'
     "[reconcile] would grant $CSR_AUDIENCE_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
     "[reconcile] would record the grant of $CSR_AUDIENCE_ROLE ($CSR_ATTRIBUTE=<now> $CSR_AUDIENCE_ACCOUNT)"
     "[reconcile] would grant $CSR_TRACKING_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
@@ -731,7 +738,8 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] would grant consent:record to service account $CSR_PLACE_ACCOUNT"
     "[reconcile] would record the grant of $CSR_CONSENT_AUDIENCE_ROLE ($CSR_ATTRIBUTE=<now> $CSR_AUDIENCE_ACCOUNT)"
     "[reconcile] would grant $CSR_MEMBERS_ROLE to service account $CSR_SKYMAIL_ACCOUNT"
-    "[reconcile] would record the grant of $CSR_MEMBERS_ROLE ($CSR_ATTRIBUTE=<now> $CSR_SKYMAIL_ACCOUNT)"
+    "[reconcile] would grant $CSR_MEMBERS_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
+    "[reconcile] would record the grant of $CSR_MEMBERS_ROLE ($CSR_ATTRIBUTE=<now> $CSR_MEMBERS_ACCOUNTS)"
     "[reconcile] would grant $CSR_CLUB_ROLE to service account $CSR_SKYMAIL_ACCOUNT"
     "[reconcile] would record the grant of $CSR_CLUB_ROLE ($CSR_ATTRIBUTE=<now> $CSR_SKYMAIL_ACCOUNT)"
     "[reconcile] would grant $CSR_EXCHANGE_ROLE to service account $CSR_WORKER_ACCOUNT"
@@ -800,7 +808,7 @@ stage_core_service_roles_granted_by_operator() {
   CURRENT_STAGE='core service roles: granted by the operator step, other holders reported and kept'
   output=$(csr_operator) || { printf '%s\n' "$output" >&2; fail 'the service-roles operator step failed'; }
   operator_lines=('Core service roles are reconciled.'
-    '[reconcile] applied 47 change(s)'
+    '[reconcile] applied 48 change(s)'
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ADMIN_HAND unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: view-clients granted"
     "[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_CORE_ADMIN_ROLE granted"
@@ -813,6 +821,7 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] service account $CSR_PLACE_ACCOUNT: consent:record granted"
     "[reconcile] client role $CSR_CONSENT_AUDIENCE_ROLE of core: grant recorded ($CSR_ATTRIBUTE="
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: $CSR_MEMBERS_ROLE granted"
+    "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_MEMBERS_ROLE granted"
     "[reconcile] client role $CSR_MEMBERS_ROLE of core: grant recorded ($CSR_ATTRIBUTE="
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: $CSR_CLUB_ROLE granted"
     "[reconcile] client role $CSR_CLUB_ROLE of $CSR_SKYMAIL_CLIENT: grant recorded ($CSR_ATTRIBUTE="
@@ -859,15 +868,15 @@ stage_core_service_roles_granted_by_operator() {
     grep -Eq "^$role=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z $(csr_record_accounts "$role")\$" <<<"$markers" \
       || fail "the grant record of $role is not '<UTC time> $(csr_record_accounts "$role")': $markers"
   done
-  [[ $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core) == "[\"$CSR_AUDIENCE_ROLE\",\"$CSR_TRACKING_ROLE\",\"$CSR_CONSENT_AUDIENCE_ROLE\"]" ]] \
-    || fail "$CSR_AUDIENCE_ACCOUNT does not hold exactly $CSR_AUDIENCE_ROLE, $CSR_TRACKING_ROLE and $CSR_CONSENT_AUDIENCE_ROLE: $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core)"
+  [[ $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core) == "[\"$CSR_AUDIENCE_ROLE\",\"$CSR_TRACKING_ROLE\",\"$CSR_CONSENT_AUDIENCE_ROLE\",\"$CSR_MEMBERS_ROLE\"]" ]] \
+    || fail "$CSR_AUDIENCE_ACCOUNT does not hold exactly $CSR_AUDIENCE_ROLE, $CSR_TRACKING_ROLE, $CSR_CONSENT_AUDIENCE_ROLE and $CSR_MEMBERS_ROLE: $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core)"
   for role in "$CSR_AUDIENCE_ROLE" "$CSR_TRACKING_ROLE" "$CSR_CONSENT_AUDIENCE_ROLE"; do
     [[ $(csr_marker_of core "$role") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $CSR_AUDIENCE_ACCOUNT$ ]] \
       || fail "the grant record of $role is wrong: $(csr_marker_of core "$role")"
   done
   [[ $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" core) == "[\"$CSR_MEMBERS_ROLE\"]" ]] \
     || fail "$CSR_SKYMAIL_ACCOUNT does not hold exactly $CSR_MEMBERS_ROLE of core: $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" core)"
-  [[ $(csr_marker_of core "$CSR_MEMBERS_ROLE") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $CSR_SKYMAIL_ACCOUNT$ ]] \
+  [[ $(csr_marker_of core "$CSR_MEMBERS_ROLE") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $CSR_MEMBERS_ACCOUNTS$ ]] \
     || fail "the grant record of $CSR_MEMBERS_ROLE is wrong: $(csr_marker_of core "$CSR_MEMBERS_ROLE")"
   [[ $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" "$CSR_SKYMAIL_CLIENT") == "[\"$CSR_CLUB_ROLE\"]" ]] \
     || fail "$CSR_SKYMAIL_ACCOUNT does not hold exactly its own $CSR_CLUB_ROLE: $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" "$CSR_SKYMAIL_CLIENT")"
@@ -1031,20 +1040,26 @@ stage_core_service_roles_granted_by_operator() {
     "$CSR_PLACE_ACCOUNT holds another client role than core/consent:record"
   csr_held_by_service_account_only "$CSR_CONSENT_AUDIENCE_ROLE" core "$CSR_AUDIENCE_ACCOUNT"
 
-  CURRENT_STAGE='core service roles: members:read in the SkyMail service token only'
+  CURRENT_STAGE='core service roles: members:read in the SkyMail and SkyNotify service tokens only'
   # SkyMail's POST /v1/members/resolve and GET /v1/members/yk: azp and client_id
-  # skymail-service, aud core, members:read. The forms, SkyNotify and core-erasure tokens lack it.
+  # skymail-service, aud core, members:read. SkyNotify's erasure command (POST /v1/members/resolve,
+  # skynotify-backend #180): azp skynotify-backend, aud core, members:read. The forms and core-erasure
+  # tokens lack it.
   csr_service_token "$CSR_SKYMAIL_CLIENT"
   json_assert "$CSR_PAYLOAD" '.azp == $c and .client_id == $c and (.resource_access.core.roles // []) == [$r]' \
     "the $CSR_SKYMAIL_CLIENT service token does not carry exactly $CSR_MEMBERS_ROLE of core" --arg c "$CSR_SKYMAIL_CLIENT" --arg r "$CSR_MEMBERS_ROLE"
   csr_token_has_core_audience || fail "the $CSR_SKYMAIL_CLIENT service token does not carry aud core"
+  csr_service_token "$CSR_AUDIENCE_CLIENT"
+  json_assert "$CSR_PAYLOAD" '.azp == $c and ((.resource_access.core.roles // []) | index($r) != null)' \
+    "the $CSR_AUDIENCE_CLIENT service token lacks $CSR_MEMBERS_ROLE" --arg c "$CSR_AUDIENCE_CLIENT" --arg r "$CSR_MEMBERS_ROLE"
+  csr_token_has_core_audience || fail "the $CSR_AUDIENCE_CLIENT service token does not carry aud core"
   local members_client
-  for members_client in "$CSR_CLIENT" "$CSR_AUDIENCE_CLIENT" core-erasure; do
+  for members_client in "$CSR_CLIENT" core-erasure; do
     csr_service_token "$members_client"
     json_assert "$CSR_PAYLOAD" '(.resource_access.core.roles // []) | index($r) == null' \
       "the $members_client service token carries $CSR_MEMBERS_ROLE" --arg r "$CSR_MEMBERS_ROLE"
   done
-  csr_held_by_service_account_only "$CSR_MEMBERS_ROLE" core "$CSR_SKYMAIL_ACCOUNT"
+  csr_held_by_service_account_only "$CSR_MEMBERS_ROLE" core "$CSR_MEMBERS_ACCOUNTS"
 
   CURRENT_STAGE='core service roles: club-email:write in the SkyMail service token only'
   # The sky-club-email provider (ortak-kutu ticket 30) reads resource_access.skymail-service of a
@@ -1150,6 +1165,7 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_TRACKING_ROLE unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_CONSENT_AUDIENCE_ROLE unchanged (held)"
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: $CSR_MEMBERS_ROLE unchanged (held)"
+    "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_MEMBERS_ROLE unchanged (held)"
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: skynotify:access unchanged (held)"
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: $CSR_NOTIFY_ROLE unchanged (held)"
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: $CSR_CLUB_ROLE unchanged (held)"

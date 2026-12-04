@@ -82,8 +82,6 @@ class OutboxWriterTest {
         new OutboxSql(null).claim(connection(), 5, 50);
         assertTrue(statements.get(0).endsWith("WHERE NEXT_ATTEMPT_AT <= ? ORDER BY CREATED_AT, ID LIMIT ? FOR UPDATE SKIP LOCKED"),
                 statements.get(0));
-        new OutboxSql(null).expire(connection(), 5);
-        assertTrue(statements.get(1).contains("FOR UPDATE SKIP LOCKED"), statements.get(1));
     }
 
     /** Development mode (start-dev) runs on H2: standard SQL, one node. */
@@ -92,8 +90,6 @@ class OutboxWriterTest {
         product = "H2";
         new OutboxSql(null).claim(connection(), 5, 50);
         assertTrue(statements.get(0).endsWith("ORDER BY CREATED_AT, ID FETCH FIRST ? ROWS ONLY FOR UPDATE"), statements.get(0));
-        new OutboxSql(null).expire(connection(), 5);
-        assertEquals("DELETE FROM SKY_EVENT_OUTBOX WHERE CREATED_AT < ?", statements.get(1));
     }
 
     @Test

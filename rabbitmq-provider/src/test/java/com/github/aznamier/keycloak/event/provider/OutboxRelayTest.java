@@ -194,19 +194,36 @@ class OutboxRelayTest {
         assertEquals(lastRead, relay.lastReadSeconds());
     }
 
-    /** Rows older than the retention are given up (expired) and counted; younger ones stay. */
+    /**
+     * The relay never gives up a row (as core's core_event_outbox): a row the broker has not confirmed
+     * for weeks stays, its age shows in the backlog (the watchdog's alarm), and it is published once
+     * the broker confirms it.
+     */
     @Test
-    void rowsOlderThanTheRetentionAreGivenUpAndCounted() {
+    void anOldRowIsNeverGivenUpAndGoesOnceTheBrokerConfirms() throws Exception {
         relay(60_000);
-        outbox.add(FakeBroker.message("old"), now.get() - OutboxRelay.RETENTION_MILLIS - 1);
-        outbox.add(FakeBroker.message("young"), now.get() - OutboxRelay.RETENTION_MILLIS + 60_000);
+        long thirtyDays = TimeUnit.DAYS.toMillis(30);
+        outbox.add(FakeBroker.message("old"), now.get() - thirtyDays);
 
         relay.readBacklog(outbox, now.get());
 
-        assertEquals(1, relay.expired());
         assertEquals(1, outbox.rows.size());
-        assertEquals("young", outbox.rows.values().iterator().next().message.eventId());
         assertEquals(1, relay.pending());
+        assertEquals(thirtyDays / 1000.0, relay.oldestPendingSeconds());
+
+        publisher.ready(true);
+        broker.answers.add(Answer.NACK);
+        relay.pass(outbox);
+        assertEquals(1, outbox.rows.size());
+        assertEquals(1, outbox.rows.values().iterator().next().attempts);
+
+        now.addAndGet(OutboxRelay.MAX_RETRY_WAIT_MILLIS);
+        broker.answers.add(Answer.ACK);
+        relay.pass(outbox);
+        assertTrue(outbox.rows.isEmpty());
+        relay.readBacklog(outbox, now.get());
+        assertEquals(0, relay.pending());
+        assertEquals(0, relay.oldestPendingSeconds());
     }
 
     private static void sleep(long millis) {

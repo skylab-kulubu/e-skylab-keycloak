@@ -83,11 +83,4 @@ final class MemoryOutbox implements OutboxRelay.Store {
         long oldest = rows.values().stream().mapToLong(row -> row.createdAt).min().orElse(0);
         return new OutboxSql.Backlog(rows.size(), oldest);
     }
-
-    @Override
-    public synchronized int expire(long createdBefore) {
-        List<String> old = rows.values().stream().filter(row -> row.createdAt < createdBefore).map(row -> row.id).toList();
-        old.forEach(rows::remove);
-        return old.size();
-    }
 }

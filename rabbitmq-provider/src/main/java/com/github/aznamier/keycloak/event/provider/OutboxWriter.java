@@ -16,10 +16,11 @@ import java.util.function.LongSupplier;
  * deletion, Admin API user, group and membership writes): a sign-in never writes to the outbox.
  *
  * <p>A write that fails rolls the transaction back: the change does not happen without its event.
- * PostgreSQL has already aborted the transaction when the INSERT failed, and the request fails at its
- * commit; the rollback-only mark covers a failure before the INSERT ran. Keycloak's own event store
- * is written in the same transaction and fails a request the same way; when the database is down,
- * Keycloak does not work at all.
+ * The transaction is marked rollback-only (PostgreSQL has also aborted it when the INSERT failed), so
+ * Keycloak rolls it back at the end of the request instead of committing it. Keycloak's event
+ * builders catch what a listener throws, so the failure shows in the ERROR line and in
+ * keycloak_to_rabbitmq_outbox_write_failures_total, not necessarily in the request's response. When
+ * the database is down, Keycloak does not work at all.
  */
 final class OutboxWriter implements RabbitMqEventListenerProvider.Outbox {
 

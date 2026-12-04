@@ -52,9 +52,4 @@ final class JdbcOutboxStore implements OutboxRelay.Store {
     public OutboxSql.Backlog backlog() throws Exception {
         return database.inTransaction(sql::backlog);
     }
-
-    @Override
-    public int expire(long createdBefore) throws Exception {
-        return database.inTransaction(connection -> sql.expire(connection, createdBefore));
-    }
 }

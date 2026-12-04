@@ -135,25 +135,6 @@ final class OutboxSql {
         }
     }
 
-    /**
-     * Deletes the rows written before createdBefore and returns how many: the retention. A row the
-     * relay is publishing right now (locked) is left for the next time.
-     */
-    int expire(Connection connection, long createdBefore) throws SQLException {
-        String sql = postgres(connection)
-                ? "DELETE FROM " + table + " WHERE ID IN (SELECT ID FROM " + table
-                        + " WHERE CREATED_AT < ? FOR UPDATE SKIP LOCKED)"
-                : "DELETE FROM " + table + " WHERE CREATED_AT < ?";
-        try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setLong(1, createdBefore);
-            return statement.executeUpdate();
-        }
-    }
-
-    private static boolean postgres(Connection connection) throws SQLException {
-        return product(connection).contains("postgresql");
-    }
-
     private static boolean skipLocked(Connection connection) throws SQLException {
         String product = product(connection);
         return product.contains("postgresql") || product.contains("mysql") || product.contains("mariadb");

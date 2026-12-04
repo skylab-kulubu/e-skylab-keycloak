@@ -30,9 +30,9 @@ olarak kullanır, verinin kendisini Keycloak'tan okur.
   (sağlayıcının Liquibase değişiklik seti, Keycloak açılışta uygular); işlem geri alınırsa olay da
   gider. Arka plandaki aktarıcı satırları publisher confirms ve `mandatory` ile yayımlar, broker
   onaylayınca siler; onaylanmayan satır 1 sn'den 5 dk'ya katlanarak yeniden denenir, broker kapalı
-  ya da engelliyken bekler. Keycloak isteği broker'ı beklemez. Onaysız kalan satır 7 gün sonra
-  bırakılır ve sayılır. Metrikler `skylab_outbox_*` ailesindedir (`outbox="sky_event_outbox"`,
-  yönetim arayüzünde `/metrics`).
+  ya da engelliyken bekler. Keycloak isteği broker'ı beklemez. Aktarıcı hiçbir satırdan vazgeçmez:
+  onaylanmayan satır kalır, en eski bekleyenin yaşı alarm verir. Metrikler `skylab_outbox_*`
+  ailesindedir (`outbox="sky_event_outbox"`, yönetim arayüzünde `/metrics`).
 
 ## Ayarlar
 

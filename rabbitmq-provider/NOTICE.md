@@ -59,10 +59,10 @@ table's Liquibase changelog; there is no entity class); a write that fails
 rolls the transaction back. A relay thread takes the due rows
 (`FOR UPDATE SKIP LOCKED`), publishes them on a confirm channel with
 `mandatory` set and, in the same database transaction, deletes the rows the
-broker confirmed and puts the others off (1 s doubling to 5 minutes). Rows
-the broker never confirmed are given up after 7 days. Keycloak's metrics
-gain the `skylab_outbox_*` families (`outbox="sky_event_outbox"`),
-`keycloak_to_rabbitmq_publish_failures_total{reason}` and
-`keycloak_to_rabbitmq_outbox_write_failures_total`;
-`keycloak_to_rabbitmq_events_dropped_total` keeps the `expired` reason only
-and `keycloak_to_rabbitmq_queued_events` is gone.
+broker confirmed and puts the others off (1 s doubling to 5 minutes). A row
+is never given up: it stays until the broker confirms it. Keycloak's metrics
+gain the `skylab_outbox_*` families (`outbox="sky_event_outbox"`; no
+`skylab_outbox_given_up_total`), `keycloak_to_rabbitmq_publish_failures_total{reason}`
+and `keycloak_to_rabbitmq_outbox_write_failures_total`;
+`keycloak_to_rabbitmq_events_dropped_total` and
+`keycloak_to_rabbitmq_queued_events` are gone.

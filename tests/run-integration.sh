@@ -1756,8 +1756,12 @@ stage_rabbitmq_unavailable_broker() {
   rabbit_assert_fast "$user_uuid" 'broker running'
   rabbit_outbox_drained 30 || fail "the relay did not empty the outbox with the broker running ($(rabbit_outbox_rows) rows)"
   metrics=$(rabbit_metrics) || fail 'Keycloak metrics (management port, /metrics) did not answer'
-  grep -Eq '^skylab_outbox_given_up_total\{([^}]*,)?outbox="sky_event_outbox"(,[^}]*)?\} 0' <<<"$metrics" \
-    || fail 'Keycloak metrics do not show the outbox families (skylab_outbox_given_up_total{outbox="sky_event_outbox"})'
+  grep -Eq '^skylab_outbox_oldest_pending_seconds\{([^}]*,)?outbox="sky_event_outbox"(,[^}]*)?\} [0-9]' <<<"$metrics" \
+    || fail 'Keycloak metrics do not show the outbox families (skylab_outbox_oldest_pending_seconds{outbox="sky_event_outbox"})'
+  # The relay never gives up a row (as core's core_event_outbox): no given-up or dropped series.
+  if grep -Eq '^(skylab_outbox_given_up_total|keycloak_to_rabbitmq_events_dropped_total)\{' <<<"$metrics"; then
+    fail 'Keycloak metrics show a given-up or dropped series; the outbox never gives up an event'
+  fi
   grep -Eq '^keycloak_to_rabbitmq_events_published_total [1-9]' <<<"$metrics" \
     || fail 'Keycloak metrics do not count the confirmed events (keycloak_to_rabbitmq_events_published_total)'
   printf '    broker running: the outbox drained, /metrics shows the outbox families\n'

@@ -205,12 +205,11 @@ sonra yeniden açılır. Keycloak dururken bekleyen satırlar tabloda kalır, so
 açılışta gider. Aktarıcının veritabanı işi Keycloak göçünü bitirince
 (`PostMigrationEvent`) başlar; açılış bir şey beklemez.
 
-**Saklama.** Onaylanan satır silinir. Broker'ın 7 gün boyunca onaylamadığı satır
-silinir ve vazgeçilen sayılır (`skylab_outbox_given_up_total{reason="expired"}`,
-satır `keycloak-to-rabbitmq gave up N event(s) older than 7 days …`). Bu bir
-geçerlilik süresidir: olay uyandırıcıdır, core'un ve SkyMail'in periyodik turları
-onu çoktan kapatmıştır. Bekleyen bir saati geçince bekçi uyarır, vazgeçmeden çok
-önce.
+**Vazgeçme yok.** Yalnız broker'ın onayladığı satır silinir. Aktarıcı hiçbir
+satırdan vazgeçmez: onaylanmayan satır, ne kadar sürerse sürsün, en çok 5 dakikada
+bir yeniden denenir (core'un `core_event_outbox`'ı gibi). Olay kaybı yerine alarm:
+en eski bekleyen bir saati geçince bekçi uyarır
+(`skylab_outbox_oldest_pending_seconds`).
 
 **Kısa zaman aşımları:** bağlantı 2 sn, el sıkışma 3 sn, kanal RPC 3 sn, kapanış
 1 sn, heartbeat 30 sn, onay 5 sn. İstemcinin otomatik kurtarması kapalıdır.
@@ -238,7 +237,6 @@ Giden kutusu, bütün SKY LAB giden kutularının ailesinde (core
 |---|---|---|
 | `skylab_outbox_pending{outbox}` | gösterge | Son okumada bekleyen satır (30 sn'de bir okunur; ilk iyi okumadan önce `NaN`) |
 | `skylab_outbox_oldest_pending_seconds{outbox}` | gösterge | En eski bekleyenin yaşı; bekleyen yoksa 0 |
-| `skylab_outbox_given_up_total{outbox,reason}` | sayaç | Saklama süresi (7 gün) dolup silinen satır; `reason="expired"`, açılıştan 0 |
 | `skylab_outbox_read_errors_total` | sayaç | İki göstergenin başarısız okumaları |
 | `skylab_outbox_last_read_timestamp_seconds` | gösterge | Son iyi okumanın Unix zamanı; öncesinde 0 |
 
@@ -249,22 +247,21 @@ Sağlayıcının kendileri:
 | `keycloak_to_rabbitmq_events_published_total` | sayaç | Broker'ın onayladığı olaylar |
 | `keycloak_to_rabbitmq_publish_failures_total{reason}` | sayaç | Başarısız yayın denemeleri (`nack`, `returned`, `timeout`, `closed`, `blocked`); satır kalır, yeniden denenir |
 | `keycloak_to_rabbitmq_outbox_write_failures_total` | sayaç | Giden kutusuna yazılamayan olaylar; her biri işlemini geri aldı |
-| `keycloak_to_rabbitmq_events_dropped_total{reason}` | sayaç | Yayımlanmadan giden kutusundan çıkan olaylar: yalnız `expired` (`skylab_outbox_given_up_total`'ın aynısı; bekçinin bu aileyi okuyan kuralı için) |
 | `keycloak_to_rabbitmq_blocked` | gösterge | Broker yayını engellerken 1 |
 | `keycloak_to_rabbitmq_connected` | gösterge | Sağlayıcının broker'a açık bağlantısı varken 1. Sağlayıcı açılışta, ilk olayı beklemeden arka planda bağlanır. |
 | `keycloak_to_rabbitmq_connect_failures_total` | sayaç | Başarısız bağlantı denemeleri, açılıştaki dahil: broker kapalı, ulaşılamıyor ya da TLS sertifikası geçmiyor. |
 
-3.5.0'daki `keycloak_to_rabbitmq_queued_events` (bellekteki kuyruk) ve
-`events_dropped_total`'ın `queue_full`, `blocked`, `no_connection`,
-`publish_failed`, `stopping` nedenleri kalktı: olay artık düşmez, giden kutusunda
-bekler.
+`skylab_outbox_given_up_total` yoktur: aktarıcı vazgeçmez (core
+`docs/outbox-metrics.md`'de `core_event_outbox` gibi, neden "none"). 3.5.0'daki
+`keycloak_to_rabbitmq_queued_events` (bellekteki kuyruk) ve
+`keycloak_to_rabbitmq_events_dropped_total` kalktı: olay artık düşmez, giden
+kutusunda bekler.
 
 **Alarm eşikleri** (core'un giden kutularıyla aynı):
 `skylab_outbox_oldest_pending_seconds > 3600` uyarı (bir olay bir saattir
 bekliyor: broker kapalı, engelli, ulaşılamıyor ya da topoloji eksik);
-`skylab_outbox_given_up_total` ya da `keycloak_to_rabbitmq_events_dropped_total`
-artarsa alarm; `skylab_outbox_last_read_timestamp_seconds` birkaç dakikadan eskiyse
-ya da `skylab_outbox_read_errors_total` artıyorsa göstergeler bayattır.
+`skylab_outbox_last_read_timestamp_seconds` birkaç dakikadan eskiyse ya da
+`skylab_outbox_read_errors_total` artıyorsa göstergeler bayattır.
 
 ## Ayarlar (`KK_TO_RMQ_*`)
 
@@ -423,7 +420,8 @@ eler). Tabloları silmek gerekmez.
   kapatılması; aktarıcı (`OutboxRelayTest`): onaylanan satır silinir, başarısız
   satır nedeniyle ve artan aralıkla bekler, silmesi kaybolan satır aynı kimlikle
   yeniden gider, broker kapalı ya da bloklu iken veritabanına dokunulmaz ve dönünce
-  hepsi gider, uyandırma hemen geçiş başlatır, göstergeler ve saklama.
+  hepsi gider, uyandırma hemen geçiş başlatır, göstergeler, 30 günlük satırdan
+  vazgeçilmez ve onaylanınca gider.
   TLS (`RabbitMqTlsTest`, JVM içinde, ağ ve Docker yok): iki sertifikalı PEM iki
   kök verir; doğru adla el sıkışma geçer ve AMQP başlığı TLS'ten akar, SAN'da
   olmayan adla ad doğrulaması, başka CA'yla zincir, süresi dolmuş sertifika
@@ -434,15 +432,16 @@ eler). Tabloları silmek gerekmez.
   Ayarlar (`RabbitMqConfigTest`): TLS'te varsayılan port 5671, TLS'siz 5672,
   ayarlanan port korunur, TLS'te 5672 ve `true`/`false` dışı `use_tls` reddedilir.
   Metrikler (`RabbitMqMetricsTest`): `skylab_outbox_*` aileleri ve her neden
-  açılışta Prometheus çıktısında (göstergeler ilk okumadan önce `NaN`), bekleyen,
-  yaş, vazgeçme ve yayın hataları sayılır, çıktıda routing key, realm ya da kişi
+  açılışta Prometheus çıktısında (göstergeler ilk okumadan önce `NaN`; vazgeçme ve
+  düşme ailesi yok), bekleyen, yaş ve yayın hataları sayılır, çıktıda routing key, realm ya da kişi
   yok, kapanışta sayaçlar kayıttan çıkar.
 - Gerçek PostgreSQL ve RabbitMQ (`OutboxPostgresBrokerTest`; ikisi ortam
   değişkeniyle verilince koşar, imaj derlemesinde atlanır): Liquibase değişiklik
   seti bir kez uygulanır, iki işlem aynı satırı almaz (`SKIP LOCKED`), broker
   kapalıyken satırlar bekler ve açılınca hepsi bir kez gider, silmesi kaybolan
   satır aynı `message-id` ile yeniden gelir (tüketici bir kez işler), yönlendirilemeyen
-  mesaj geri döner, olmayan exchange kanalı kapatır, saklama ve göstergeler.
+  mesaj geri döner, olmayan exchange kanalı kapatır, göstergeler ve 30 günlük
+  satırdan vazgeçilmez (yayımlanır).
 - `tests/run-integration.sh` RabbitMQ sözleşmesi (her grup): realm güncellemesi
   yayımlanmaz, Admin API'siyle açılan kullanıcı tek bir `USER CREATE` mesajı
   olarak gelir; gövde yalnız kimlik, `message-id` olay deposundaki kimlik,

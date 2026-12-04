@@ -209,17 +209,21 @@ class OutboxPostgresBrokerTest {
         assertEquals(1, pending());
     }
 
+    /** The backlog on PostgreSQL; the relay never gives up a row, however old (the watchdog alarms on its age). */
     @Test
-    void theBacklogAndTheRetentionOnPostgreSql() throws Exception {
+    void theBacklogOnPostgreSqlAndAnOldRowIsNeverGivenUp() throws Exception {
         long now = System.currentTimeMillis();
-        insert("old", now - OutboxRelay.RETENTION_MILLIS - 1);
+        long thirtyDays = TimeUnit.DAYS.toMillis(30);
+        insert("old", now - thirtyDays);
         insert("young", now - 60_000);
 
-        OutboxSql.Backlog before = store.backlog();
-        assertEquals(2, before.pending());
-        assertEquals(now - OutboxRelay.RETENTION_MILLIS - 1, before.oldestCreatedAt());
-        assertEquals(1, store.expire(now - OutboxRelay.RETENTION_MILLIS));
-        assertEquals(new OutboxSql.Backlog(1, now - 60_000), store.backlog());
+        assertEquals(new OutboxSql.Backlog(2, now - thirtyDays), store.backlog());
+        startRelay(EXCHANGE);
+
+        await(() -> pendingQuietly() == 0, 15);
+        assertEquals(new OutboxSql.Backlog(0, 0), store.backlog());
+        assertEquals(Set.of("old", "young"),
+                new HashSet<>(take(2).stream().map(m -> m.getProps().getMessageId()).toList()));
     }
 
     private void startRelay(String exchange) {

@@ -34,7 +34,9 @@ class RabbitMqMetricsTest {
 
         String text = registry.scrape();
 
-        assertTrue(text.contains("skylab_outbox_given_up_total{outbox=\"sky_event_outbox\",reason=\"expired\"} 0.0"), text);
+        // The relay never gives up a row (as core's core_event_outbox): no given-up or dropped series.
+        assertFalse(text.contains("skylab_outbox_given_up_total"), text);
+        assertFalse(text.contains("keycloak_to_rabbitmq_events_dropped_total"), text);
         assertTrue(text.contains("skylab_outbox_read_errors_total 0.0"), text);
         assertTrue(text.contains("skylab_outbox_last_read_timestamp_seconds 0.0"), text);
         // Before the first read the backlog is unknown, not 0.
@@ -44,7 +46,6 @@ class RabbitMqMetricsTest {
             assertTrue(text.contains("keycloak_to_rabbitmq_publish_failures_total{reason=\"" + reason + "\"} 0.0"),
                     reason + " is not on the metrics at 0:\n" + text);
         }
-        assertTrue(text.contains("keycloak_to_rabbitmq_events_dropped_total{reason=\"expired\"} 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_events_published_total 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_outbox_write_failures_total 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_blocked 0.0"), text);
@@ -55,9 +56,8 @@ class RabbitMqMetricsTest {
     }
 
     @Test
-    void theBacklogPublishesFailuresAndGivingUpAreCounted() throws Exception {
+    void theBacklogAndThePublishesAreCounted() throws Exception {
         RabbitMqMetrics.bind(publisher, relay, writer, registry);
-        outbox.add(FakeBroker.message("old"), now.get() - OutboxRelay.RETENTION_MILLIS - 1);
         outbox.add(FakeBroker.message("a"), now.get() - 120_000);
         outbox.add(FakeBroker.message("b"), now.get());
         publisher.ready(true);
@@ -72,8 +72,6 @@ class RabbitMqMetricsTest {
         assertTrue(before.contains("skylab_outbox_last_read_timestamp_seconds " + (now.get() / 1000) + ".0")
                 || before.contains("skylab_outbox_last_read_timestamp_seconds 1.7898336E9"), before);
         String text = registry.scrape();
-        assertTrue(text.contains("skylab_outbox_given_up_total{outbox=\"sky_event_outbox\",reason=\"expired\"} 1.0"), text);
-        assertTrue(text.contains("keycloak_to_rabbitmq_events_dropped_total{reason=\"expired\"} 1.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_events_published_total 1.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_publish_failures_total{reason=\"nack\"} 1.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_connected 1.0"), text);

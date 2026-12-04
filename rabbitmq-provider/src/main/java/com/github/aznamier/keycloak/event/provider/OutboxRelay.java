@@ -18,10 +18,11 @@ import java.util.function.LongSupplier;
  * after the ack) is published again with the same id: consumers drop the repeat by (source, id).
  *
  * <p>While the broker is down or blocks the connection the relay does not touch the database: the
- * rows wait. Every {@link #BACKLOG_EVERY_MILLIS} it reads how many rows wait and when the oldest was
- * written (the skylab_outbox_* metrics) and deletes the rows older than {@link #RETENTION_MILLIS}, each
- * counted as given up (expired). Its database work starts once Keycloak has migrated its database
- * ({@link #attach}); Keycloak's start-up never waits for it.
+ * rows wait. The relay never gives up a row: it stays until the broker confirms it, however long that
+ * takes (as core's core_event_outbox). Every {@link #BACKLOG_EVERY_MILLIS} it reads how many rows wait
+ * and when the oldest was written (the skylab_outbox_* metrics): the watchdog alarms when the oldest
+ * has waited an hour, instead of an event being lost. Its database work starts once Keycloak has
+ * migrated its database ({@link #attach}); Keycloak's start-up never waits for it.
  */
 final class OutboxRelay implements AutoCloseable {
 
@@ -35,9 +36,6 @@ final class OutboxRelay implements AutoCloseable {
         int relay(long now, int limit, Sender sender) throws Exception;
 
         OutboxSql.Backlog backlog() throws Exception;
-
-        /** Deletes the rows written before createdBefore; returns how many. */
-        int expire(long createdBefore) throws Exception;
     }
 
     /** Publishes the rows; one verdict for each, in order. */
@@ -54,7 +52,6 @@ final class OutboxRelay implements AutoCloseable {
     static final long POLL_MILLIS = 2_000;
     static final int BATCH = 50;
     static final long BACKLOG_EVERY_MILLIS = 30_000;
-    static final long RETENTION_MILLIS = TimeUnit.DAYS.toMillis(7);
     static final long MAX_RETRY_WAIT_MILLIS = TimeUnit.MINUTES.toMillis(5);
     static final long WARN_EVERY_MILLIS = 60_000;
     static final long STOP_MILLIS = 2_000;
@@ -69,7 +66,6 @@ final class OutboxRelay implements AutoCloseable {
     private boolean woken;
     private volatile boolean closing;
     private volatile Store store;
-    private final AtomicLong expired = new AtomicLong();
     private final AtomicLong readErrors = new AtomicLong();
     /** The last good backlog read; -1 before the first. */
     private volatile long pending = -1;
@@ -107,11 +103,6 @@ final class OutboxRelay implements AutoCloseable {
             woken = true;
             signal.notifyAll();
         }
-    }
-
-    /** Rows deleted by the retention since start (given up, expired). */
-    long expired() {
-        return expired.get();
     }
 
     /** Failed backlog reads since start. */
@@ -197,18 +188,8 @@ final class OutboxRelay implements AutoCloseable {
         return Math.min(1_000L << (n - 1), MAX_RETRY_WAIT_MILLIS);
     }
 
-    /** Applies the retention and reads the backlog (every BACKLOG_EVERY_MILLIS). */
+    /** Reads the backlog (every BACKLOG_EVERY_MILLIS). No row is ever deleted here. */
     void readBacklog(Store outbox, long now) {
-        try {
-            int gone = outbox.expire(now - RETENTION_MILLIS);
-            if (gone > 0) {
-                expired.addAndGet(gone);
-                LOG.warnf("keycloak-to-rabbitmq gave up %d event(s) older than %d days that the broker never confirmed "
-                        + "(expired); core's periodic sync has caught up with them", gone, TimeUnit.MILLISECONDS.toDays(RETENTION_MILLIS));
-            }
-        } catch (Exception failure) {
-            warn("could not apply the outbox retention (" + RabbitMqPublisher.causes(failure) + ")", failure);
-        }
         try {
             OutboxSql.Backlog backlog = outbox.backlog();
             oldestCreatedAt = backlog.oldestCreatedAt();

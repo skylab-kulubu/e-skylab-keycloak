@@ -20,7 +20,11 @@ import java.util.List;
  *   publish_failed, stopping); every reason is there from the start, at 0;</li>
  *   <li>{@code keycloak_to_rabbitmq_events_published_total}: events handed to the broker;</li>
  *   <li>{@code keycloak_to_rabbitmq_queued_events}: events waiting in the bounded queue now;</li>
- *   <li>{@code keycloak_to_rabbitmq_blocked}: 1 while the broker blocks publishing.</li>
+ *   <li>{@code keycloak_to_rabbitmq_blocked}: 1 while the broker blocks publishing;</li>
+ *   <li>{@code keycloak_to_rabbitmq_connected}: 1 while the provider holds an open connection to the
+ *   broker (it connects at start-up, before the first event);</li>
+ *   <li>{@code keycloak_to_rabbitmq_connect_failures_total}: failed connection attempts since Keycloak
+ *   started, the start-up one included (a broker that is down, a TLS certificate that fails).</li>
  * </ul>
  * Tags are fixed words: never an event, a routing key, a realm or a person. Keycloak's Micrometer
  * registry is the global one ({@link Metrics#globalRegistry}), as for its own user event metrics.
@@ -32,6 +36,8 @@ final class RabbitMqMetrics implements AutoCloseable {
     static final String PUBLISHED = "keycloak.to.rabbitmq.events.published";
     static final String QUEUED = "keycloak.to.rabbitmq.queued.events";
     static final String BLOCKED = "keycloak.to.rabbitmq.blocked";
+    static final String CONNECTED = "keycloak.to.rabbitmq.connected";
+    static final String CONNECT_FAILURES = "keycloak.to.rabbitmq.connect.failures";
 
     private static final Logger LOG = Logger.getLogger(RabbitMqMetrics.class);
 
@@ -72,6 +78,12 @@ final class RabbitMqMetrics implements AutoCloseable {
                 .register(registry));
         meters.add(Gauge.builder(BLOCKED, publisher, p -> p.blocked() ? 1 : 0)
                 .description("1 while the broker blocks the RabbitMQ provider's publishing (a resource alarm)")
+                .register(registry));
+        meters.add(Gauge.builder(CONNECTED, publisher, p -> p.connected() ? 1 : 0)
+                .description("1 while the RabbitMQ provider holds an open connection to the broker")
+                .register(registry));
+        meters.add(FunctionCounter.builder(CONNECT_FAILURES, publisher, RabbitMqPublisher::connectFailures)
+                .description("Failed connection attempts of the RabbitMQ provider since Keycloak started")
                 .register(registry));
         return new RabbitMqMetrics(registry, meters);
     }

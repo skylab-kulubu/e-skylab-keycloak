@@ -188,6 +188,14 @@ jobs:
       - name: Check the RabbitMQ event contract (AsyncAPI, examples, CloudEvents)
         run: bash tests/check-asyncapi.sh
 
+      # Consumer-driven (ADR-0071, 2026-12-04 addendum; Pact's can-i-deploy): this tree's
+      # asyncapi.json against its consumers' receive schemas on their main, both ways.
+      - name: Check the event contract against its consumers (e-skylab event-contract)
+        uses: skylab-kulubu/e-skylab/.github/actions/event-contract@875bb8f1fd73082d9b343d197bbf484d257d4bca
+        with:
+          producer: keycloak
+          document: rabbitmq-provider/asyncapi.json
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Build the Keycloak image (SPI and RabbitMQ provider tests included)

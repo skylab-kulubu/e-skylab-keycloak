@@ -44,12 +44,15 @@ services:
       KC_DB_SCHEMA: ${KEYCLOAK_DB_SCHEMA:-public}
 
       KK_TO_RMQ_URL: ${RABBITMQ_HOST:?set RABBITMQ_HOST}
-      KK_TO_RMQ_PORT: ${RABBITMQ_PORT:-5672}
+      # Unset port: 5672, or 5671 with TLS. For TLS mount the broker's CA file into the container
+      # (a compose override) and give its path in the container as RABBITMQ_CA_CERT_FILE.
+      KK_TO_RMQ_PORT: ${RABBITMQ_PORT:-}
       KK_TO_RMQ_USERNAME: ${RABBITMQ_USERNAME:?set RABBITMQ_USERNAME}
       KK_TO_RMQ_PASSWORD: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
       KK_TO_RMQ_VHOST: ${RABBITMQ_VHOST:-/}
       KK_TO_RMQ_EXCHANGE: ${RABBITMQ_EXCHANGE:-keycloak.events}
       KK_TO_RMQ_USE_TLS: ${RABBITMQ_USE_TLS:-false}
+      KK_TO_RMQ_CA_CERT_FILE: ${RABBITMQ_CA_CERT_FILE:-}
 
       # System mail through SkyNotify (ADR-0045). Disabled by default; Keycloak's own SMTP
       # stays the fallback and keeps sending while SkyNotify is off or unreachable.

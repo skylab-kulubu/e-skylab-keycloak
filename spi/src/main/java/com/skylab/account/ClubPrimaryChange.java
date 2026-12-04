@@ -91,7 +91,7 @@ public final class ClubPrimaryChange implements RequiredActionProvider, Required
     /** The page's own error besides the code's ({@link SignInPersonalEmail.Problem}): the choice is gone. */
     static final String CHOICE_UNAVAILABLE = "choice_unavailable";
     /** Another account took a chosen address meanwhile (the code's word for it). */
-    static final String TAKEN = SignInPersonalEmail.Problem.TAKEN.value;
+    static final String EMAIL_TAKEN = SignInPersonalEmail.Problem.TAKEN.value;
 
     private static final SignInPersonalEmail CODE =
             new SignInPersonalEmail(HANDLE_NOTE, PROVIDER_ID, EVENT_DETAIL, "The club-domain Primary e-mail step");
@@ -205,7 +205,7 @@ public final class ClubPrimaryChange implements RequiredActionProvider, Required
                 context.getEvent().detail(EVENT_DETAIL, what);
                 context.success();
             }
-            case TAKEN -> context.challenge(page(context, Stage.ADDRESS, null, TAKEN, null));
+            case TAKEN -> context.challenge(page(context, Stage.ADDRESS, null, EMAIL_TAKEN, null));
             case CLUB_DOMAIN -> context.challenge(page(context, Stage.ADDRESS, null, CHOICE_UNAVAILABLE, null));
         }
     }

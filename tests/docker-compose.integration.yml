@@ -15,9 +15,17 @@ services:
 
   rabbitmq:
     image: rabbitmq:4.2-management-alpine@sha256:643139a7e9b4d7e2c1d6a06295d0296c3c58e5de7666a09630b4564a15c951cd
+    # TLS on 5671 next to plain 5672 (keycloak-to-rabbit 3.5.0): rabbitmq-tls.sh makes a throwaway
+    # CA and a certificate for the name rabbitmq before the image's entrypoint starts the broker.
+    entrypoint: ["/bin/sh", "/fixture/rabbitmq-tls.sh"]
+    command: ["rabbitmq-server"]
     environment:
       RABBITMQ_DEFAULT_USER: keycloak
       RABBITMQ_DEFAULT_PASS: integration-rabbit-password
+    volumes:
+      - ./rabbitmq-tls.sh:/fixture/rabbitmq-tls.sh:ro
+      - ./rabbitmq-tls.conf:/etc/rabbitmq/conf.d/90-tls.conf:ro
+      - rabbitmq-tls:/etc/rabbitmq/tls
     ports:
       - "127.0.0.1:15673:15672"
     healthcheck:
@@ -74,8 +82,11 @@ services:
       # seconds instead of every 15 minutes, so tests/erasure-event-pii.sh can watch the
       # adminEventsExpiration purge happen. They only ever delete what has expired.
       KC_SPI_SCHEDULED_INTERVAL: "5"
+      # TLS as production after the switch: the name rabbitmq is the certificate's SAN, the port is
+      # the TLS default (5671), the CA is rabbitmq-tls.sh's.
       KK_TO_RMQ_URL: rabbitmq
-      KK_TO_RMQ_PORT: 5672
+      KK_TO_RMQ_USE_TLS: "true"
+      KK_TO_RMQ_CA_CERT_FILE: /etc/skylab/rabbitmq/ca.crt
       KK_TO_RMQ_USERNAME: keycloak
       KK_TO_RMQ_PASSWORD: integration-rabbit-password
       KK_TO_RMQ_VHOST: /
@@ -98,6 +109,8 @@ services:
       - ${TEST_STATE_DIR:?set the integration state directory}/skynotify:/run/secrets/skynotify:ro
       # kcadm's AppCDS archive, written here once by the harness (tests/kcadm-jvm.sh).
       - ${TEST_STATE_DIR:?set the integration state directory}/kcadm-cds:/opt/kcadm-cds
+      # The broker's CA (ca.crt); its server key there is readable by RabbitMQ's user only.
+      - rabbitmq-tls:/etc/skylab/rabbitmq:ro
     ports:
       - "127.0.0.1:18080:8080"
       - "127.0.0.1:19000:9000"
@@ -152,3 +165,6 @@ services:
     depends_on:
       keycloak:
         condition: service_started
+
+volumes:
+  rabbitmq-tls:

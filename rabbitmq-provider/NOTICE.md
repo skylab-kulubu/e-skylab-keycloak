@@ -36,3 +36,12 @@ set.
 `keycloak_to_rabbitmq_events_dropped_total{reason}`,
 `keycloak_to_rabbitmq_events_published_total`,
 `keycloak_to_rabbitmq_queued_events` and `keycloak_to_rabbitmq_blocked`.
+
+3.5.0 (ADR-0071 TLS addendum) trusts the broker by a PEM file of one or more
+CA certificates (`KK_TO_RMQ_CA_CERT_FILE`, an in-memory trust store without a
+password; the JKS `KK_TO_RMQ_TRUST_STORE` is used only when it is not set),
+always verifies the server name (`KK_TO_RMQ_URL` against the certificate's
+subject alternative names) and defaults the port to 5671 when TLS is on.
+TLS settings that cannot be read no longer stop Keycloak: an ERROR line, and
+every event is dropped and counted as `no_connection`. The event contract
+(`asyncapi.json`) is unchanged.

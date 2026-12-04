@@ -75,6 +75,40 @@ class RabbitMqConfigTest {
     }
 
     @Test
+    void tlsIsOffAndPlainAmqpOn5672ByDefault() {
+        RabbitMqConfig config = RabbitMqConfig.from(name -> null);
+
+        assertEquals(false, config.useTls());
+        assertEquals(5672, config.port());
+        assertEquals("", config.caCertFile());
+    }
+
+    @Test
+    void withTlsAnUnsetPortIs5671() {
+        assertEquals(5671, RabbitMqConfig.from(Map.of("use_tls", "true")::get).port());
+        assertEquals(5671, RabbitMqConfig.from(Map.of("use_tls", "true", "port", " ")::get).port());
+        assertEquals(5672, RabbitMqConfig.from(Map.of("use_tls", "false")::get).port());
+    }
+
+    @Test
+    void aConfiguredPortIsKeptWithAndWithoutTls() {
+        assertEquals(5673, RabbitMqConfig.from(Map.of("use_tls", "true", "port", "5673")::get).port());
+        assertEquals(5672, RabbitMqConfig.from(Map.of("use_tls", "true", "port", "5672")::get).port());
+        assertEquals(5671, RabbitMqConfig.from(Map.of("use_tls", "false", "port", "5671")::get).port());
+    }
+
+    @Test
+    void theCaCertFileIsReadFromItsName() {
+        RabbitMqConfig config = RabbitMqConfig.from(Map.of(
+                "use_tls", "true", "ca_cert_file", "/etc/skylab/rabbitmq/ca.crt", "trust_store", "/old/trust.jks")::get);
+
+        assertEquals(true, config.useTls());
+        assertEquals("/etc/skylab/rabbitmq/ca.crt", config.caCertFile());
+        assertEquals("/old/trust.jks", config.trustStore());
+        assertEquals("CA file /etc/skylab/rabbitmq/ca.crt", RabbitMqTls.trustSource(config));
+    }
+
+    @Test
     void aFieldWithoutAValueIsLeftOut() {
         Event event = new Event();
         event.setType(EventType.DELETE_ACCOUNT);

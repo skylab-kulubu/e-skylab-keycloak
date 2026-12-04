@@ -60,6 +60,7 @@ final class RabbitMqConfig {
     private String password;
     private String virtualHost;
     private boolean useTls;
+    private String caCertFile;
     private String trustStore;
     private String trustStorePassword;
     private String keyStore;
@@ -80,11 +81,13 @@ final class RabbitMqConfig {
     static RabbitMqConfig from(UnaryOperator<String> lookup) {
         RabbitMqConfig config = new RabbitMqConfig();
         config.host = value(lookup, "url", "localhost");
-        config.port = parsePort(value(lookup, "port", "5672"));
+        config.useTls = Boolean.parseBoolean(value(lookup, "use_tls", "false"));
+        // AMQP's ports (IANA): 5671 with TLS, 5672 without. A blank value is not set.
+        config.port = parsePort(value(blankIsUnset(lookup), "port", config.useTls ? "5671" : "5672"));
         config.username = value(lookup, "username", "guest");
         config.password = value(lookup, "password", "guest");
         config.virtualHost = value(lookup, "vhost", "/");
-        config.useTls = Boolean.parseBoolean(value(lookup, "use_tls", "false"));
+        config.caCertFile = value(lookup, "ca_cert_file", "");
         config.trustStore = value(lookup, "trust_store", "");
         config.trustStorePassword = value(lookup, "trust_store_pass", "");
         config.keyStore = value(lookup, "key_store", "");
@@ -243,6 +246,13 @@ final class RabbitMqConfig {
         return result;
     }
 
+    private static UnaryOperator<String> blankIsUnset(UnaryOperator<String> lookup) {
+        return name -> {
+            String configured = lookup.apply(name);
+            return configured == null || configured.isBlank() ? null : configured.trim();
+        };
+    }
+
     private static int parsePort(String value) {
         int port = Integer.parseInt(value);
         if (port < 1 || port > 65535) {
@@ -273,6 +283,11 @@ final class RabbitMqConfig {
 
     boolean useTls() {
         return useTls;
+    }
+
+    /** KK_TO_RMQ_CA_CERT_FILE: a PEM file of one or more CA certificates; when set, trust_store is not used. */
+    String caCertFile() {
+        return caCertFile;
     }
 
     String trustStore() {

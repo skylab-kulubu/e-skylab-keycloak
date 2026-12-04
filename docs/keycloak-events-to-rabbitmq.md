@@ -1,7 +1,7 @@
 # Keycloak olayları RabbitMQ'ya (ADR-0071 karar 8, RabbitMQ R07)
 
 İmajdaki `keycloak-to-rabbitmq` olay dinleyicisi (`rabbitmq-provider/`,
-`keycloak-to-rabbit-3.4.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
+`keycloak-to-rabbit-3.5.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
 **yalnız olay kataloğundakileri**, **yalnız kimliklerle** RabbitMQ'ya yayımlar.
 Tüketici core'dur: her kullanıcı olayında `usersync.Wake()` çağırır, verinin
 kendisini Keycloak'tan okur (ADR-0008, core-backend #270). Olay yalnız
@@ -184,14 +184,15 @@ yayımlayacağını bir satırda söyler.
 
 | Değişken | Varsayılan | Production | Not |
 | --- | --- | --- | --- |
-| `KK_TO_RMQ_URL` | `localhost` | RabbitMQ'nun `sky-lab-production-events` ağındaki servis adı | Ad "URL" ama değer yalnız ana makine adıdır |
-| `KK_TO_RMQ_PORT` | `5672` | `5672` | |
+| `KK_TO_RMQ_URL` | `localhost` | RabbitMQ'nun `sky-lab-production-events` ağındaki servis adı (Dokploy appName) | Ad "URL" ama değer yalnız ana makine adıdır; TLS'te sertifikanın SAN'ı bu addır ve her zaman doğrulanır |
+| `KK_TO_RMQ_PORT` | TLS kapalıyken `5672`, açıkken `5671` | Geçişten sonra `5671` (düz değer; KV'deki `5672` referansının yerine) | Boş değer ayarlanmamış sayılır |
 | `KK_TO_RMQ_USERNAME` | `guest` | OpenBao'daki Keycloak ağacından referans (`kv/prod/keycloak/…`, SPEC §4.2): `keycloak_a` ya da `keycloak_b` | `_a`/`_b` dönüşümlü, pazar gecesi (SPEC §4.3) |
 | `KK_TO_RMQ_PASSWORD` | `guest` | Aynı ağaçtan referans | Kayda yazılmaz |
 | `KK_TO_RMQ_VHOST` | `/` | `skylab` | |
 | `KK_TO_RMQ_EXCHANGE` | `amq.topic` | `keycloak.events` | Topolojiyi ops kurar; Keycloak kullanıcısında `configure` izni yok |
-| `KK_TO_RMQ_USE_TLS` | `false` | `false` | İç ağda TLS ilk sürümde yok (SPEC §4.4) |
-| `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile (JKS) |
+| `KK_TO_RMQ_USE_TLS` | `false` | Geçişten sonra `true` | Aşağıda "TLS (3.5.0)" |
+| `KK_TO_RMQ_CA_CERT_FILE` | boş | Geçişten sonra `/etc/skylab/rabbitmq/ca.crt` (kök CA; Dokploy File Mount, `ops/wizards/rabbitmq-tls-wizard.sh` ekler) | Bir ya da daha çok sertifikalı PEM; doluysa trust store kullanılmaz |
+| `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile ve `KK_TO_RMQ_CA_CERT_FILE` boşken (JKS); ikisi de boşsa JVM'in varsayılan güven deposu |
 | `KK_TO_RMQ_KEY_STORE`, `KK_TO_RMQ_KEY_STORE_PASS` | boş | — | Yalnız TLS istemci sertifikasıyla (PKCS12) |
 | `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
 | `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP` | RabbitMQ olayları bilet 07'ye kadar `USER`, sonra `USER,GROUP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan `USER,GROUP` olduğu için ayarsız açılan dinleyici `GROUP.DELETE` de yayımlar; bilet 04'ün bağı yokken o mesaj `unrouted`'a düşer (R06 alarmı) |
@@ -200,6 +201,35 @@ Production Keycloak bir Dokploy Application'dır: değerler env sekmesine
 `${{vault.bao-prod.…}}` referansıyla birebir yazılır, repo compose'unun
 varsayılanları uygulanmaz. Keycloak'ın `sky-lab-production-events` ağına da
 üye olması gerekir (ADR-0061, Dokploy Networks alanı).
+
+## TLS (3.5.0)
+
+RabbitMQ bağlantıları TLS'le şifrelenir (ADR-0071 TLS eki). `KK_TO_RMQ_USE_TLS=true`
+iken sağlayıcı:
+
+- broker'ın zincirini `KK_TO_RMQ_CA_CERT_FILE`'daki CA'ya (PEM; bellekte parolasız
+  güven deposu) göre doğrular; dosya boşsa eski JKS `KK_TO_RMQ_TRUST_STORE`'a,
+  o da boşsa JVM'in varsayılan deposuna;
+- sunucu adını **her zaman** doğrular: `KK_TO_RMQ_URL` sertifikanın SAN'ında
+  olmalı (RabbitMQ Java istemcisinde ad doğrulaması ayrı bir anahtardır);
+  sertifikada olmayan ad ya da IP ile bağlantı kurulmaz;
+- port ayarlanmamışsa 5671'e bağlanır; TLS 1.3 ister, 1.2'ye inebilir;
+- istemci sertifikası istemez (broker'da yok); `KK_TO_RMQ_KEY_STORE` (PKCS12) yine
+  desteklenir.
+
+Açılışta tek INFO satırı yazar: `keycloak-to-rabbitmq connects to <ad>:<port> with
+TLS, verifying the server name <ad> and its chain against CA file <yol>` (TLS
+kapalıyken `without TLS`). **Bozuk TLS ayarı Keycloak'ı durdurmaz** (giriş olay
+dinleyicisine bağlı değil): CA dosyası yok, okunamıyor, sertifikasız ya da bozuksa
+bir ERROR satırı (`the TLS settings are invalid (<neden>)`, sırsız) yazılır, her
+bağlantı denemesi başarısız olur ve olaylar `no_connection` nedeniyle düşüp
+sayılır (WARN hız sınırı aynı). Düzeltmek ayarı düzeltip Keycloak'ı yeniden
+başlatmaktır. Olay sözleşmesi (`asyncapi.json`) değişmez.
+
+Entegrasyon testi broker'ı 5671'de TLS'le (atılabilir CA, SAN `rabbitmq`) ve
+5672'de düz açar; Keycloak TLS'le bağlanır ve sözleşme aşaması broker'daki
+bağlantının `ssl=true` olduğunu denetler. Düz yol `tests/sign-up-by-email-code.sh`'te
+sınanır.
 
 ## Realm'de açma: `KEYCLOAK_RABBITMQ_EVENTS`
 
@@ -259,6 +289,12 @@ sağlayıcı bağlantı bile açmaz.
   başarısız yayın kanalı yeniler, alarm sürerken kopan bağlantının yerine yenisi
   açılır, kapanış kuyruğu boşaltır, takılmış broker'da uzun beklemez ve
   kapanıştan sonra açılan bağlantıyı hemen kapatır; her düşüş nedeniyle sayılır.
+  TLS (`RabbitMqTlsTest`, JVM içinde, ağ ve Docker yok): iki sertifikalı PEM iki
+  kök verir; doğru adla el sıkışma geçer ve AMQP başlığı TLS'ten akar, SAN'da
+  olmayan adla ad doğrulaması, başka CA'yla zincir düşer; boş, metin, bozuk,
+  eksik CA dosyası ve dizin Keycloak'ı durdurmaz, olay `no_connection` sayılır.
+  Ayarlar (`RabbitMqConfigTest`): TLS'te varsayılan port 5671, TLS'siz 5672,
+  ayarlanan port korunur.
   Metrikler (`RabbitMqMetricsTest`): her neden açılışta 0'la Prometheus
   çıktısında, düşüş nedeninin sayacını artırır, çıktıda routing key, realm ya da
   kişi yok, kapanışta sayaçlar kayıttan çıkar.

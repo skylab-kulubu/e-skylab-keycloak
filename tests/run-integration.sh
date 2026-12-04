@@ -1464,7 +1464,7 @@ rabbit_api() {
 # broker holds next to none; a provider that leaked one per event would hold dozens.
 stage_rabbitmq_provider_contract() {
   CURRENT_STAGE='RabbitMQ provider contract'
-  local attempt message_count channel_count provider_names user_uuid messages stored_id
+  local attempt message_count channel_count provider_names user_uuid messages stored_id connections
   local address=rabbitmq-contract@example.invalid
   rabbit_api -X PUT -H 'content-type: application/json' \
     -d '{"type":"topic","durable":true,"auto_delete":false,"internal":false,"arguments":{}}' \
@@ -1489,6 +1489,16 @@ stage_rabbitmq_provider_contract() {
     sleep 1
   done
   [[ ${message_count:-0} -gt 0 ]] || fail "RabbitMQ provider did not publish the Keycloak admin event"
+  # 3.5.0: Keycloak reaches the broker over TLS only (KK_TO_RMQ_USE_TLS, the default port 5671, the
+  # name rabbitmq verified against tests/rabbitmq-tls.sh's CA). The fixture's plain 5672 stays open,
+  # so a plain connection would show here; the harness itself talks to the management API only.
+  for attempt in $(seq 1 10); do
+    connections=$(rabbit_api http://localhost:15673/api/connections)
+    jq -e 'length > 0' <<<"$connections" >/dev/null && break
+    sleep 1
+  done
+  json_assert "$connections" 'length > 0 and all(.[]; .ssl == true)' \
+    "the RabbitMQ provider is not connected over TLS: $(jq -c '[.[] | {ssl, port}]' <<<"$connections")"
   # Anything else the provider would publish has arrived by now: the realm update came first.
   sleep 2
   messages=$(rabbit_api -X POST -H 'content-type: application/json' \

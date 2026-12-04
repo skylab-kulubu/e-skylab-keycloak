@@ -4984,3 +4984,107 @@ başka istemci rolü ve `realm-management` rolü yoktur. `tests/sky-club-email-c
 `skymail` adımı yazmaz. İstemciler silinip `skymail` adımı koşulunca kuru koşu hiçbir şey yazmaz,
 uygulayan koşu her şeyi uyarısız kurar, ikinci koşu 0 değişiklik ve 0 admin olayı.
 `tests/check-app-assignments-drift.sh` sapma alarmının üç role bakışını Keycloak'sız sınar.
+
+## 38. Birincil e-postası kulüp alan adında olan hesap: zorunlu değişim
+
+ADR-0100'ün 2026-12-03 eki (karar 7): kulüp alan adı (`yildizskylab.com` ve alt alan adları,
+`ClubEmail.isClubDomain`) birincil e-posta olamaz. Kuraldan önce böyle kalmış hesapta değer silinmez;
+kişi bir sonraki girişinde, başka her sayfadan önce "Birincil e-postanı değiştir" sayfasını görür.
+Neden: birincil adresin hesap postaları (sıfırlama bağlantısı, kodlar, güvenlik bildirimleri) kulübün
+ortak kutusuna düşer, oradaki herkes okur.
+
+### Nasıl çalışır
+
+SPI 1.31.0'daki `sky-club-primary` gerekli eylemi (`com.skylab.account.ClubPrimaryChange`).
+`evaluateTriggers` her girişte (parola, passkey, giriş kodu, YTÜ, başka uygulamanın SSO girişi)
+çalışır; birincil e-posta kulüp alan adındaysa eylemi kullanıcıya değil giriş oturumuna ekler. İşaret
+yazılmaz; birincil alan dışına çıkınca tetik tutmaz, sayfa bir daha gelmez. Servis hesabına çıkmaz.
+Keycloak 26.7.4 bir girişin gerekli eylemlerini (kullanıcınınkiler ve oturumunkiler birlikte) öncelik
+sırasıyla koşar (`AuthenticationManager.getApplicableRequiredActionsSorted`); eylem realm'in en düşük
+önceliğini alınca ilk gelir. Keycloak'ın kendi gerekli eylemleri gibi: `prompt=none` pasif giriş
+`interaction_required` ile, doğrudan parola izni (direct grant) "Account is not fully set up" ile
+biter; `kc_action` ondan sonra koşar. `kc_action` ile istenemez.
+
+Sayfa:
+
+- Seçenekler: Hesap Merkezi'nin seçtireceği adresler (`EmailResource.choosePrimary` = `APPLY`):
+  Doğrulanmış YTÜ hesabının okul e-postası ve kanıtlı kişisel e-posta, ikisi de kulüp alan adı
+  dışında. Seçilen adres Hesap Merkezi'nin yazımıyla (`PrimaryEmail.write`: kilit altında son
+  sahiplik denetimi, `emailVerified=true`, `UPDATE_EMAIL` olayı) birincil olur, giriş sürer.
+  Seçenekler ayrı bir formdadır: adres alanında Enter kodu gönderir, kod alanında Enter doğrular;
+  Enter hiçbir zaman bir seçeneği seçmez.
+- Yeni kişisel e-posta: adres → 6 haneli kod; ilk YTÜ girişi önerisinin kuralları ve bütçeleri
+  (`SignInPersonalEmail`: üniversite ve kulüp alan adı reddi, oturum başına 3, adres başına saatte 3,
+  IP sınıfı 100, realm 200; başka hesabın adresi bütçe düşüldükten sonra `email_taken`). Doğru kodda
+  adres kanıtlı kişisel e-posta olur ve hemen birincil yapılır. Ret sırası: kişinin kendi birincili
+  `own_address`; üniversite ve kulüp alan adı kimin olursa olsun `email_school_domain` /
+  `email_club_domain` (kişinin kendi okul adresi de); kanıtlı kişisel e-postası `own_address`. Hesapta
+  duran ama hiç kanıtlanmamış kişisel e-posta (`personalEmailVerifiedAt` yok) reddedilmez, koduna
+  gider: kanıtlanınca birincil olur.
+- "Şimdilik geç" yok: başka her POST (`skip`, boş, `cancel-aia`) sayfayı yeniden gösterir. Kulüp
+  adresi sayfada hiç görünmez (yazılan kulüp adresi de geri basılmaz).
+
+Olaylar: `CUSTOM_REQUIRED_ACTION`, `custom_required_action=sky-club-primary`, ayrıntı
+`sky_club_primary` = `shown`, `code_sent`, `school`, `personal`, `added` (ve kodun hataları); seçimde
+ayrıca `UPDATE_EMAIL` (`previous_email`, `updated_email`). Tema sayfası `sky-club-primary.ftl`
+(`theme/src/login/ClubPrimary.tsx`), temasız realm için SPI'nın yedek şablonu
+(`theme-resources/templates/sky-club-primary.ftl`).
+
+### Uzlaştırıcı
+
+Bayrak `KEYCLOAK_CLUB_PRIMARY_CHANGE` (§23 ve §24'ün ortak işlevi): `keep` (varsayılan) dokunmaz,
+yalnız bildirir ve eylem ilk değilse uyarır; `on` eylemi kaydeder (imaj sunmuyorsa hiçbir şey yazmadan
+durur), açar, `defaultAction=false` tutar ve önceliğini realm'in öteki bütün gerekli eylemlerinin
+(açık ya da kapalı) altına koyar, geri okur; `off` kapatır. Tam uzlaştırmada en son gerekli eylem
+adımı olarak (kayıt sonrası seçimler ve "açık kalsın mı?"dan sonra) ve tek başına
+`KEYCLOAK_RECONCILE_ONLY=club-primary` operatör adımında çalışır. Uzlaştırıcı kimliğinin
+`manage-realm` rolü yeter. Satırlar:
+
+- `[reconcile] club-domain Primary e-mail required action: unchanged (not registered; KEYCLOAK_CLUB_PRIMARY_CHANGE=on registers and enables it)`
+- `[reconcile] club-domain Primary e-mail required action: updated (registered and enabled)` (ilk `on`)
+- `[reconcile] club-domain Primary e-mail required action order: updated (priority -> N, before every other required action)` (`on`)
+- `[reconcile] club-domain Primary e-mail required action order: unchanged (priority N, before every other required action)`
+- `[reconcile] WARNING: the club-domain Primary e-mail step does not run first (…); KEYCLOAK_CLUB_PRIMARY_CHANGE=on puts it first` (`keep`, sıra bozulmuşsa)
+- `[reconcile] club-domain Primary e-mail required action: updated (enabled=true -> disabled)` (`off`)
+
+### Üretim sırası
+
+1. SPI 1.31.0'ı ve yeni tema sayfasını taşıyan imaj yayımlanır. Tema değiştiği için yayın Touch ID
+   kapısından geçer. İmaj ve bayraksız tam uzlaştırmalar adımı açmaz.
+2. Sandbox önce, §22'deki operatör oturumuyla:
+
+   ```bash
+   docker exec -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab-sandbox \
+     -e KEYCLOAK_RECONCILE_ONLY=club-primary -e KEYCLOAK_RECONCILE_KCADM_CONFIG=/tmp/fbl-kcadm.config \
+     -e KEYCLOAK_CLUB_PRIMARY_CHANGE=on "$kc" /opt/keycloak/config/reconcile-account-center.sh
+   ```
+
+   Beklenen: `updated (registered and enabled)` ve `order: … before every other required action`.
+3. Canlı: aynı komut `KEYCLOAK_REALM=e-skylab` ile; sonra `docker exec "$kc" rm -f /tmp/fbl-kcadm.config`.
+   Kulüp alanlı birincil hiç yoksa da açılır (yönetici yazımı ya da içe aktarma yeni bir tane bırakabilir).
+4. Sonraki tam uzlaştırmalar (`keep`) eylemi olduğu gibi bırakır, sıra bozulursa uyarır.
+
+### Geri dönüş
+
+`KEYCLOAK_CLUB_PRIMARY_CHANGE=off` eylemi kapatır; Keycloak kapalı eylemi giriş oturumundaki listeden
+de atlar, giriş sayfasız biter. 1.31.0'dan eski bir imaja dönülecekse ÖNCE `off` koşulur. Acil yol
+(her imajda): Admin Console → Authentication → Required actions → "SKY LAB Primary e-mail off the
+club domain" → Enabled kapalı. Yazılmış birincil ve kişisel e-postalar kalır (Hesap Merkezi'ndekiyle
+aynı kayıt).
+
+### Harness
+
+`tests/club-primary-change.sh` (CI'da `club-primary-change` işi): stok Keycloak dev kipinde, SPI jar'ı,
+üretimin User Profile'ı, Mailpit; sayfa SPI'nın yedek şablonudur. Sınananlar: `keep` kaydetmez,
+kulüp alanlı birincil sayfasız girer, bilinmeyen bayrak durur; `on` uzlaştırıcı kimliğiyle kaydeder,
+açar ve ilk sıraya koyar, ikinci `on` değiştirmez, geri itilince `keep` uyarır ve `on` düzeltir;
+`on`'dan önce açılmış oturumun çerezle (parolasız SSO) girişi de sayfayı görür; parola
+girişinden sonra sayfa kişinin kendi `CONFIGURE_TOTP`'sinden önce gelir, kulüp adresini göstermez,
+seçenekler ayrı formdadır (adres formunun ilk düğmesi `send`, kod formununki `verify`), atlama yok (`skip`, boş, `cancel-aia` POST'ları sayfayı geri getirir, birincil değişmez); okul e-postası
+seçilince doğrulanmış birincil olur (`UPDATE_EMAIL`, `school` olayı), sonraki giriş sayfasız; kanıtlı
+kişisel e-posta seçilir, YTÜ bağı olmayan okul adresi sunulmaz; seçeneksiz kişide kulüp adresi
+reddedilir ve geri basılmaz, yeni adrese kod gider, doğru kod adresi kanıtlı kişisel ve birincil
+yapar; kulüp alanı dışındaki birincil sayfa görmez; `off` kapatır, kulüp alanlı birincil yine
+sayfasız girer, `keep` kapalı bırakır. Kod hataları, bütçeler, araya giren sahiplik ve tetiğin
+kendisi birim testindedir (`ClubPrimaryChangeTest`, `PersonalEmailOfferTest`); tema sayfası
+`ClubPrimary.test.tsx`, `Template.test.tsx` ve görsel temeller (`sky-club-primary-{desktop,mobile}`).

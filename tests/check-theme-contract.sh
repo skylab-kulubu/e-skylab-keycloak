@@ -34,6 +34,8 @@ theme_entries=$(unzip -Z1 "$THEME_JAR")
   || fail 'the Web handoff failure page (sky-handoff v1/failed) is missing or duplicated'
 [[ $(grep -c '^theme/e-skylab-theme/login/sky-personal-email-offer.ftl$' <<<"$theme_entries") == 1 ]] \
   || fail 'the first-login personal e-mail offer page (sky-personal-email-offer) is missing or duplicated'
+[[ $(grep -c '^theme/e-skylab-theme/login/sky-club-primary.ftl$' <<<"$theme_entries") == 1 ]] \
+  || fail 'the club-domain Primary e-mail page (sky-club-primary) is missing or duplicated'
 [[ $(grep -c '^theme/e-skylab-theme/login/sky-email-code-sign-up.ftl$' <<<"$theme_entries") == 1 ]] \
   || fail 'the sign-up page after the right sign-up code (sky-email-code-sign-up) is missing or duplicated'
 [[ $(grep -c '^theme/e-skylab-theme/login/sky-existing-account.ftl$' <<<"$theme_entries") == 1 ]] \

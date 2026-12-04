@@ -676,6 +676,22 @@ jobs:
           export MICROSOFT_REAUTH_SPI_JAR
           bash tests/microsoft-reauthentication.sh
 
+  # A Primary e-mail on the club's domain: the SPI's required action sky-club-primary
+  # before every other page, no skip, the School, Personal or a new code-proven e-mail as the Primary
+  # e-mail, and the reconciler's KEYCLOAK_CLUB_PRIMARY_CHANGE (keep, on, off) under the scoped
+  # reconciler identity. Stock Keycloak image in dev mode with the SPI jar built from spi/ in the
+  # Dockerfile's Maven image, the SPI's fallback page and Mailpit; needs no build of this repository's image.
+  club-primary-change:
+    needs: scope
+    if: needs.scope.outputs.spi == 'true' || needs.scope.outputs.other == 'true' || contains(format(' {0} ', needs.scope.outputs.affected), ' club-primary-change ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Club-domain Primary e-mail step against a throwaway Keycloak
+        run: bash tests/club-primary-change.sh
+
   # Self-registration on "E-postayla devam et" (eskylab-login-ux 09): the sign-up branch of the SPI's
   # sky-email-code step and the reconciler's sign-up setting (KEYCLOAK_EMAIL_CODE_SIGN_UP) against the
   # stock Keycloak image in dev mode, with the SPI jar built from spi/ (the job's Maven step),
@@ -1101,6 +1117,7 @@ jobs:
       - email-code-persistent-counter
       - after-sign-up-native
       - microsoft-reauthentication
+      - club-primary-change
       - sign-up-by-email-code
       - existing-account-link
       - site-clients

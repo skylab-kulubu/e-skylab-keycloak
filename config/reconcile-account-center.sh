@@ -3751,8 +3751,10 @@ core_rename_list() {
 #   members:read        POST /v1/members/resolve, GET /v1/members/yk and GET /v1/members?q= (e-skylab
 #                       ADR 0101): who is a Member, in YK and enabled, YK's list, and which Members a
 #                       name finds (core docs/club-members.md, ortak-kutu tickets 11 and 25); SkyMail's
-#                       service account (skymail-service) only. core refuses a person's token whatever
-#                       it carries.
+#                       service account (skymail-service), and SkyNotify's (skynotify-backend): its
+#                       erasure command asks core whether a person it has no erasure row for was
+#                       erased (POST /v1/members/resolve, skynotify-backend #180). core refuses a
+#                       person's token whatever it carries.
 # core refuses a person's token on both consent routes whatever it carries.
 # url:forms and users:read were granted to the forms service account by hand before (forms-url-role
 # wizard, Java era); they are codified here with the other two.
@@ -3791,7 +3793,7 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
   "communication-preferences:read|skynotify-backend|services|SkyNotify asks whom it may track (POST /v1/communication-preferences/tracking/resolve, core docs/communication-preferences.md; ADR 0101). SkyNotify's service account only; never a person or a group."
   "consent:record|forms place-service|services|A product records, withdraws and looks up the contact consents its users gave (POST /v1/consents, /v1/consents/withdrawals, /v1/consents/lookup; core docs/contact-consents.md). Service accounts only; never a person or a group."
   "consent:audience:read|skynotify-backend|services|SkyNotify reads who consented to invitations and promotional mail (GET /v1/consents/audience, POST /v1/consents/renewal-requests; core docs/contact-consents.md). SkyNotify's service account only; never a person or a group."
-  "members:read|$SKYMAIL_SERVICE_CLIENT_ID|services|SkyMail asks who is a Member, in YK and enabled, lists YK and searches the Members by name (POST /v1/members/resolve, GET /v1/members/yk, GET /v1/members; core docs/club-members.md; ADR 0101). SkyMail's service account only; never a person or a group."
+  "members:read|$SKYMAIL_SERVICE_CLIENT_ID skynotify-backend|services|SkyMail asks who is a Member, in YK and enabled, lists YK and searches Members by name (POST /v1/members/resolve, GET /v1/members/yk, GET /v1/members); SkyNotify's erasure asks the first. skymail-service and skynotify-backend only; never a person."
 )
 # SkyNotify's client roles that core's service account (client core) holds: core sends single mails
 # (POST /v1/mail_tasks/single: skynotify:access and skynotify:mails:send, core internal/mail/mail.go) and
@@ -5622,7 +5624,7 @@ fi
 # and DK with an operator's session), its service client skymail-service and the grant of its service
 # roles: core's members:read (ortak-kutu ticket 11) and its SkyNotify roles (the lines of
 # CORE_SERVICE_ROLE_DEFINITIONS and SKYNOTIFY_SERVICE_ROLE_DEFINITIONS that name it, whole: their other
-# clients too), its own club-email:write (ortak-kutu ticket 30, SKYMAIL_SERVICE_ROLE_DEFINITIONS), and
+# clients too, so members:read reaches skynotify-backend here as well), its own club-email:write (ortak-kutu ticket 30, SKYMAIL_SERVICE_ROLE_DEFINITIONS), and
 # its Exchange worker skymail-exchange-worker with skymail's skymail:exchange (ADR 0104,
 # SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). The sandbox realm has no reconciler identity, so this is how
 # SkyMail gets there; in production the full reconciliation makes the clients and roles, and the

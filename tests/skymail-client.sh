@@ -29,8 +29,8 @@
 #   - after the service-roles operator step, skymail-service's client-credentials token carries azp
 #     skymail-service, aud skynotify and core, skynotify:access, skynotify:notifications:send,
 #     members:read of core and its own club-email:write alone (tests/core-service-roles.sh checks
-#     members:read and club-email:write are held by nobody else; tests/sky-club-email-contract.sh uses
-#     the token), and its service account holds no realm-management role; skymail-exchange-worker's
+#     members:read is held by SkyNotify's service account alone besides it, club-email:write by nobody
+#     else; tests/sky-club-email-contract.sh uses the token), and its service account holds no realm-management role; skymail-exchange-worker's
 #     token carries azp and client_id skymail-exchange-worker, aud skymail, resource_access exactly
 #     skymail's skymail:exchange and no realm_access (what skymail-backend's Application permission on
 #     GET /v1/exchange-commands/{id} reads), its service account holds that role alone and no
@@ -389,9 +389,11 @@ stage_skymail_after_operator_steps() {
     "[reconcile] client $SM_WORKER_CLIENT: unchanged" \
     "[reconcile] Privileged roles of $SM_CLIENT (3): unchanged" \
     "[reconcile] role scope of $SM_WORKER_CLIENT: unchanged ($SM_CLIENT/$SM_EXCHANGE_ROLE is mapped)" \
-    "[reconcile] service account $SM_WORKER_ACCOUNT: $SM_EXCHANGE_ROLE unchanged (held)"
-  # (A NOTE names the other SkyNotify roles core's service account holds: the step manages only the
-  # lines that name skymail-service, core's among them.)
+    "[reconcile] service account $SM_WORKER_ACCOUNT: $SM_EXCHANGE_ROLE unchanged (held)" \
+    "[reconcile] service account service-account-skynotify-backend: $SM_MEMBERS_ROLE unchanged (held)"
+  # (NOTEs name the other SkyNotify roles core's service account holds and the other core roles
+  # SkyNotify's holds: the step manages only the lines that name skymail-service, their other
+  # clients among them, so members:read is "unchanged (held)" for skynotify-backend too.)
   ! grep -Eq 'granted$|grant recorded|WARNING|updated|created|seeded once to' <<<"$output" \
     || { printf '%s\n' "$output" >&2; fail 'the second skymail step changed or reported something'; }
   [[ $(csr_events_since "$before") == 0 ]] || fail 'the second skymail step wrote something'

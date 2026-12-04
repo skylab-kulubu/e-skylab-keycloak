@@ -203,8 +203,7 @@ başlayınca 0'dan başlar (Prometheus sayacı; artış `increase()` ile okunur)
 **Alarm eşiği:** `keycloak_to_rabbitmq_events_dropped_total` herhangi bir
 nedenle artarsa (`stopping` hariç: Keycloak'ın kendi yeniden başlatması) uyarı;
 her düşüş kayıp bir olaydır, eşitleme turu kapatsa da sayısı ve süresi bilinmeli.
-Bekçi: `ops/wizards/rabbitmq/watch/skylab-rabbitmq-watch.sh` (15 dakikada bir;
-`KEYCLOAK_SERVICE` ayarlıysa düğümlerin `/metrics`'ini konteynerin içinden okur).
+Ops'un bekçisi sayacı 15 dakikada bir düğümlerin `/metrics`'inden okur.
 WARN'sız kayıplar (yukarıda) bu sayaçta da yoktur.
 
 ## Ayarlar (`KK_TO_RMQ_*`)
@@ -217,14 +216,14 @@ yayımlayacağını bir satırda söyler.
 
 | Değişken | Varsayılan | Production | Not |
 | --- | --- | --- | --- |
-| `KK_TO_RMQ_URL` | `localhost` | RabbitMQ'nun `sky-lab-production-events` ağındaki servis adı (Dokploy appName) | Ad "URL" ama değer yalnız ana makine adıdır; TLS'te sertifikanın SAN'ı bu addır ve her zaman doğrulanır |
+| `KK_TO_RMQ_URL` | `localhost` | RabbitMQ'nun olay ağındaki servis adı | Ad "URL" ama değer yalnız ana makine adıdır; TLS'te sertifikanın SAN'ı bu addır ve her zaman doğrulanır |
 | `KK_TO_RMQ_PORT` | TLS kapalıyken `5672`, açıkken `5671` | Geçişten sonra `5671` (düz değer; KV'deki `5672` referansının yerine) | Boş değer ayarlanmamış sayılır; TLS açıkken `5672` (düz AMQP'nin portu) Keycloak'ı açmaz |
-| `KK_TO_RMQ_USERNAME` | `guest` | OpenBao'daki Keycloak ağacından referans (`kv/prod/keycloak/…`, SPEC §4.2): `keycloak_a` ya da `keycloak_b` | `_a`/`_b` dönüşümlü, pazar gecesi (SPEC §4.3) |
+| `KK_TO_RMQ_USERNAME` | `guest` | Sır deposundan referans: Keycloak'ın iki RabbitMQ kullanıcısından biri | İki kullanıcı dönüşümlü kullanılır, parola haftalık döner |
 | `KK_TO_RMQ_PASSWORD` | `guest` | Aynı ağaçtan referans | Kayda yazılmaz |
 | `KK_TO_RMQ_VHOST` | `/` | `skylab` | |
 | `KK_TO_RMQ_EXCHANGE` | `amq.topic` | `keycloak.events` | Topolojiyi ops kurar; Keycloak kullanıcısında `configure` izni yok |
 | `KK_TO_RMQ_USE_TLS` | `false` | Geçişten sonra `true` | Yalnız `true` ya da `false` (boş: `false`); başka değer Keycloak'ı açmaz. Aşağıda "TLS (3.5.0)" |
-| `KK_TO_RMQ_CA_CERT_FILE` | boş | Geçişten sonra `/etc/skylab/rabbitmq/ca.crt` (kök CA; Dokploy File Mount, `ops/wizards/rabbitmq-tls-wizard.sh` ekler) | Bir ya da daha çok sertifikalı PEM; doluysa trust store kullanılmaz |
+| `KK_TO_RMQ_CA_CERT_FILE` | boş | Geçişten sonra konteynere bağlanan kök CA dosyasının yolu | Bir ya da daha çok sertifikalı PEM; doluysa trust store kullanılmaz |
 | `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile ve `KK_TO_RMQ_CA_CERT_FILE` boşken (JKS); ikisi de boşsa JVM'in varsayılan güven deposu |
 | `KK_TO_RMQ_KEY_STORE`, `KK_TO_RMQ_KEY_STORE_PASS` | boş | — | Yalnız TLS istemci sertifikasıyla (PKCS12) |
 | `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
@@ -304,7 +303,7 @@ açılan dinleyici sürüklenir.
 | `off` | Yalnız `keycloak-to-rabbitmq`'yu çıkarır (geri alma) |
 
 - Yazım yalnız alan değişecekse, tek realm PUT'uyla olur (manage-realm yeter).
-- **Sandbox realm'i hiçbir broker'a bağlanmaz** (Yusuf, 2026-10-21; SPEC §5):
+- **Sandbox realm'i hiçbir broker'a bağlanmaz**:
   `KEYCLOAK_REALM=e-skylab-sandbox` ile `on` girişten önce reddedilir (çıkış 2,
   hiçbir şey okunmaz ya da yazılmaz). Sağlayıcının ayarı örnek başınadır ve tek
   Keycloak iki realm'i taşır; sandbox'ta açılan dinleyici olayları production
@@ -314,7 +313,7 @@ açılan dinleyici sürüklenir.
 
 ## Açılış sırası (R15)
 
-1. Production broker ve `keycloak_a`/`keycloak_b` kullanıcıları hazır (R04, R05);
+1. Production broker ve Keycloak'ın iki RabbitMQ kullanıcısı hazır;
    `keycloak.events` exchange'i ve `core.keycloak` bağları topolojide.
 2. Keycloak env sekmesine yukarıdaki `KK_TO_RMQ_*` referansları
    (`KK_TO_RMQ_ADMIN_RESOURCES=USER`; `USER,GROUP` yalnız bilet 07'de), Keycloak

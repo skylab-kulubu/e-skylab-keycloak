@@ -5,7 +5,9 @@
 # absolute source, a reverse-DNS type under com.yildizskylab., an RFC 3339 time, a dataschema).
 # The provider's AsyncApiContractTest (the image build) publishes every example byte for byte, so
 # what Keycloak publishes is checked against the schemas through them. Needs Node and npm (ci.yml's
-# static job sets them up); the checker's packages are pinned in its lockfile.
+# static job sets them up); the checker's packages are pinned in its lockfile. tests/asyncapi is a
+# byte-for-byte copy of e-skylab's tools/asyncapi (updated with it). The next step of the static
+# job checks this asyncapi.json against its consumers' contracts (e-skylab's event-contract action).
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

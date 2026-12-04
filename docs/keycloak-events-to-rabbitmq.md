@@ -121,10 +121,10 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
   (kaynak alarmı, `connection.blocked`), bağlantı yoksa ya da yayın hata
   verirse olay düşer. Her yeni nedenin ilk düşüşünde ve sonra en çok dakikada
   bir WARN satırı yazılır: `keycloak-to-rabbitmq dropped event <routing key>:
-  <neden>; N dropped since start`. Düşen olayların toplamı yalnız bu satırda
-  görünür; metrik olarak dışarı verilmez, R06 izlemesi görmez. Satırda yalnız
-  routing key vardır. Açığı core'un 5 dakikalık eşitleme turu kapatır (ADR-0071
-  sapma 4 ve 12).
+  <neden>; N dropped since start`. Satırda yalnız routing key vardır. 3.4.0'dan
+  beri her düşüş nedeniyle birlikte Keycloak metriklerinde de sayılır
+  (aşağıda "Metrikler"); bekçi oradan okur. Açığı core'un 5 dakikalık eşitleme
+  turu kapatır (ADR-0071 sapma 4 ve 12).
 - Bağlantı alarm sürerken koparsa (broker alarmı çözmek için yeniden
   başlatıldıysa, ağ kesildiyse) bloklu durum o bağlantıyla birlikte biter;
   sonraki olay yeni bağlantıdan gider.
@@ -145,8 +145,32 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
   bloklanmışken Admin API kullanıcı güncellemesinin (katalog olayı, kaydın
   `REGISTER`'ıyla aynı yayın yolu) 2 sn'nin altında yanıtlandığını ölçer.
   Bloklu aşamada alarmın açıldığını (`/api/nodes` `mem_alarm`) ve sağlayıcının
-  bloklu bağlantıyı görüp olayı düşürdüğünü (Keycloak günlüğü) denetler; broker
-  dönünce yayının sürdüğünü doğrular.
+  bloklu bağlantıyı görüp olayı düşürdüğünü (Keycloak günlüğü) ve
+  `/metrics`'te `reason="blocked"` sayacının arttığını denetler; broker dönünce
+  yayının sürdüğünü doğrular.
+
+## Metrikler (3.4.0)
+
+Sağlayıcı sayılarını Keycloak'ın kendi metriklerine verir (Micrometer, Keycloak'ın
+genel kaydı; imajda `KC_METRICS_ENABLED=true`). Yönetim arayüzündedir:
+`http://127.0.0.1:9000/metrics`, konteynerin içinden; yönetim portu Traefik'e
+bağlı değildir, dışarıdan okunmaz. Etiketler sabit sözcüklerdir: olay, routing
+key, realm ya da kişi yoktur. Sayaçlar düğüm başınadır, Keycloak yeniden
+başlayınca 0'dan başlar (Prometheus sayacı; artış `increase()` ile okunur).
+
+| Metrik | Tür | Anlamı |
+|---|---|---|
+| `keycloak_to_rabbitmq_events_dropped_total{reason}` | sayaç | Düşen olaylar. `reason`: `queue_full` (1000'lik kuyruk dolu), `blocked` (broker kaynak alarmıyla engelliyor), `no_connection` (bağlantı yok ya da yeniden deneme aralığında), `publish_failed` (yayın hata verdi), `stopping` (Keycloak dururken). Her neden açılıştan beri 0'la durur. |
+| `keycloak_to_rabbitmq_events_published_total` | sayaç | Broker'a verilen olaylar. |
+| `keycloak_to_rabbitmq_queued_events` | gösterge | Şu an kuyrukta bekleyen olaylar. |
+| `keycloak_to_rabbitmq_blocked` | gösterge | Broker yayını engellerken 1. |
+
+**Alarm eşiği:** `keycloak_to_rabbitmq_events_dropped_total` herhangi bir
+nedenle artarsa (`stopping` hariç: Keycloak'ın kendi yeniden başlatması) uyarı;
+her düşüş kayıp bir olaydır, eşitleme turu kapatsa da sayısı ve süresi bilinmeli.
+Bekçi: `ops/wizards/rabbitmq/watch/skylab-rabbitmq-watch.sh` (15 dakikada bir;
+`KEYCLOAK_SERVICE` ayarlıysa düğümlerin `/metrics`'ini konteynerin içinden okur).
+WARN'sız kayıplar (yukarıda) bu sayaçta da yoktur.
 
 ## Ayarlar (`KK_TO_RMQ_*`)
 
@@ -232,7 +256,10 @@ sağlayıcı bağlantı bile açmaz.
   broker yeniden deneme aralığından önce denenmez, bloklu broker'a yayın yok,
   başarısız yayın kanalı yeniler, alarm sürerken kopan bağlantının yerine yenisi
   açılır, kapanış kuyruğu boşaltır, takılmış broker'da uzun beklemez ve
-  kapanıştan sonra açılan bağlantıyı hemen kapatır.
+  kapanıştan sonra açılan bağlantıyı hemen kapatır; her düşüş nedeniyle sayılır.
+  Metrikler (`RabbitMqMetricsTest`): her neden açılışta 0'la Prometheus
+  çıktısında, düşüş nedeninin sayacını artırır, çıktıda routing key, realm ya da
+  kişi yok, kapanışta sayaçlar kayıttan çıkar.
 - `tests/run-integration.sh` RabbitMQ sözleşmesi (her grup): realm güncellemesi
   yayımlanmaz, Admin API'siyle açılan kullanıcı tek bir `USER CREATE` mesajı
   olarak gelir; gövde yalnız kimlik, `message-id` olay deposundaki kimlik,

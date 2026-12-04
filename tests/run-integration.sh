@@ -1660,6 +1660,15 @@ stage_rabbitmq_unavailable_broker() {
   done
   [[ -n $found ]] || fail 'the provider did not report the blocked connection and a dropped event during the memory alarm'
   printf '    memory alarm on; the provider reported the blocked connection and dropped events without waiting\n'
+  # ... and counted them where the watchdog reads (RabbitMQ audit 2026-12-04, S6): Keycloak's metrics
+  # on the management port, not only the WARN line.
+  # (read whole first: grep -q leaving early would end curl with SIGPIPE under pipefail)
+  local metrics
+  metrics=$(curl --fail --silent --show-error http://localhost:19000/metrics) \
+    || fail 'Keycloak metrics (management port, /metrics) did not answer'
+  grep -Eq '^keycloak_to_rabbitmq_events_dropped_total\{([^}]*,)?reason="blocked"(,[^}]*)?\} [1-9]' <<<"$metrics" \
+    || fail 'Keycloak metrics do not count the events dropped while the broker was blocked (keycloak_to_rabbitmq_events_dropped_total)'
+  printf '    /metrics counted them: keycloak_to_rabbitmq_events_dropped_total{reason="blocked"} > 0\n'
   "${COMPOSE[@]}" exec -T rabbitmq rabbitmqctl -q set_vm_memory_high_watermark 0.4 >/dev/null
 
   # Back to normal: a later update reaches the queue again (after the publisher's retry pause).

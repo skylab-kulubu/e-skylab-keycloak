@@ -28,3 +28,9 @@ unchanged (the event's data), the AMQP content-type is its `datacontenttype`
 and the attributes are `cloudEvents_*` headers (`specversion`, `id`, `source`
 = the realm's issuer, a reverse-DNS `type` under `com.yildizskylab.keycloak.`,
 `time`, `subject`, `dataschema`). The contract is `asyncapi.json`.
+
+3.4.0 also counts every dropped event by reason on Keycloak's metrics
+(Micrometer, management interface `/metrics`):
+`keycloak_to_rabbitmq_events_dropped_total{reason}`,
+`keycloak_to_rabbitmq_events_published_total`,
+`keycloak_to_rabbitmq_queued_events` and `keycloak_to_rabbitmq_blocked`.

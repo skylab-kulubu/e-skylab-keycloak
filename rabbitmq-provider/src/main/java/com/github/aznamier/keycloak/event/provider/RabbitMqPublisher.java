@@ -2,36 +2,38 @@ package com.github.aznamier.keycloak.event.provider;
 
 import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.ConfirmListener;
 import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.ReturnListener;
+import com.rabbitmq.client.ShutdownListener;
+import com.rabbitmq.client.ShutdownSignalException;
 import org.jboss.logging.Logger;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.LongSupplier;
 
 /**
- * The one thread that talks to the broker. A Keycloak request only hands its events to a bounded
- * queue ({@link #offer}) and never waits for RabbitMQ: a broker that is down, unreachable, slow or
- * blocked by a resource alarm costs the person signing up or signing in nothing. When the queue is
- * full, the broker blocked or the connection gone, the event is dropped with a WARN line and counted
- * by reason ({@link Drop}; Keycloak's metrics carry the counts, {@link RabbitMqMetrics}); core's
- * periodic user sync (every 5 minutes) closes the gap (ADR-0071, deviations 4 and 12). The
- * thread holds one connection and one channel, opens them again after a failure (not sooner than
- * {@link #RETRY_MILLIS}) and, when Keycloak stops, publishes what is queued for at most
- * {@link #DRAIN_MILLIS}. {@link #connectInBackground} has it connect before the first event, so a
- * broker it cannot reach shows at start-up (a WARN line, {@link #connected}, {@link #connectFailures})
- * and not only when the first event is dropped.
+ * The provider's one connection to the broker, used by the relay's thread only ({@link OutboxRelay}).
+ * It publishes a batch of outbox messages on one confirm channel, one after the other without waiting
+ * (order is not guaranteed, ADR-0071 decision 5), every message persistent and {@code mandatory},
+ * and says for each one whether the broker confirmed it ({@code basic.ack} for a message it did not
+ * return) or why not ({@link Outcome}). Only a confirmed message leaves the outbox. RabbitMQ's
+ * reliability guide: publisher confirms, persistent messages, mandatory.
+ *
+ * <p>Nothing here is on a Keycloak request: the listener writes to the outbox table in the request's
+ * transaction and returns. A broker that is down, unreachable, slow or blocked by a resource alarm
+ * only makes rows wait in the outbox. The connection is opened again after a failure, not sooner than
+ * {@link #RETRY_MILLIS}, doubling to {@link #MAX_RETRY_MILLIS}. Automatic recovery is off.
  */
 final class RabbitMqPublisher implements AutoCloseable {
-
-    /** One message: where it goes and what it is. */
-    record Message(String routingKey, AMQP.BasicProperties properties, byte[] body) {
-    }
 
     /** Opens a connection (the factory's ConnectionFactory, a fake in tests). */
     @FunctionalInterface
@@ -39,29 +41,35 @@ final class RabbitMqPublisher implements AutoCloseable {
         Connection open() throws Exception;
     }
 
-    /** Why an event was dropped: the metric's reason, a fixed word (never an event or a person). */
-    enum Drop {
-        /** The bounded queue was full. */
-        QUEUE_FULL("queue_full"),
+    /** What became of one message of a batch; a failure's tag is a fixed word (metrics, LAST_ERROR). */
+    enum Outcome {
+        /** basic.ack for a message the broker did not return: it is in a queue (or in unrouted). */
+        CONFIRMED(null),
+        /** basic.nack: the broker could not take it (an internal error, a full queue with reject-publish). */
+        NACK("nack"),
+        /** basic.return: mandatory and no queue took it (the exchange has no alternate exchange). */
+        RETURNED("returned"),
+        /** No confirm within CONFIRM_TIMEOUT_MILLIS: the connection is dropped and opened again. */
+        TIMEOUT("timeout"),
+        /** The channel closed (no exchange: 404, no permission: 403, the connection lost). */
+        CLOSED("closed"),
         /** The broker blocks publishing (a resource alarm, connection.blocked). */
-        BLOCKED("blocked"),
-        /** No connection to the broker (down, unreachable, or inside the retry pause). */
-        NO_CONNECTION("no_connection"),
-        /** basicPublish failed. */
-        PUBLISH_FAILED("publish_failed"),
-        /** Keycloak was stopping: offered after the stop, or still queued when the drain ended. */
-        STOPPING("stopping");
+        BLOCKED("blocked");
 
         final String tag;
 
-        Drop(String tag) {
+        Outcome(String tag) {
             this.tag = tag;
         }
     }
 
-    static final int CAPACITY = 1000;
+    /** Every failure, in a stable order (the metrics show each from the start). */
+    static final List<Outcome> FAILURES = List.of(Outcome.NACK, Outcome.RETURNED, Outcome.TIMEOUT, Outcome.CLOSED,
+            Outcome.BLOCKED);
+
     static final long RETRY_MILLIS = 5_000;
-    static final long DRAIN_MILLIS = 2_000;
+    static final long MAX_RETRY_MILLIS = 60_000;
+    static final long CONFIRM_TIMEOUT_MILLIS = 5_000;
     static final long WARN_EVERY_MILLIS = 60_000;
     /** A connection failure's line: at most this many causes, each message at most MESSAGE_CHARS. */
     static final int MAX_CAUSES = 4;
@@ -72,67 +80,42 @@ final class RabbitMqPublisher implements AutoCloseable {
     private final String exchange;
     private final Connector connector;
     private final LongSupplier clock;
-    private final BlockingQueue<Message> queue;
-    private final Thread thread;
-    private final AtomicLong dropped = new AtomicLong();
-    private final AtomicLongArray droppedBy = new AtomicLongArray(Drop.values().length);
+    private final long confirmTimeoutMillis;
     private final AtomicLong published = new AtomicLong();
     private final AtomicLong connectFailures = new AtomicLong();
-    /** connectInBackground() asked the thread to connect before any event. */
-    private volatile boolean connectRequested;
-    /** The thread is making the start-up attempt (its log lines say so). */
-    private boolean startUp;
+    private final AtomicLongArray failures = new AtomicLongArray(Outcome.values().length);
     private volatile boolean blocked;
-    private volatile boolean closing;
-    /** close() has returned: a connection the thread opens after this is closed at once. */
+    /** close() was called: a connection the relay opens after this is closed at once. */
     private volatile boolean closed;
     private volatile Connection connection;
     private Channel channel;
+    private Confirms confirms;
+    /** The channel was let go while the broker blocked its connection: closed once it unblocks. */
+    private boolean letGo;
     private long retryAt;
-    private long warnedAt = Long.MIN_VALUE;
-    private String warnedWhy = "";
+    private long retryWait = RETRY_MILLIS;
+    private final long[] warnedAt = new long[Outcome.values().length];
 
     RabbitMqPublisher(String exchange, Connector connector) {
-        this(exchange, connector, CAPACITY, System::currentTimeMillis);
+        this(exchange, connector, System::currentTimeMillis, CONFIRM_TIMEOUT_MILLIS);
     }
 
-    RabbitMqPublisher(String exchange, Connector connector, int capacity, LongSupplier clock) {
+    RabbitMqPublisher(String exchange, Connector connector, LongSupplier clock, long confirmTimeoutMillis) {
         this.exchange = exchange;
         this.connector = connector;
         this.clock = clock;
-        this.queue = new ArrayBlockingQueue<>(capacity);
-        this.thread = new Thread(this::run, "keycloak-to-rabbitmq-publisher");
-        this.thread.setDaemon(true);
-        this.thread.start();
+        this.confirmTimeoutMillis = confirmTimeoutMillis;
+        Arrays.fill(warnedAt, Long.MIN_VALUE);
     }
 
-    /**
-     * Has the publisher thread open its connection now instead of with the first event; returns at
-     * once. The thread logs the outcome: an INFO line when connected, else a WARN line with the cause.
-     */
-    void connectInBackground() {
-        connectRequested = true;
-    }
-
-    /** Never blocks: the message is queued, or dropped and counted. */
-    void offer(Message message) {
-        if (closing) {
-            drop(message, Drop.STOPPING, "Keycloak is stopping");
-        } else if (!queue.offer(message)) {
-            drop(message, Drop.QUEUE_FULL, "the queue of " + (queue.size() + queue.remainingCapacity()) + " events is full");
-        }
-    }
-
-    long dropped() {
-        return dropped.get();
-    }
-
-    long dropped(Drop reason) {
-        return droppedBy.get(reason.ordinal());
-    }
-
+    /** Messages the broker confirmed since start. */
     long published() {
         return published.get();
+    }
+
+    /** Messages that failed for this reason since start (each failed attempt counts). */
+    long failures(Outcome reason) {
+        return failures.get(reason.ordinal());
     }
 
     /** Failed connection attempts since start (the start-up one included). */
@@ -146,115 +129,184 @@ final class RabbitMqPublisher implements AutoCloseable {
         return current != null && current.isOpen();
     }
 
-    int queued() {
-        return queue.size();
-    }
-
     boolean blocked() {
         return blocked;
     }
 
-    private void run() {
-        while (!closing || !queue.isEmpty()) {
-            if (connectRequested) {
-                connectRequested = false;
-                if (!closing) {
-                    startUp = true;
-                    channel();
-                    startUp = false;
-                }
-            }
-            Message message;
-            try {
-                message = queue.poll(200, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException interrupted) {
-                break;
-            }
-            if (message != null) {
-                publish(message);
-            }
+    /**
+     * A confirm channel to publish on: the open one, or a new one when the retry pause allows; false
+     * while the broker blocks the connection or none can be opened. startUp only names the attempt in
+     * its log lines.
+     */
+    boolean ready(boolean startUp) {
+        if (closed) {
+            return false;
         }
-        while (queue.poll() instanceof Message left) {
-            drop(left, Drop.STOPPING, "Keycloak stopped before it was published");
-        }
-        closeChannel();
-        closeConnection();
-    }
-
-    private void publish(Message message) {
+        Connection current = connection;
         if (blocked) {
-            Connection current = connection;
             if (current != null && current.isOpen()) {
-                drop(message, Drop.BLOCKED, "the broker blocks publishing (a resource alarm)");
-                return;
+                return false;
             }
             // The blocked connection is gone (the broker restarted to clear its alarm, the network
             // dropped it): the broker never sends it connection.unblocked, so the flag goes with it.
             blocked = false;
         }
-        Channel current = channel();
-        if (current == null) {
-            drop(message, Drop.NO_CONNECTION, "no connection to the broker");
-            return;
-        }
-        try {
-            current.basicPublish(exchange, message.routingKey(), message.properties(), message.body());
-            published.incrementAndGet();
-            LOG.tracef("keycloak-to-rabbitmq published event: %s", message.routingKey());
-        } catch (Exception exception) {
-            LOG.debug("keycloak-to-rabbitmq publish failed", exception);
-            closeChannel();
-            retryAt = clock.getAsLong() + RETRY_MILLIS;
-            drop(message, Drop.PUBLISH_FAILED, "publishing failed (" + exception.getClass().getSimpleName() + ")");
-        }
-    }
-
-    /** The open channel, or a new one; null while the last attempt is less than RETRY_MILLIS ago. */
-    private Channel channel() {
-        if (channel != null && channel.isOpen()) {
-            return channel;
+        if (channel != null && channel.isOpen() && !letGo) {
+            return true;
         }
         closeChannel();
         if (clock.getAsLong() < retryAt) {
-            return null;
+            return false;
         }
         try {
-            Connection current = connection;
             if (current == null || !current.isOpen()) {
                 current = connector.open();
                 if (closed) {
-                    // close() returned while this thread was still connecting: nobody would close it.
+                    // close() returned while this thread was connecting: nobody would close it.
                     closeQuietly(current);
-                    return null;
+                    return false;
                 }
                 current.addBlockedListener(reason -> {
                     blocked = true;
-                    LOG.warnf("keycloak-to-rabbitmq: the broker blocks publishing (%s); events are dropped until it unblocks", reason);
+                    LOG.warnf("keycloak-to-rabbitmq: the broker blocks publishing (%s); events wait in the outbox until it unblocks",
+                            reason);
                 }, () -> {
                     blocked = false;
                     LOG.info("keycloak-to-rabbitmq: the broker unblocked publishing");
                 });
                 blocked = false;
                 connection = current;
+                retryWait = RETRY_MILLIS;
                 LOG.infof("keycloak-to-rabbitmq connected to the broker%s", startUp ? " at start-up" : "");
             }
-            channel = current.createChannel();
-            if (channel == null) {
+            Channel opened = current.createChannel();
+            if (opened == null) {
                 // The connection's channel limit: wait as after a failed attempt.
-                retryAt = clock.getAsLong() + RETRY_MILLIS;
+                pause();
+                return false;
             }
-            return channel;
+            Confirms listener = new Confirms();
+            opened.addConfirmListener(listener);
+            opened.addReturnListener(listener);
+            opened.addShutdownListener(listener);
+            opened.confirmSelect();
+            channel = opened;
+            confirms = listener;
+            return true;
         } catch (Exception exception) {
+            long wait = retryWait;
             LOG.warnf("keycloak-to-rabbitmq could not connect to the broker%s: %s; authentication remains available, "
-                    + "events are dropped (no_connection) until it connects, the next attempt with the next event "
-                    + "and not before %d s", startUp ? " at start-up" : "", causes(exception), RETRY_MILLIS / 1000);
+                    + "events wait in the outbox until it connects, the next attempt not before %d s",
+                    startUp ? " at start-up" : "", causes(exception), wait / 1000);
             LOG.debug("keycloak-to-rabbitmq connection failure", exception);
             closeChannel();
-            retryAt = clock.getAsLong() + RETRY_MILLIS;
+            pause();
             // Last: who reads the count sees the retry pause already set.
             connectFailures.incrementAndGet();
-            return null;
+            return false;
         }
+    }
+
+    /**
+     * Publishes the messages on the confirm channel ({@link #ready} first) and waits for the broker's
+     * confirms, at most CONFIRM_TIMEOUT_MILLIS; returns each message's outcome, in order.
+     */
+    List<Outcome> publish(List<OutboxMessage> messages) {
+        int count = messages.size();
+        Outcome[] outcomes = new Outcome[count];
+        Channel current = channel;
+        Confirms listener = confirms;
+        if (current == null || listener == null || !current.isOpen() || letGo || blocked) {
+            Arrays.fill(outcomes, blocked ? Outcome.BLOCKED : Outcome.CLOSED);
+            return finish(messages, outcomes, Set.of());
+        }
+        listener.begin(count);
+        int sent = 0;
+        boolean stoppedByBlock = false;
+        try {
+            for (OutboxMessage message : messages) {
+                if (blocked) {
+                    stoppedByBlock = true;
+                    break;
+                }
+                long sequence = current.getNextPublishSeqNo();
+                listener.sent(sequence, sent);
+                current.basicPublish(exchange, message.routingKey(), true, message.properties(), message.bodyBytes());
+                sent++;
+            }
+        } catch (Exception exception) {
+            LOG.debug("keycloak-to-rabbitmq publish failed", exception);
+            listener.broke();
+        }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(confirmTimeoutMillis);
+        try {
+            listener.await(deadline);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        Set<String> returned = listener.results(outcomes);
+        boolean timedOut = false;
+        for (int i = 0; i < count; i++) {
+            if (outcomes[i] != null) {
+                continue;
+            }
+            if (i >= sent) {
+                outcomes[i] = stoppedByBlock || blocked ? Outcome.BLOCKED : Outcome.CLOSED;
+            } else if (listener.shut()) {
+                outcomes[i] = Outcome.CLOSED;
+            } else if (blocked) {
+                outcomes[i] = Outcome.BLOCKED;
+            } else {
+                outcomes[i] = Outcome.TIMEOUT;
+                timedOut = true;
+            }
+        }
+        listener.end();
+        if (timedOut) {
+            // The broker left a publish unanswered: the connection goes, a new one is opened later.
+            LOG.debug("keycloak-to-rabbitmq: no confirm in time, the connection is dropped");
+            abortConnection();
+            pause();
+        } else if (listener.shut() || !current.isOpen()) {
+            closeChannel();
+        } else if (blocked && Arrays.asList(outcomes).contains(Outcome.BLOCKED)) {
+            // Closing the channel would wait for a broker that does not read the connection now.
+            letGo = true;
+        }
+        return finish(messages, outcomes, returned);
+    }
+
+    /** Counts the outcomes, turns a confirmed message the broker returned into RETURNED, warns. */
+    private List<Outcome> finish(List<OutboxMessage> messages, Outcome[] outcomes, Set<String> returned) {
+        int[] failed = new int[Outcome.values().length];
+        for (int i = 0; i < outcomes.length; i++) {
+            if (outcomes[i] == Outcome.CONFIRMED && returned.contains(messages.get(i).eventId())) {
+                outcomes[i] = Outcome.RETURNED;
+            }
+            if (outcomes[i] == Outcome.CONFIRMED) {
+                published.incrementAndGet();
+                LOG.tracef("keycloak-to-rabbitmq published event: %s", messages.get(i).routingKey());
+            } else {
+                failures.incrementAndGet(outcomes[i].ordinal());
+                failed[outcomes[i].ordinal()]++;
+            }
+        }
+        long now = clock.getAsLong();
+        for (Outcome reason : FAILURES) {
+            int n = failed[reason.ordinal()];
+            // The first failure of each reason, then at most one line a minute for it.
+            if (n > 0 && (warnedAt[reason.ordinal()] == Long.MIN_VALUE || now - warnedAt[reason.ordinal()] >= WARN_EVERY_MILLIS)) {
+                warnedAt[reason.ordinal()] = now;
+                LOG.warnf("keycloak-to-rabbitmq could not publish %d event(s) (%s); they wait in the outbox and are tried again",
+                        n, reason.tag);
+            }
+        }
+        return List.of(outcomes);
+    }
+
+    private void pause() {
+        retryAt = clock.getAsLong() + retryWait;
+        retryWait = Math.min(retryWait * 2, MAX_RETRY_MILLIS);
     }
 
     /**
@@ -295,23 +347,12 @@ final class RabbitMqPublisher implements AutoCloseable {
         return String.join(" <- ", parts);
     }
 
-    private synchronized void drop(Message message, Drop reason, String why) {
-        droppedBy.incrementAndGet(reason.ordinal());
-        long total = dropped.incrementAndGet();
-        long now = clock.getAsLong();
-        // The first drop of each reason, then at most one line a minute.
-        if (!why.equals(warnedWhy) || now - warnedAt >= WARN_EVERY_MILLIS) {
-            warnedAt = now;
-            warnedWhy = why;
-            LOG.warnf("keycloak-to-rabbitmq dropped event %s: %s; %d dropped since start (core's user sync catches up)",
-                    message.routingKey(), why, total);
-        }
-    }
-
     private void closeChannel() {
         Channel current = channel;
         channel = null;
-        if (current == null) {
+        confirms = null;
+        letGo = false;
+        if (current == null || !current.isOpen()) {
             return;
         }
         try {
@@ -321,11 +362,20 @@ final class RabbitMqPublisher implements AutoCloseable {
         }
     }
 
-    private void closeConnection() {
+    private void abortConnection() {
+        channel = null;
+        confirms = null;
+        letGo = false;
         Connection current = connection;
-        if (current != null && current.isOpen()) {
-            closeQuietly(current);
+        connection = null;
+        if (current != null) {
+            try {
+                current.abort(1_000);
+            } catch (Exception exception) {
+                LOG.debug("Could not abort RabbitMQ connection", exception);
+            }
         }
+        blocked = false;
     }
 
     private static void closeQuietly(Connection current) {
@@ -337,31 +387,147 @@ final class RabbitMqPublisher implements AutoCloseable {
     }
 
     /**
-     * Publishes what is queued for at most DRAIN_MILLIS, then drops the rest. A thread stuck on a
-     * broker that stopped reading is freed by aborting the connection.
+     * Drops the connection without waiting for the broker: what the relay is waiting on ends at once
+     * (Keycloak stops and the relay is still waiting for confirms).
      */
+    void abort() {
+        Connection current = connection;
+        if (current != null) {
+            try {
+                current.abort(1_000);
+            } catch (Exception exception) {
+                LOG.debug("Could not abort RabbitMQ connection", exception);
+            }
+        }
+    }
+
+    /** Closes the connection. Unconfirmed rows stay in the outbox; nothing is lost. */
     @Override
     public void close() {
-        closing = true;
-        try {
-            thread.join(DRAIN_MILLIS);
-            Connection current = connection;
-            if (thread.isAlive()) {
-                thread.interrupt();
-                if (current != null) {
-                    current.abort(1_000);
-                }
-                thread.join(1_000);
+        closed = true;
+        Connection current = connection;
+        if (current != null && current.isOpen()) {
+            closeQuietly(current);
+        }
+    }
+
+    /**
+     * The confirms, returns and shutdown of one channel, for the batch in flight. The channel's
+     * listener thread calls the handlers; the relay's thread waits in {@link #await}.
+     */
+    private static final class Confirms implements ConfirmListener, ReturnListener, ShutdownListener {
+        private final Object lock = new Object();
+        /** Sequence number of every sent, unconfirmed message: its index in the batch. */
+        private final TreeMap<Long, Integer> unconfirmed = new TreeMap<>();
+        private final Set<String> returned = new HashSet<>();
+        private Outcome[] outcomes;
+        private boolean shut;
+        private boolean broke;
+
+        void begin(int count) {
+            synchronized (lock) {
+                unconfirmed.clear();
+                returned.clear();
+                outcomes = new Outcome[count];
+                broke = false;
             }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        } catch (Exception exception) {
-            LOG.debug("Could not close RabbitMQ connection", exception);
-        } finally {
-            closed = true;
-            // The thread may have connected after its last look at closing (T2 of the review).
-            if (!thread.isAlive()) {
-                closeConnection();
+        }
+
+        void sent(long sequence, int index) {
+            synchronized (lock) {
+                unconfirmed.put(sequence, index);
+            }
+        }
+
+        void broke() {
+            synchronized (lock) {
+                broke = true;
+                lock.notifyAll();
+            }
+        }
+
+        boolean shut() {
+            synchronized (lock) {
+                return shut || broke;
+            }
+        }
+
+        /** Until every sent message is confirmed, the channel shuts, publishing broke, or the deadline. */
+        void await(long deadlineNanos) throws InterruptedException {
+            synchronized (lock) {
+                while (!unconfirmed.isEmpty() && !shut && !broke) {
+                    long left = deadlineNanos - System.nanoTime();
+                    if (left <= 0) {
+                        return;
+                    }
+                    TimeUnit.NANOSECONDS.timedWait(lock, left);
+                }
+            }
+        }
+
+        /** Copies the confirmed and nacked outcomes into outcomes; returns the returned message ids. */
+        Set<String> results(Outcome[] into) {
+            synchronized (lock) {
+                for (int i = 0; i < into.length && outcomes != null && i < outcomes.length; i++) {
+                    into[i] = outcomes[i];
+                }
+                return Set.copyOf(returned);
+            }
+        }
+
+        /** The batch is over: a late confirm of it is ignored. */
+        void end() {
+            synchronized (lock) {
+                outcomes = null;
+                unconfirmed.clear();
+            }
+        }
+
+        @Override
+        public void handleAck(long deliveryTag, boolean multiple) {
+            resolve(deliveryTag, multiple, Outcome.CONFIRMED);
+        }
+
+        @Override
+        public void handleNack(long deliveryTag, boolean multiple) {
+            resolve(deliveryTag, multiple, Outcome.NACK);
+        }
+
+        private void resolve(long deliveryTag, boolean multiple, Outcome outcome) {
+            synchronized (lock) {
+                if (outcomes == null) {
+                    return;
+                }
+                if (multiple) {
+                    var confirmed = unconfirmed.headMap(deliveryTag, true);
+                    confirmed.values().forEach(index -> outcomes[index] = outcome);
+                    confirmed.clear();
+                } else {
+                    Integer index = unconfirmed.remove(deliveryTag);
+                    if (index != null) {
+                        outcomes[index] = outcome;
+                    }
+                }
+                lock.notifyAll();
+            }
+        }
+
+        /** Comes before the ack of the same message (RabbitMQ: a returned mandatory message). */
+        @Override
+        public void handleReturn(int replyCode, String replyText, String exchange, String routingKey,
+                AMQP.BasicProperties properties, byte[] body) {
+            synchronized (lock) {
+                if (properties != null && properties.getMessageId() != null) {
+                    returned.add(properties.getMessageId());
+                }
+            }
+        }
+
+        @Override
+        public void shutdownCompleted(ShutdownSignalException cause) {
+            synchronized (lock) {
+                shut = true;
+                lock.notifyAll();
             }
         }
     }

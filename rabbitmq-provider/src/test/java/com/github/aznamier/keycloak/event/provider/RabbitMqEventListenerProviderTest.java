@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,18 +35,36 @@ class RabbitMqEventListenerProviderTest {
 
     private final List<Published> published = new ArrayList<>();
     private final AtomicReference<KeycloakTransaction> afterCompletion = new AtomicReference<>();
+    private final AtomicInteger wakes = new AtomicInteger();
+    private final AtomicBoolean active = new AtomicBoolean(true);
 
     private record Published(String routingKey, AMQP.BasicProperties properties, String body) {
     }
 
     @Test
-    void nothingIsHandedOnBeforeTheCommit() {
+    void theEventIsWrittenInTheTransactionAndTheRelayIsWokenAfterTheCommit() {
         RabbitMqEventListenerProvider provider = provider();
 
         provider.onEvent(userAdminEvent(OperationType.CREATE), false);
         provider.onEvent(userEvent(EventType.REGISTER));
 
-        assertEquals(List.of(), published);
+        // In the transaction: the outbox rows commit or roll back with the change they report.
+        assertEquals(2, published.size());
+        assertEquals(0, wakes.get(), "the relay is woken only after the commit");
+        commit();
+        assertEquals(1, wakes.get(), "one wake for the transaction, not one per event");
+    }
+
+    @Test
+    void aListenerOutsideATransactionWakesTheRelayAtOnce() {
+        active.set(false);
+        RabbitMqEventListenerProvider provider = provider();
+
+        provider.onEvent(userEvent(EventType.UPDATE_PROFILE));
+
+        assertEquals(1, published.size());
+        assertEquals(null, afterCompletion.get(), "nothing to enlist without a transaction");
+        assertEquals(1, wakes.get());
     }
 
     @Test
@@ -193,7 +213,7 @@ class RabbitMqEventListenerProviderTest {
     }
 
     @Test
-    void anAdminEventIsCopiedWhenItIsKeptForTheCommit() throws Exception {
+    void anAdminEventIsWrittenAsItWasWhenItCame() throws Exception {
         RabbitMqEventListenerProvider provider = provider();
         AdminEvent event = userAdminEvent(OperationType.CREATE);
         String id = event.getId();
@@ -380,7 +400,7 @@ class RabbitMqEventListenerProviderTest {
     }
 
     @Test
-    void nothingIsPublishedWhenTheTransactionRollsBack() {
+    void theRelayIsNotWokenWhenTheTransactionRollsBack() {
         RabbitMqEventListenerProvider provider = provider();
         provider.onEvent(userEvent(EventType.REGISTER));
         provider.onEvent(userAdminEvent(OperationType.CREATE), true);
@@ -389,6 +409,17 @@ class RabbitMqEventListenerProviderTest {
         transaction.begin();
         transaction.rollback();
 
+        // The rows went with the database transaction; the relay has nothing to look for.
+        assertEquals(0, wakes.get());
+    }
+
+    @Test
+    void eventsOutsideTheCatalogEnlistNothing() {
+        RabbitMqEventListenerProvider provider = provider();
+        provider.onEvent(userEvent(EventType.LOGIN));
+        provider.onEvent(userAdminEvent(OperationType.ACTION), true);
+
+        assertEquals(null, afterCompletion.get());
         assertEquals(List.of(), published);
     }
 
@@ -413,11 +444,13 @@ class RabbitMqEventListenerProviderTest {
     }
 
     private RabbitMqEventListenerProvider provider(Map<String, String> settings) {
-        KeycloakTransactionManager transactions = proxy(KeycloakTransactionManager.class, (method, args) -> {
-            if ("enlistAfterCompletion".equals(method)) {
+        KeycloakTransactionManager transactions = proxy(KeycloakTransactionManager.class, (method, args) -> switch (method) {
+            case "enlistAfterCompletion" -> {
                 afterCompletion.set((KeycloakTransaction) args[0]);
+                yield null;
             }
-            return null;
+            case "isActive" -> active.get();
+            default -> null;
         });
         KeycloakContext context = proxy(KeycloakContext.class, (method, args) -> null);
         KeycloakSession session = proxy(KeycloakSession.class, (method, args) -> switch (method) {
@@ -427,14 +460,21 @@ class RabbitMqEventListenerProviderTest {
         });
         Map<String, String> config = new java.util.HashMap<>(settings);
         config.putIfAbsent("exchange", "keycloak.events");
-        return new RabbitMqEventListenerProvider(message -> published.add(new Published(message.routingKey(),
-                message.properties(), new String(message.body(), StandardCharsets.UTF_8))),
-                session, RabbitMqConfig.from(config::get));
+        // What the relay publishes: the message as the outbox table gives it back.
+        return new RabbitMqEventListenerProvider((writing, message) -> {
+            OutboxMessage stored = new OutboxMessage(message.eventId(), message.routingKey(), message.time(),
+                    OutboxMessage.headers(message.headersJson()), message.body());
+            published.add(new Published(stored.routingKey(), stored.properties(),
+                    new String(stored.bodyBytes(), StandardCharsets.UTF_8)));
+        }, wakes::incrementAndGet, session, RabbitMqConfig.from(config::get));
     }
 
+    /** The Keycloak transaction commits; a listener that wrote nothing enlisted nothing. */
     private void commit() {
         KeycloakTransaction transaction = afterCompletion.get();
-        assertNotNull(transaction, "the provider must publish after the Keycloak transaction");
+        if (transaction == null) {
+            return;
+        }
         transaction.begin();
         transaction.commit();
     }

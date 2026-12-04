@@ -896,6 +896,30 @@ kcadm get events -r "$REALM" -q type=REGISTER_ERROR | jq -e 'any(.[]; .details.s
 printf '    a school address: sign-up code, then the YTÜ stage with the OBS link; no account; REGISTER_ERROR school_domain\n'
 
 # ---------------------------------------------------------------------------------------------------
+stage 'a club address'
+# ortak-kutu 29 (ADR-0100's addendum of 2026-12-03, decision 7): a sign-up code to the club's domain
+# (or a subdomain, or a Unicode look-alike of it) would land in the club's shared mailbox. Nothing is
+# mailed; the code page is the one an address with an account gets.
+club_index=0
+for club_address in Yeni.Uye@YildizSkyLab.COM yeni.uye@mail.yildizskylab.com \
+  "yeni.uye@yildizskylab$(printf '\343\200\202')com"; do
+  club_index=$((club_index + 1))
+  open_code_page "club-$club_index"
+  ask_code "$club_address"
+  [[ $(page_shape) == "$known_page" ]] \
+    || { printf 'known: %s\nclub:  %s\n' "$known_page" "$(page_shape)" >&2; fail "the code page tells a club address apart ($club_address)"; }
+done
+sleep 4
+skynotify_records | jq -s -e '[.[] | select(.event == "mail_task" and ((.recipient_email // "") | ascii_downcase | test("^yeni\\.uye@")))] | length == 0' >/dev/null \
+  || fail 'a code went to a club address'
+(($(mail_count yeni.uye@yildizskylab.com) == 0 && $(mail_count yeni.uye@mail.yildizskylab.com) == 0)) \
+  || fail 'a code reached a club address through the SMTP fallback'
+[[ $(user_by_email yeni.uye@yildizskylab.com | jq length) == 0 ]] || fail 'an account was opened for a club address'
+kcadm get events -r "$REALM" -q type=REGISTER_ERROR | jq -e '[.[] | select(.details.sky_email_code == "club_domain" and .ipAddress == null)] | length >= 3' >/dev/null \
+  || fail 'no three REGISTER_ERROR club_domain events without the IP'
+printf '    a club address, a club subdomain and a look-alike: the same code page, nothing mailed, no account; REGISTER_ERROR club_domain\n'
+
+# ---------------------------------------------------------------------------------------------------
 stage 'two sign-ups of one address at once'
 race_jars=()
 race_actions=()

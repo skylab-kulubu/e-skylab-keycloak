@@ -90,7 +90,7 @@ class SkyResetCredentialChooseUserTest {
         when(users.searchForUserStream(eq(realm), anyMap(), eq(0), any(Integer.class)))
                 .thenAnswer(invocation -> {
                     Map<String, String> params = invocation.getArgument(1);
-                    for (String attribute : List.of("schoolEmail", "personalEmail")) {
+                    for (String attribute : List.of("schoolEmail", "personalEmail", "clubEmail")) {
                         if (params.containsKey(attribute)) {
                             return directory.getOrDefault(attribute, Map.of())
                                     .getOrDefault(params.get(attribute).toLowerCase(), List.of())
@@ -156,6 +156,34 @@ class SkyResetCredentialChooseUserTest {
         verify(ada, never()).setEmail(anyString());
         verify(ada, never()).setEmailVerified(any(Boolean.class));
         verify(ada, never()).setSingleAttribute(anyString(), anyString());
+    }
+
+    // Ortak-kutu 29: "Şifremi unuttum" by the Club e-mail chooses the person; the next step mails the
+    // Primary e-mail (Keycloak's reset-credential-email reads user.getEmail()), never the typed address.
+    @Test
+    void theClubEmailChoosesThePersonAndNeverChangesWhereTheMailGoes() {
+        UserModel ada = person("ada");
+        when(ada.getEmail()).thenReturn("ada@gmail.com");
+        club(ada, "ada.kaya@yildizskylab.com");
+
+        submit(" Ada.Kaya@YildizSkyLab.com ");
+
+        assertChosen(ada, "Ada.Kaya@YildizSkyLab.com");
+        assertTrue(events.isEmpty());
+        verify(ada, never()).setEmail(anyString());
+        verify(ada, never()).setSingleAttribute(anyString(), anyString());
+    }
+
+    @Test
+    void aClubEmailOfTwoPeopleChoosesNobody() {
+        UserModel ada = person("ada");
+        club(ada, "shared@yildizskylab.com");
+        UserModel bob = person("bob");
+        club(bob, "shared@yildizskylab.com");
+
+        submit("shared@yildizskylab.com");
+
+        assertNobody("shared@yildizskylab.com", Errors.USER_NOT_FOUND, null);
     }
 
     @Test
@@ -349,6 +377,12 @@ class SkyResetCredentialChooseUserTest {
         when(user.getFirstAttribute("personalEmail")).thenReturn(address);
         when(user.getFirstAttribute("personalEmailVerifiedAt")).thenReturn(verifiedAt);
         directory.computeIfAbsent("personalEmail", key -> new HashMap<>())
+                .computeIfAbsent(address.toLowerCase(), key -> new ArrayList<>()).add(user);
+    }
+
+    private void club(UserModel user, String address) {
+        when(user.getFirstAttribute("clubEmail")).thenReturn(address);
+        directory.computeIfAbsent("clubEmail", key -> new HashMap<>())
                 .computeIfAbsent(address.toLowerCase(), key -> new ArrayList<>()).add(user);
     }
 

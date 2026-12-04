@@ -14,7 +14,9 @@
 # Never adopted, only counted:
 #   - an unverified legacy primary: the person proves it with the code on my./email (K3c flow);
 #   - an address on yildiz.edu.tr or any of its subdomains: a school address is not personal;
-#   - an address another person already holds (as email, schoolEmail or personalEmail), or that
+#   - an address on the club's domain (SKY_CLUB_EMAIL_DOMAIN, default yildizskylab.com) or any of
+#     its subdomains: mail to it lands in the club's shared mailbox (clubDomain);
+#   - an address another person already holds (as email, schoolEmail, personalEmail or clubEmail), or that
 #     would become the Personal e-mail of two people: both are skipped for a manual decision;
 #   - service accounts.
 # A second run finds nothing to adopt and writes nothing.
@@ -170,7 +172,7 @@ scan_users() {
 plan_adoptions() {
   local directory=$1 adoptions=$2 counts line pair
   counts=$(adoption plan "$adoptions" "$directory"/page-*.json)
-  scanned='' service_accounts='' legacy='' adopt='' unverified='' school_domain='' duplicate='' taken=''
+  scanned='' service_accounts='' legacy='' adopt='' unverified='' school_domain='' duplicate='' taken='' club_domain=''
   for line in $counts; do
     pair=${line%%=*}
     case $pair in
@@ -182,6 +184,7 @@ plan_adoptions() {
       schoolDomain) school_domain=${line#*=} ;;
       duplicate) duplicate=${line#*=} ;;
       taken) taken=${line#*=} ;;
+      clubDomain) club_domain=${line#*=} ;;
     esac
   done
   [[ -n $scanned && -n $adopt && -n $taken ]] || {
@@ -192,7 +195,7 @@ plan_adoptions() {
 
 report_plan() {
   log "users scanned=$scanned (service accounts skipped=$service_accounts) legacyPrimaries=$legacy"
-  log "legacy primaries: adopt=$adopt unverified=$unverified schoolDomain=$school_domain duplicate=$duplicate taken=$taken"
+  log "legacy primaries: adopt=$adopt unverified=$unverified schoolDomain=$school_domain duplicate=$duplicate taken=$taken clubDomain=$club_domain"
 }
 
 scan_users "$WORK_DIR/before"

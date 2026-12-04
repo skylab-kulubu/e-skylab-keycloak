@@ -1,3 +1,6 @@
 # Maven build output of the provider modules
 spi/target/
 rabbitmq-provider/target/
+
+# The AsyncAPI checker's npm install (tests/asyncapi)
+tests/asyncapi/node_modules/

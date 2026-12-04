@@ -43,7 +43,8 @@ import java.util.List;
  * random handle kept in an authentication note of this session), only a salted hash stored
  * ({@link PendingEmailChanges}). Who may receive a code, the mail and the proof are Account center's
  * ({@link PersonalEmailVerification}); an address on the university's domain is never a Personal
- * e-mail (it may close after graduation). Sending is limited per sign-in session, per address, per IP
+ * e-mail (it may close after graduation), nor one on the club's domain ({@link ClubEmail}: mail to
+ * it lands in the club's shared mailbox). Sending is limited per sign-in session, per address, per IP
  * class and overall; the IP itself is never stored, its /24 or /64 class enters a budget key only as
  * an HMAC under a sub-key of the realm's HMAC key, held in memory until the clock hour ends. Like Account
  * center, the page says when another account already uses the address, and only after the sending
@@ -106,6 +107,7 @@ public final class PersonalEmailOffer implements RequiredActionProvider, Require
         INVALID_ADDRESS("invalid_address"),
         OWN_ADDRESS("own_address"),
         SCHOOL_DOMAIN("email_school_domain"),
+        CLUB_DOMAIN("email_club_domain"),
         TAKEN("email_taken"),
         RATE_LIMITED("rate_limited"),
         NOT_SENT("email_not_sent"),
@@ -230,6 +232,10 @@ public final class PersonalEmailOffer implements RequiredActionProvider, Require
             context.challenge(page(context, Stage.ADDRESS, address, Problem.SCHOOL_DOMAIN, null));
             return;
         }
+        if (ClubEmail.isClubDomain(address)) {
+            context.challenge(page(context, Stage.ADDRESS, address, Problem.CLUB_DOMAIN, null));
+            return;
+        }
         // Charged before the address is looked up, as Account center charges its budget before
         // saying that another account uses it: every probe costs a mail's worth.
         if (!claimBudgets(context, address)) {
@@ -304,6 +310,11 @@ public final class PersonalEmailOffer implements RequiredActionProvider, Require
         if (PersonalEmailVerification.isSchoolDomain(address)) {
             discardCode(context);
             context.challenge(page(context, Stage.ADDRESS, address, Problem.SCHOOL_DOMAIN, null));
+            return;
+        }
+        if (ClubEmail.isClubDomain(address)) {
+            discardCode(context);
+            context.challenge(page(context, Stage.ADDRESS, address, Problem.CLUB_DOMAIN, null));
             return;
         }
         // Ten minutes passed: somebody else may have taken the address meanwhile (Account center

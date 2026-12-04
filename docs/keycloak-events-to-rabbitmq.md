@@ -1,7 +1,7 @@
 # Keycloak olayları RabbitMQ'ya (ADR-0071 karar 8, RabbitMQ R07)
 
 İmajdaki `keycloak-to-rabbitmq` olay dinleyicisi (`rabbitmq-provider/`,
-`keycloak-to-rabbit-3.3.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
+`keycloak-to-rabbit-3.4.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
 **yalnız olay kataloğundakileri**, **yalnız kimliklerle** RabbitMQ'ya yayımlar.
 Tüketici core'dur: her kullanıcı olayında `usersync.Wake()` çağırır, verinin
 kendisini Keycloak'tan okur (ADR-0008, core-backend #270). Olay yalnız
@@ -42,10 +42,38 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
 - `<clientId>` ve `<realm>` içindeki noktalar silinir (topic kelimesi tek
   parça kalsın diye); istemcisi olmayan olayda `UNKNOWN` yazılır.
 
-## Gövde
+## Zarf: CloudEvents 1.0, ikili kip (3.4.0)
 
-Düz JSON nesnesi (CloudEvents değil, SPEC §9 sapma 4). Değeri olmayan alan
-gövdeye konmaz.
+Her mesaj bir CloudEvents 1.0 olayıdır, CloudEvents AMQP bağlamasının **ikili
+kipinde** (binary content mode; ADR-0071 eki 2026-12-04): gövde olayın verisidir
+(aşağıdaki düz JSON, 3.3.0'dakiyle aynı), `datacontenttype` AMQP
+`content-type`'tır (`application/json`), öteki öznitelikler `cloudEvents_`
+önekli uygulama başlıklarıdır (değerleri kanonik dize). RabbitMQ 4, AMQP 0-9-1
+başlıklarını AMQP 1.0 tüketicisine `application-properties` olarak verir;
+bağlamanın beklediği yer orası.
+
+| Başlık | Değer |
+| --- | --- |
+| `cloudEvents_specversion` | `1.0` |
+| `cloudEvents_id` | Keycloak'ın olay kimliği (gövdedeki `id`, `message-id`) |
+| `cloudEvents_source` | Realm'in issuer adresi: `https://e.yildizskylab.com/realms/<realm>` (realm'in jetonlarındaki `iss`) |
+| `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`) |
+| `cloudEvents_time` | Olay zamanı, RFC 3339, UTC |
+| `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP` gelince `users/<id>/groups/<id>`) |
+| `cloudEvents_dataschema` | `tag:yildizskylab.com,2026:schema:keycloak.user-event:1` ya da `…:keycloak.admin-event:1` (son sayı şema sürümü) |
+
+Sözleşme makinece okunur: [`rabbitmq-provider/asyncapi.json`](../rabbitmq-provider/asyncapi.json)
+(AsyncAPI 3.0, her mesajın örneğiyle). `AsyncApiContractTest` her örneği aynı
+Keycloak olayından birebir üretir; CI (`static` işi) belgeyi, örnekleri
+şemalarına ve CloudEvents kuralına karşı doğrular (`tests/asyncapi`). Platform
+dizini e-skylab'da: `docs/events/README.md`.
+
+Başlıklar gövdeye bir şey eklemez: 3.3.0'ı okuyan tüketici (gövdeyi okur,
+başlıkları yok sayar) değişmeden çalışır.
+
+## Gövde (olayın verisi)
+
+Düz JSON nesnesi. Değeri olmayan alan gövdeye konmaz.
 
 Kullanıcı olayı:
 
@@ -77,8 +105,11 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
   `AdminEvent.getId()`): olay deposunda (`GET …/events`, `…/admin-events`)
   aynı kimlikle durur. Kimliksiz gelen olaya yeni bir UUID verilir.
 - **AMQP özellikleri:** `message-id` = `id`, `app-id` = `Keycloak`,
-  `content-type` = `application/json`, `delivery-mode` = 2 (kalıcı),
-  `timestamp` = olay zamanı. Tüketici tekrarı bu kimlikle eler.
+  `content-type` = `application/json` (JSON UTF-8'dir; `content-encoding` yazılmaz:
+  o alan gzip gibi bir içerik kodlaması içindir, 3.3.0'daki `UTF-8` kayıtlı bir kodlama
+  değildi), `delivery-mode` = 2 (kalıcı),
+  `timestamp` = olay zamanı, `headers` = yukarıdaki `cloudEvents_*`. Tüketici
+  tekrarı bu kimlikle eler.
 - Yayın Keycloak işlemi commit edildikten sonra, giden kutusu ve publisher
   confirms olmadan yapılır (SPEC §3.1 Keycloak istisnası).
 
@@ -92,10 +123,10 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
   (kaynak alarmı, `connection.blocked`), bağlantı yoksa ya da yayın hata
   verirse olay düşer. Her yeni nedenin ilk düşüşünde ve sonra en çok dakikada
   bir WARN satırı yazılır: `keycloak-to-rabbitmq dropped event <routing key>:
-  <neden>; N dropped since start`. Düşen olayların toplamı yalnız bu satırda
-  görünür; metrik olarak dışarı verilmez, R06 izlemesi görmez. Satırda yalnız
-  routing key vardır. Açığı core'un 5 dakikalık eşitleme turu kapatır (ADR-0071
-  sapma 4 ve 12).
+  <neden>; N dropped since start`. Satırda yalnız routing key vardır. 3.4.0'dan
+  beri her düşüş nedeniyle birlikte Keycloak metriklerinde de sayılır
+  (aşağıda "Metrikler"); bekçi oradan okur. Açığı core'un 5 dakikalık eşitleme
+  turu kapatır (ADR-0071 sapma 4 ve 12).
 - Bağlantı alarm sürerken koparsa (broker alarmı çözmek için yeniden
   başlatıldıysa, ağ kesildiyse) bloklu durum o bağlantıyla birlikte biter;
   sonraki olay yeni bağlantıdan gider.
@@ -116,8 +147,32 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
   bloklanmışken Admin API kullanıcı güncellemesinin (katalog olayı, kaydın
   `REGISTER`'ıyla aynı yayın yolu) 2 sn'nin altında yanıtlandığını ölçer.
   Bloklu aşamada alarmın açıldığını (`/api/nodes` `mem_alarm`) ve sağlayıcının
-  bloklu bağlantıyı görüp olayı düşürdüğünü (Keycloak günlüğü) denetler; broker
-  dönünce yayının sürdüğünü doğrular.
+  bloklu bağlantıyı görüp olayı düşürdüğünü (Keycloak günlüğü) ve
+  `/metrics`'te `reason="blocked"` sayacının arttığını denetler; broker dönünce
+  yayının sürdüğünü doğrular.
+
+## Metrikler (3.4.0)
+
+Sağlayıcı sayılarını Keycloak'ın kendi metriklerine verir (Micrometer, Keycloak'ın
+genel kaydı; imajda `KC_METRICS_ENABLED=true`). Yönetim arayüzündedir:
+`http://127.0.0.1:9000/metrics`, konteynerin içinden; yönetim portu Traefik'e
+bağlı değildir, dışarıdan okunmaz. Etiketler sabit sözcüklerdir: olay, routing
+key, realm ya da kişi yoktur. Sayaçlar düğüm başınadır, Keycloak yeniden
+başlayınca 0'dan başlar (Prometheus sayacı; artış `increase()` ile okunur).
+
+| Metrik | Tür | Anlamı |
+|---|---|---|
+| `keycloak_to_rabbitmq_events_dropped_total{reason}` | sayaç | Düşen olaylar. `reason`: `queue_full` (1000'lik kuyruk dolu), `blocked` (broker kaynak alarmıyla engelliyor), `no_connection` (bağlantı yok ya da yeniden deneme aralığında), `publish_failed` (yayın hata verdi), `stopping` (Keycloak dururken). Her neden açılıştan beri 0'la durur. |
+| `keycloak_to_rabbitmq_events_published_total` | sayaç | Broker'a verilen olaylar. |
+| `keycloak_to_rabbitmq_queued_events` | gösterge | Şu an kuyrukta bekleyen olaylar. |
+| `keycloak_to_rabbitmq_blocked` | gösterge | Broker yayını engellerken 1. |
+
+**Alarm eşiği:** `keycloak_to_rabbitmq_events_dropped_total` herhangi bir
+nedenle artarsa (`stopping` hariç: Keycloak'ın kendi yeniden başlatması) uyarı;
+her düşüş kayıp bir olaydır, eşitleme turu kapatsa da sayısı ve süresi bilinmeli.
+Bekçi: `ops/wizards/rabbitmq/watch/skylab-rabbitmq-watch.sh` (15 dakikada bir;
+`KEYCLOAK_SERVICE` ayarlıysa düğümlerin `/metrics`'ini konteynerin içinden okur).
+WARN'sız kayıplar (yukarıda) bu sayaçta da yoktur.
 
 ## Ayarlar (`KK_TO_RMQ_*`)
 
@@ -191,7 +246,9 @@ sağlayıcı bağlantı bile açmaz.
 
 ## Testler
 
-- `rabbitmq-provider` birim testleri (imaj derlemesinde koşar): katalog,
+- `rabbitmq-provider` birim testleri (imaj derlemesinde koşar): CloudEvents
+  başlıkları ve `asyncapi.json`'daki her örneğin birebir üretilmesi
+  (`AsyncApiContractTest`, örnekler bütün kataloğu kapsar), katalog,
   daraltma, boş liste, hata olayları, gövdenin alanları, `message-id`, admin
   temsilinin ve yazarının gitmemesi, geri alınan işlemde yayın olmaması;
   `GROUP DELETE` yayımlanır, `GROUP` `CREATE`/`UPDATE`/`ACTION` ve
@@ -201,10 +258,14 @@ sağlayıcı bağlantı bile açmaz.
   broker yeniden deneme aralığından önce denenmez, bloklu broker'a yayın yok,
   başarısız yayın kanalı yeniler, alarm sürerken kopan bağlantının yerine yenisi
   açılır, kapanış kuyruğu boşaltır, takılmış broker'da uzun beklemez ve
-  kapanıştan sonra açılan bağlantıyı hemen kapatır.
+  kapanıştan sonra açılan bağlantıyı hemen kapatır; her düşüş nedeniyle sayılır.
+  Metrikler (`RabbitMqMetricsTest`): her neden açılışta 0'la Prometheus
+  çıktısında, düşüş nedeninin sayacını artırır, çıktıda routing key, realm ya da
+  kişi yok, kapanışta sayaçlar kayıttan çıkar.
 - `tests/run-integration.sh` RabbitMQ sözleşmesi (her grup): realm güncellemesi
   yayımlanmaz, Admin API'siyle açılan kullanıcı tek bir `USER CREATE` mesajı
   olarak gelir; gövde yalnız kimlik, `message-id` olay deposundaki kimlik,
+  `cloudEvents_*` başlıkları (ikili kip),
   adres/ad/IP yok; alt grup açılıp adı değiştirilince kuyruk boş kalır, realm'in
   admin olay kaydı kapalıyken silinen alt grup tek bir `GROUP.DELETE`
   (`resourcePath` = `groups/<silinen id>`) olarak gelir; kanal sızıntısı yok.

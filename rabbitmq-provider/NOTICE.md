@@ -22,3 +22,17 @@ handshake and channel RPC timeouts, no automatic recovery (the publisher
 reconnects itself, not sooner than every 5 s), and a 2 s drain when Keycloak
 stops.
 
+3.4.0 (ADR-0071, 2026-12-04 addendum) publishes every message as a CloudEvent
+1.0 in the binary content mode of the CloudEvents AMQP binding: the body is
+unchanged (the event's data), the AMQP content-type is its `datacontenttype`
+and the attributes are `cloudEvents_*` headers (`specversion`, `id`, `source`
+= the realm's issuer, a reverse-DNS `type` under `com.yildizskylab.keycloak.`,
+`time`, `subject`, `dataschema`). The contract is `asyncapi.json`. The AMQP
+content-encoding (a content coding such as gzip, not a charset) is no longer
+set.
+
+3.4.0 also counts every dropped event by reason on Keycloak's metrics
+(Micrometer, management interface `/metrics`):
+`keycloak_to_rabbitmq_events_dropped_total{reason}`,
+`keycloak_to_rabbitmq_events_published_total`,
+`keycloak_to_rabbitmq_queued_events` and `keycloak_to_rabbitmq_blocked`.

@@ -61,6 +61,7 @@ class ProblemTest {
                 Problems.credentialNotFound(), Problems.invalidName("firstName"), Problems.nameLocked(),
                 Problems.invalidUsername(), Problems.usernameTaken(),
                 Problems.usernameCooldown(10, "2026-09-21T00:00:00Z"), Problems.unmanagedAttributesEnabled(),
+                Problems.emailClubDomain(), Problems.primaryClubDomain(), Problems.protectedAttributeEditable(),
                 Problems.internalError());
         for (Problem problem : catalogue) {
             assertTrue(problem.code().matches("^[a-z_]+$"), problem.code());

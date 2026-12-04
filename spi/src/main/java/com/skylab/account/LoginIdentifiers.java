@@ -13,14 +13,20 @@ import java.util.Map;
 /**
  * Which person the username field of the login form names (K4). A person signs in with the
  * password and any one of: the username, the Primary e-mail (Keycloak {@code email}), the
- * School e-mail of a Verified YTÜ account, or a proven Personal e-mail (CONTEXT, Primary
- * e-mail: "Either address signs in").
+ * School e-mail of a Verified YTÜ account, a proven Personal e-mail (CONTEXT, Primary
+ * e-mail: "Either address signs in") or the Club e-mail SkyMail wrote (CONTEXT, Club e-mail;
+ * ADR-0100's addendum of 2026-12-03).
  *
  * <p>Only proven addresses are identifiers, by the same rules the rest of this extension uses:
  * {@code schoolEmail} counts only while the person has the YTÜ Microsoft link
  * ({@link AccountRequest#isVerifiedYtu}), {@code personalEmail} only while it carries the stamp
  * of its proof ({@link IdentityResource#isPersonalEmailVerified}). A pending Personal e-mail
  * never reaches the attribute: it waits in the single-use store until its code is confirmed.
+ * {@code clubEmail} counts only as a Club e-mail ({@link ClubEmail#address}: lowercase ASCII,
+ * exactly the club's domain), typed and stored alike, and never on a service account. Whom the
+ * identifier names is all this decides: the password form, "Şifremi unuttum" and the Login code
+ * then mail only the person's Primary e-mail (or a Verified YTÜ account's School e-mail), never the
+ * address that was typed.
  *
  * <p>Every route is always asked, so an input that names two different people is recognised
  * even when one route alone would pick one of them; the form then answers exactly as for an
@@ -102,7 +108,9 @@ public final class LoginIdentifiers {
             String address = PersonalEmailProof.normalise(identifier);
             List<UserModel> school = candidates(users, realm, IdentityResource.SCHOOL_EMAIL_ATTRIBUTE, address);
             List<UserModel> personal = candidates(users, realm, IdentityResource.PERSONAL_EMAIL_ATTRIBUTE, address);
-            if (school == null || personal == null) {
+            String club = ClubEmail.address(address);
+            List<UserModel> clubHolders = club == null ? List.of() : candidates(users, realm, ClubEmail.ATTRIBUTE, club);
+            if (school == null || personal == null || clubHolders == null) {
                 return new Ambiguous();
             }
             for (UserModel candidate : school) {
@@ -114,6 +122,12 @@ public final class LoginIdentifiers {
             for (UserModel candidate : personal) {
                 if (holds(candidate, IdentityResource.PERSONAL_EMAIL_ATTRIBUTE, address)
                         && IdentityResource.isPersonalEmailVerified(candidate)) {
+                    add(people, candidate);
+                }
+            }
+            for (UserModel candidate : clubHolders) {
+                if (club.equals(ClubEmail.of(candidate.getFirstAttribute(ClubEmail.ATTRIBUTE)))
+                        && candidate.getServiceAccountClientLink() == null) {
                     add(people, candidate);
                 }
             }

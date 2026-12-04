@@ -87,7 +87,6 @@ final class RabbitMqEventListenerProvider implements EventListenerProvider {
                 .messageId(id)
                 .timestamp(time > 0 ? new Date(time) : null)
                 .contentType("application/json")
-                .contentEncoding(StandardCharsets.UTF_8.name())
                 .deliveryMode(2)
                 .headers(headers)
                 .build();

@@ -59,7 +59,7 @@ bağlamanın beklediği yer orası.
 | `cloudEvents_source` | Realm'in issuer adresi: `https://e.yildizskylab.com/realms/<realm>` (realm'in jetonlarındaki `iss`) |
 | `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`) |
 | `cloudEvents_time` | Olay zamanı, RFC 3339, UTC |
-| `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`) |
+| `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP` gelince `users/<id>/groups/<id>`) |
 | `cloudEvents_dataschema` | `tag:yildizskylab.com,2026:schema:keycloak.user-event:1` ya da `…:keycloak.admin-event:1` (son sayı şema sürümü) |
 
 Sözleşme makinece okunur: [`rabbitmq-provider/asyncapi.json`](../rabbitmq-provider/asyncapi.json)
@@ -105,7 +105,9 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
   `AdminEvent.getId()`): olay deposunda (`GET …/events`, `…/admin-events`)
   aynı kimlikle durur. Kimliksiz gelen olaya yeni bir UUID verilir.
 - **AMQP özellikleri:** `message-id` = `id`, `app-id` = `Keycloak`,
-  `content-type` = `application/json`, `delivery-mode` = 2 (kalıcı),
+  `content-type` = `application/json` (JSON UTF-8'dir; `content-encoding` yazılmaz:
+  o alan gzip gibi bir içerik kodlaması içindir, 3.3.0'daki `UTF-8` kayıtlı bir kodlama
+  değildi), `delivery-mode` = 2 (kalıcı),
   `timestamp` = olay zamanı, `headers` = yukarıdaki `cloudEvents_*`. Tüketici
   tekrarı bu kimlikle eler.
 - Yayın Keycloak işlemi commit edildikten sonra, giden kutusu ve publisher

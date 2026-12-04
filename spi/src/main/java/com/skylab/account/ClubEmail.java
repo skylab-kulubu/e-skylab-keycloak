@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * ({@link LoginIdentifiers}), never a Primary e-mail, and no account mail goes to it. The one
  * exception: an account whose Primary e-mail is still on the club's domain (from before this rule)
  * gets its account mail there, as a Primary e-mail, until it moves it at its next sign-in
- * ({@link ClubPrimaryChange}, ortak-kutu 36).
+ * ({@link ClubPrimaryChange}).
  *
  * <p>The club's domain is {@value #DOMAIN_ENV} (default {@value #DEFAULT_DOMAIN}). Two questions,
  * two strictnesses:

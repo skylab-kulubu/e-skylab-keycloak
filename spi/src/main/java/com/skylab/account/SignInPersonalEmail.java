@@ -115,7 +115,17 @@ final class SignInPersonalEmail {
         this.logName = logName;
     }
 
-    /** "Kod gönder": the same address rule as Account center, the budgets, then the code by mail. */
+    /**
+     * "Kod gönder": the same address rule as Account center, the budgets, then the code by mail.
+     *
+     * <p>The order of the refusals: the person's Primary e-mail itself ({@code own_address}); then
+     * the university's and the club's domain, whoever's address it is, so a School e-mail typed here
+     * gets the same answer as any other school address; then a Personal e-mail the person already
+     * proved ({@link #isProvenPersonal}). A Personal e-mail that is on the account but was never proved
+     * (a record without {@code personalEmailVerifiedAt}) gets its code: proving it is what this page is
+     * for. In the first-login offer the Primary e-mail is the School e-mail and there is no Personal
+     * e-mail yet ({@link PersonalEmailOffer#due}), so its answers are the same in either order.
+     */
     Next send(RequiredActionContext context, String typed) {
         KeycloakSession session = context.getSession();
         RealmModel realm = context.getRealm();
@@ -128,7 +138,7 @@ final class SignInPersonalEmail {
                 || !PersonalEmailVerification.isValidAddress(session, address)) {
             return Next.page(Stage.ADDRESS, address, Problem.INVALID_ADDRESS, null);
         }
-        if (address.equalsIgnoreCase(user.getEmail()) || PersonalEmailVerification.isOwnAddress(user, address)) {
+        if (address.equalsIgnoreCase(user.getEmail())) {
             return Next.page(Stage.ADDRESS, address, Problem.OWN_ADDRESS, null);
         }
         // Before the budgets: it says nothing about other accounts.
@@ -137,6 +147,9 @@ final class SignInPersonalEmail {
         }
         if (ClubEmail.isClubDomain(address)) {
             return Next.page(Stage.ADDRESS, address, Problem.CLUB_DOMAIN, null);
+        }
+        if (isProvenPersonal(user, address)) {
+            return Next.page(Stage.ADDRESS, address, Problem.OWN_ADDRESS, null);
         }
         // Charged before the address is looked up, as Account center charges its budget before
         // saying that another account uses it: every probe costs a mail's worth.
@@ -226,6 +239,16 @@ final class SignInPersonalEmail {
         PersonalEmailVerification.prove(user, address, Time.currentTime());
         discard(context);
         return Next.provenAddress(address);
+    }
+
+    /** Whether the address is the person's Personal e-mail and it was proved: nothing left to prove. */
+    static boolean isProvenPersonal(UserModel user, String address) {
+        return address.equalsIgnoreCase(trimmed(user.getFirstAttribute(IdentityResource.PERSONAL_EMAIL_ATTRIBUTE)))
+                && IdentityResource.isPersonalEmailVerified(user);
+    }
+
+    private static String trimmed(String value) {
+        return value == null ? null : value.trim();
     }
 
     /** This session's code, if one is waiting. */

@@ -27,7 +27,7 @@ import org.keycloak.sessions.AuthenticationSessionModel;
  * board reads. No address there becomes a Primary e-mail any more (ADR-0100's addendum of
  * 2026-12-03, decision 7); an account that had one before the rule keeps its value and meets this
  * page at its next sign-in, before every other page, and cannot go on until the Primary e-mail is off
- * the club's domain (ortak-kutu 36, Microsoft's "update your security info" interrupt).
+ * the club's domain (Microsoft's "update your security info" interrupt).
  *
  * <p>The page offers the person's own addresses that Account center would let them choose
  * ({@link EmailResource#choosePrimary} gives {@code APPLY}): the School e-mail of a Verified YTÜ

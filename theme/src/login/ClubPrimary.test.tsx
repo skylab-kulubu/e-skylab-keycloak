@@ -40,7 +40,6 @@ describe("the club-domain Primary e-mail step (sky-club-primary.ftl)", () => {
     expect(form).toHaveAttribute("method", "post");
     const school = container.querySelector('button[name="sky-club-primary-action"][value="school"]');
     expect(school).toHaveTextContent("Okul e-postanı kullan: ada.lovelace@std.yildiz.edu.tr");
-    expect(school).toHaveAttribute("formnovalidate");
     const personal = container.querySelector('button[name="sky-club-primary-action"][value="personal"]');
     expect(personal).toHaveTextContent("Kişisel e-postanı kullan: ada.lovelace@example.org");
     expect(container.querySelector("#sky-club-primary-or-new")).toHaveTextContent("Ya da yeni bir kişisel e-posta ekle.");
@@ -54,8 +53,36 @@ describe("the club-domain Primary e-mail step (sky-club-primary.ftl)", () => {
     expect(container.querySelector('button[name="cancel-aia"]')).toBeNull();
     expect(container.textContent).not.toContain("Şimdilik geç");
     expect(form?.textContent).not.toContain("yildizskylab.com");
+    expect(container.querySelector("#kc-club-primary-choices-form")?.textContent).not.toContain("yildizskylab.com");
     expect(container.querySelector("#sky-club-primary-error")).toBeNull();
     expect(document.title).toBe("Birincil e-postanı değiştir · SKY LAB");
+  });
+
+  it("sends the code on Enter in the address field, never a choice", async () => {
+    const { container } = await renderClubPrimary({});
+
+    const address = container.querySelector<HTMLInputElement>("input#sky-club-primary-address");
+    const form = address?.form;
+    expect(form?.id).toBe("kc-club-primary-form");
+    // Enter submits the field's form with its first submit button (HTML's implicit submission).
+    const first = form?.querySelector('button[type="submit"], input[type="submit"]');
+    expect(first).toHaveAttribute("name", "sky-club-primary-action");
+    expect(first).toHaveAttribute("value", "send");
+    expect(form?.querySelector('[value="school"], [value="personal"]')).toBeNull();
+
+    const choices = container.querySelector("form#kc-club-primary-choices-form");
+    expect(choices).toHaveAttribute("method", "post");
+    expect(choices?.getAttribute("action")).toBe(form?.getAttribute("action"));
+    expect(choices?.querySelector('button[value="school"]')).not.toBeNull();
+    expect(choices?.querySelector('button[value="personal"]')).not.toBeNull();
+    expect(choices?.querySelector("input")).toBeNull();
+  });
+
+  it("verifies the code on Enter in the code field", async () => {
+    const { container } = await renderClubPrimary(getClubPrimaryPreview("code"));
+
+    const form = container.querySelector<HTMLInputElement>("input#sky-club-primary-code")?.form;
+    expect(form?.querySelector('button[type="submit"]')).toHaveAttribute("value", "verify");
   });
 
   it("offers only the address field when there is nothing to choose", async () => {
@@ -64,6 +91,7 @@ describe("the club-domain Primary e-mail step (sky-club-primary.ftl)", () => {
     expect(container.querySelector('button[value="school"]')).toBeNull();
     expect(container.querySelector('button[value="personal"]')).toBeNull();
     expect(container.querySelector("#sky-club-primary-or-new")).toBeNull();
+    expect(container.querySelector("#kc-club-primary-choices-form")).toBeNull();
     expect(container.querySelector("input#sky-club-primary-address")).not.toBeNull();
     expect(container.querySelector('button[value="send"]')).toHaveClass("sl-legacy-submit");
   });

@@ -133,7 +133,7 @@ PERSONAL_EMAIL_OFFER=${KEYCLOAK_PERSONAL_EMAIL_OFFER:-keep}
 STAY_SIGNED_IN_ACTION=sky-stay-signed-in
 STAY_SIGNED_IN_NAME='SKY LAB stay signed in (after a YTÜ login)'
 STAY_SIGNED_IN=${KEYCLOAK_STAY_SIGNED_IN:-keep}
-# ortak-kutu 36 (ADR-0100's addendum of 2026-12-03, decision 7): an account whose Primary e-mail is
+# ADR-0100's addendum of 2026-12-03, decision 7: an account whose Primary e-mail is
 # on the club's domain (yildizskylab.com and its subdomains) meets the SPI's required action
 # sky-club-primary at its next sign-in, before every other page ("Birincil e-postanı değiştir"; no
 # skip): the School or Personal e-mail, or a new Personal e-mail proven with a code, becomes the
@@ -2230,7 +2230,7 @@ reconcile_stay_signed_in() {
   fi
 }
 
-# ortak-kutu 36: the realm's required action sky-club-primary (see CLUB_PRIMARY above). With on it also
+# The realm's required action sky-club-primary (see CLUB_PRIMARY above). With on it also
 # runs before every other required action of the realm, enabled or not (Keycloak runs a sign-in's
 # required actions by priority, the user's and the session's together): its priority goes below the
 # lowest of the others and is read back. keep only reports when it does not come first.
@@ -5576,7 +5576,7 @@ if [[ $RECONCILE_ONLY == broker-flows ]]; then
   fi
   exit 0
 fi
-# ortak-kutu 36: the club-domain Primary e-mail step alone (sandbox first, runbook §38).
+# The club-domain Primary e-mail step alone (sandbox first, runbook §38).
 if [[ $RECONCILE_ONLY == club-primary ]]; then
   reconcile_club_primary_change
   printf 'Club-domain Primary e-mail step is reconciled.\n'

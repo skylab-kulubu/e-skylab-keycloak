@@ -55,7 +55,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * The club-domain Primary step (ortak-kutu 36) against mocked Keycloak models, an in-memory
+ * The club-domain Primary step against mocked Keycloak models, an in-memory
  * single-use store and a mail provider that keeps the codes it was handed. Keycloak running it before
  * every other required action, and the page on a real login, are tests/club-primary-change.sh's.
  */
@@ -408,6 +408,58 @@ class ClubPrimaryChangeTest {
 
         assertTrue(mailed.isEmpty());
         assertEquals(0, store.claimedSlots());
+    }
+
+    @Test
+    void aPersonalEmailOnTheAccountThatWasNeverProvedGetsItsCodeAndBecomesThePrimary() {
+        attributes.put(IdentityResource.PERSONAL_EMAIL_ATTRIBUTE, PERSONAL);
+
+        step.requiredActionChallenge(context);
+        assertNull(page.get(ClubPrimaryChange.PERSONAL_ATTRIBUTE), "an unproved Personal e-mail is not a choice");
+
+        post(ClubPrimaryChange.SEND, ClubPrimaryChange.ADDRESS_PARAM, "ADA@Example.org");
+        assertEquals("code", page.get(ClubPrimaryChange.STAGE_ATTRIBUTE), "not refused as the person's own");
+        assertNull(page.get(ClubPrimaryChange.ERROR_ATTRIBUTE));
+        String code = lastCodeTo(PERSONAL);
+        assertTrue(code != null && code.matches("^[0-9]{6}$"));
+
+        post(ClubPrimaryChange.VERIFY, ClubPrimaryChange.CODE_PARAM, code);
+
+        assertTrue(IdentityResource.isPersonalEmailVerified(user));
+        assertEquals(PERSONAL, attributes.get(IdentityResource.PERSONAL_EMAIL_ATTRIBUTE));
+        assertEquals(PERSONAL, email);
+        assertTrue(emailVerified);
+        verify(context).success();
+    }
+
+    @Test
+    void aProvedPersonalEmailTypedAgainIsTheirOwnAndCostsNothing() {
+        provenPersonal(PERSONAL);
+
+        post(ClubPrimaryChange.SEND, ClubPrimaryChange.ADDRESS_PARAM, " Ada@Example.ORG ");
+
+        assertEquals("own_address", page.get(ClubPrimaryChange.ERROR_ATTRIBUTE));
+        assertEquals("choose", page.get(ClubPrimaryChange.STAGE_ATTRIBUTE));
+        assertEquals(PERSONAL, page.get(ClubPrimaryChange.PERSONAL_ATTRIBUTE), "its button is right there");
+        assertTrue(mailed.isEmpty());
+        assertEquals(0, store.claimedSlots());
+    }
+
+    @Test
+    void theirOwnSchoolEmailTypedGetsTheAnswerOfEverySchoolAddress() {
+        linkYtu();
+        attributes.put(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE, SCHOOL);
+
+        post(ClubPrimaryChange.SEND, ClubPrimaryChange.ADDRESS_PARAM, "Ada.Lovelace@STD.Yildiz.EDU.TR");
+        assertEquals("email_school_domain", page.get(ClubPrimaryChange.ERROR_ATTRIBUTE));
+        assertEquals(SCHOOL, page.get(ClubPrimaryChange.SCHOOL_ATTRIBUTE), "the School e-mail stays a choice");
+
+        post(ClubPrimaryChange.SEND, ClubPrimaryChange.ADDRESS_PARAM, "baska.ogrenci@std.yildiz.edu.tr");
+        assertEquals("email_school_domain", page.get(ClubPrimaryChange.ERROR_ATTRIBUTE));
+
+        assertTrue(mailed.isEmpty());
+        assertEquals(0, store.claimedSlots());
+        assertEquals(CLUB, email);
     }
 
     @Test

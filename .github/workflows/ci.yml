@@ -609,7 +609,7 @@ jobs:
       - name: Re-authentication forwarded to Microsoft against a throwaway Keycloak
         run: bash tests/microsoft-reauthentication.sh
 
-  # A Primary e-mail on the club's domain (ortak-kutu 36): the SPI's required action sky-club-primary
+  # A Primary e-mail on the club's domain: the SPI's required action sky-club-primary
   # before every other page, no skip, the School, Personal or a new code-proven e-mail as the Primary
   # e-mail, and the reconciler's KEYCLOAK_CLUB_PRIMARY_CHANGE (keep, on, off) under the scoped
   # reconciler identity. Stock Keycloak image in dev mode with the SPI jar built from spi/ in the

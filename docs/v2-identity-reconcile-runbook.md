@@ -4933,7 +4933,7 @@ grup, bileşik rol ya da varsayılan rol taşımaz, öbür servis token'ları ta
 uygulayan koşu her şeyi uyarısız kurar, ikinci koşu 0 değişiklik ve 0 admin olayı.
 `tests/check-app-assignments-drift.sh` sapma alarmının üç role bakışını Keycloak'sız sınar.
 
-## 38. Birincil e-postası kulüp alan adında olan hesap: zorunlu değişim (ortak-kutu 36)
+## 38. Birincil e-postası kulüp alan adında olan hesap: zorunlu değişim
 
 ADR-0100'ün 2026-12-03 eki (karar 7): kulüp alan adı (`yildizskylab.com` ve alt alan adları,
 `ClubEmail.isClubDomain`) birincil e-posta olamaz. Kuraldan önce böyle kalmış hesapta değer silinmez;
@@ -4959,10 +4959,16 @@ Sayfa:
   Doğrulanmış YTÜ hesabının okul e-postası ve kanıtlı kişisel e-posta, ikisi de kulüp alan adı
   dışında. Seçilen adres Hesap Merkezi'nin yazımıyla (`PrimaryEmail.write`: kilit altında son
   sahiplik denetimi, `emailVerified=true`, `UPDATE_EMAIL` olayı) birincil olur, giriş sürer.
+  Seçenekler ayrı bir formdadır: adres alanında Enter kodu gönderir, kod alanında Enter doğrular;
+  Enter hiçbir zaman bir seçeneği seçmez.
 - Yeni kişisel e-posta: adres → 6 haneli kod; ilk YTÜ girişi önerisinin kuralları ve bütçeleri
   (`SignInPersonalEmail`: üniversite ve kulüp alan adı reddi, oturum başına 3, adres başına saatte 3,
   IP sınıfı 100, realm 200; başka hesabın adresi bütçe düşüldükten sonra `email_taken`). Doğru kodda
-  adres kanıtlı kişisel e-posta olur ve hemen birincil yapılır.
+  adres kanıtlı kişisel e-posta olur ve hemen birincil yapılır. Ret sırası: kişinin kendi birincili
+  `own_address`; üniversite ve kulüp alan adı kimin olursa olsun `email_school_domain` /
+  `email_club_domain` (kişinin kendi okul adresi de); kanıtlı kişisel e-postası `own_address`. Hesapta
+  duran ama hiç kanıtlanmamış kişisel e-posta (`personalEmailVerifiedAt` yok) reddedilmez, koduna
+  gider: kanıtlanınca birincil olur.
 - "Şimdilik geç" yok: başka her POST (`skip`, boş, `cancel-aia`) sayfayı yeniden gösterir. Kulüp
   adresi sayfada hiç görünmez (yazılan kulüp adresi de geri basılmaz).
 
@@ -4991,8 +4997,8 @@ adımı olarak (kayıt sonrası seçimler ve "açık kalsın mı?"dan sonra) ve 
 
 ### Üretim sırası
 
-1. SPI 1.31.0'ı ve yeni tema sayfasını taşıyan imaj yayımlanır. Tema değişti: yayın sihirbazının
-   Touch ID kapısı. İmaj ve bayraksız tam uzlaştırmalar adımı açmaz.
+1. SPI 1.31.0'ı ve yeni tema sayfasını taşıyan imaj yayımlanır. Tema değiştiği için yayın Touch ID
+   kapısından geçer. İmaj ve bayraksız tam uzlaştırmalar adımı açmaz.
 2. Sandbox önce, §22'deki operatör oturumuyla:
 
    ```bash
@@ -5019,9 +5025,10 @@ aynı kayıt).
 `tests/club-primary-change.sh` (CI'da `club-primary-change` işi): stok Keycloak dev kipinde, SPI jar'ı,
 üretimin User Profile'ı, Mailpit; sayfa SPI'nın yedek şablonudur. Sınananlar: `keep` kaydetmez,
 kulüp alanlı birincil sayfasız girer, bilinmeyen bayrak durur; `on` uzlaştırıcı kimliğiyle kaydeder,
-açar ve ilk sıraya koyar, ikinci `on` değiştirmez, geri itilince `keep` uyarır ve `on` düzeltir; parola
+açar ve ilk sıraya koyar, ikinci `on` değiştirmez, geri itilince `keep` uyarır ve `on` düzeltir;
+`on`'dan önce açılmış oturumun çerezle (parolasız SSO) girişi de sayfayı görür; parola
 girişinden sonra sayfa kişinin kendi `CONFIGURE_TOTP`'sinden önce gelir, kulüp adresini göstermez,
-atlama yok (`skip`, boş, `cancel-aia` POST'ları sayfayı geri getirir, birincil değişmez); okul e-postası
+seçenekler ayrı formdadır (adres formunun ilk düğmesi `send`, kod formununki `verify`), atlama yok (`skip`, boş, `cancel-aia` POST'ları sayfayı geri getirir, birincil değişmez); okul e-postası
 seçilince doğrulanmış birincil olur (`UPDATE_EMAIL`, `school` olayı), sonraki giriş sayfasız; kanıtlı
 kişisel e-posta seçilir, YTÜ bağı olmayan okul adresi sunulmaz; seçeneksiz kişide kulüp adresi
 reddedilir ve geri basılmaz, yeni adrese kod gider, doğru kod adresi kanıtlı kişisel ve birincil

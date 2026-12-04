@@ -144,7 +144,7 @@ describe("every Keycloak page renders inside the login page chrome", () => {
         "sky-club-primary.ftl",
         [
           "#kc-club-primary-form",
-          'button[name="sky-club-primary-action"][value="school"]',
+          '#kc-club-primary-choices-form button[name="sky-club-primary-action"][value="school"]',
           'button[name="sky-club-primary-action"][value="personal"]',
           'input#sky-club-primary-address[name="address"]',
           'button[name="sky-club-primary-action"][value="send"]'

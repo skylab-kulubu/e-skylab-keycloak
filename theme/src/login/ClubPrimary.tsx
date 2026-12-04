@@ -25,12 +25,16 @@ const errorKey = {
 } as const satisfies Record<ClubPrimaryError, string>;
 
 /**
- * "Birincil e-postanı değiştir" (the SPI's sky-club-primary required action, ortak-kutu 36): a person
- * whose Primary e-mail is on the club's domain picks another one before anything else. The choose
- * stage offers the School and the proven Personal e-mail the SPI hands over (each only when Account
- * center would apply it) and a field for a new Personal e-mail ("Kod gönder"); the code stage takes the
- * code mailed to it. There is no skip, and the club address is never on the page. The SPI decides the
- * stage, the choices and the error; the page only words them.
+ * "Birincil e-postanı değiştir" (the SPI's sky-club-primary required action): a person whose Primary
+ * e-mail is on the club's domain picks another one before anything else. The choose stage offers the
+ * School and the proven Personal e-mail the SPI hands over (each only when Account center would apply
+ * it) and a field for a new Personal e-mail ("Kod gönder"); the code stage takes the code mailed to it.
+ * There is no skip, and the club address is never on the page. The SPI decides the stage, the choices
+ * and the error; the page only words them.
+ *
+ * The choices are a form of their own: Enter in a field submits the field's form with its first submit
+ * button, so the address field's form holds only "Kod gönder" (and the code field's "Doğrula"), and
+ * Enter never chooses an address the person did not pick.
  */
 export default function ClubPrimary(props: ClubPrimaryProps) {
   const { kcContext, i18n } = props;
@@ -56,6 +60,30 @@ export default function ClubPrimary(props: ClubPrimaryProps) {
       title={title}
       description={msgStr("clubPrimaryDescription")}
     >
+      {hasChoices && (
+        <>
+          <form
+            id="kc-club-primary-choices-form"
+            className="sl-club-primary__choices"
+            action={kcContext.url.loginAction}
+            method="post"
+          >
+            {school && (
+              <button className="sl-legacy-submit" type="submit" name="sky-club-primary-action" value="school">
+                {msgStr("clubPrimaryUseSchool", school)}
+              </button>
+            )}
+            {personal && (
+              <button className="sl-legacy-submit" type="submit" name="sky-club-primary-action" value="personal">
+                {msgStr("clubPrimaryUsePersonal", personal)}
+              </button>
+            )}
+          </form>
+          <p id="sky-club-primary-or-new" className="sl-personal-email-offer__note sl-club-primary__or">
+            {msgStr("clubPrimaryOrNew")}
+          </p>
+        </>
+      )}
       <form
         id="kc-club-primary-form"
         className="sl-personal-email-offer sl-club-primary"
@@ -66,25 +94,6 @@ export default function ClubPrimary(props: ClubPrimaryProps) {
           <p id="sky-club-primary-code-sent" className="sl-personal-email-offer__sent">
             {msgStr("clubPrimaryCodeSent", address, minutes)}
           </p>
-        )}
-        {hasChoices && (
-          <>
-            <div className="sl-club-primary__choices">
-              {school && (
-                <button className="sl-legacy-submit" type="submit" name="sky-club-primary-action" value="school" formNoValidate>
-                  {msgStr("clubPrimaryUseSchool", school)}
-                </button>
-              )}
-              {personal && (
-                <button className="sl-legacy-submit" type="submit" name="sky-club-primary-action" value="personal" formNoValidate>
-                  {msgStr("clubPrimaryUsePersonal", personal)}
-                </button>
-              )}
-            </div>
-            <p id="sky-club-primary-or-new" className="sl-personal-email-offer__note sl-club-primary__or">
-              {msgStr("clubPrimaryOrNew")}
-            </p>
-          </>
         )}
         <div className={error === undefined ? "sl-legacy-field" : "sl-legacy-field sl-legacy-field--error"}>
           <label htmlFor={fieldId}>

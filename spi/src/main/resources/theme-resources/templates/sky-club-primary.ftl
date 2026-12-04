@@ -1,7 +1,8 @@
-<#-- "Birincil e-postanı değiştir" (ortak-kutu 36, required action sky-club-primary) for a login theme
-     without its own page; the SKY LAB login theme draws it in its own design. The texts are this
-     extension's messages (theme-resources/messages). There is no skip, and the club address is never
-     on the page. -->
+<#-- "Birincil e-postanı değiştir" (required action sky-club-primary) for a login theme without its own
+     page; the SKY LAB login theme draws it in its own design. The texts are this extension's messages
+     (theme-resources/messages). There is no skip, and the club address is never on the page. The
+     choices are a form of their own, so Enter in the address field sends the code (the first submit
+     button of the field's form) and never chooses an address. -->
 <#import "template.ftl" as layout>
 <@layout.registrationLayout displayMessage=false; section>
     <#if section = "header">
@@ -12,6 +13,21 @@
             <div id="sky-club-primary-error" data-sky-club-primary-error="${skyClubPrimaryError}" class="${properties.kcAlertClass!} pf-m-danger" role="alert">
                 <span class="${properties.kcAlertTitleClass!}">${msg("clubPrimaryError." + skyClubPrimaryError, (skyClubPrimaryAttemptsLeft!""))}</span>
             </div>
+        </#if>
+        <#if (skyClubPrimaryStage!"choose") != "code" && ((skyClubPrimarySchool!"")?has_content || (skyClubPrimaryPersonal!"")?has_content)>
+            <form id="kc-club-primary-choices-form" action="${url.loginAction}" method="post">
+                <div class="${properties.kcFormButtonsWrapperClass!}">
+                    <#if (skyClubPrimarySchool!"")?has_content>
+                        <button type="submit" name="sky-club-primary-action" value="school"
+                                class="${properties.kcButtonClass!} ${properties.kcButtonPrimaryClass!} ${properties.kcButtonBlockClass!}">${msg("clubPrimaryUseSchool", skyClubPrimarySchool)}</button>
+                    </#if>
+                    <#if (skyClubPrimaryPersonal!"")?has_content>
+                        <button type="submit" name="sky-club-primary-action" value="personal"
+                                class="${properties.kcButtonClass!} ${properties.kcButtonPrimaryClass!} ${properties.kcButtonBlockClass!}">${msg("clubPrimaryUsePersonal", skyClubPrimaryPersonal)}</button>
+                    </#if>
+                </div>
+            </form>
+            <p id="sky-club-primary-or-new" class="${properties.kcFormHelperTextClass!}">${msg("clubPrimaryOrNew")}</p>
         </#if>
         <form id="kc-club-primary-form" action="${url.loginAction}" method="post">
             <#if (skyClubPrimaryStage!"choose") == "code">
@@ -28,19 +44,6 @@
                             class="${properties.kcButtonClass!} ${properties.kcButtonDefaultClass!} ${properties.kcButtonBlockClass!}">${msg("clubPrimaryChange")}</button>
                 </div>
             <#else>
-                <#if (skyClubPrimarySchool!"")?has_content || (skyClubPrimaryPersonal!"")?has_content>
-                    <div class="${properties.kcFormButtonsWrapperClass!}">
-                        <#if (skyClubPrimarySchool!"")?has_content>
-                            <button type="submit" name="sky-club-primary-action" value="school" formnovalidate
-                                    class="${properties.kcButtonClass!} ${properties.kcButtonPrimaryClass!} ${properties.kcButtonBlockClass!}">${msg("clubPrimaryUseSchool", skyClubPrimarySchool)}</button>
-                        </#if>
-                        <#if (skyClubPrimaryPersonal!"")?has_content>
-                            <button type="submit" name="sky-club-primary-action" value="personal" formnovalidate
-                                    class="${properties.kcButtonClass!} ${properties.kcButtonPrimaryClass!} ${properties.kcButtonBlockClass!}">${msg("clubPrimaryUsePersonal", skyClubPrimaryPersonal)}</button>
-                        </#if>
-                    </div>
-                    <p id="sky-club-primary-or-new" class="${properties.kcFormHelperTextClass!}">${msg("clubPrimaryOrNew")}</p>
-                </#if>
                 <div class="${properties.kcFormGroupClass!}">
                     <label for="sky-club-primary-address" class="${properties.kcLabelClass!}">${msg("clubPrimaryAddressLabel")}</label>
                     <input id="sky-club-primary-address" name="address" type="email" autocomplete="email" maxlength="255"

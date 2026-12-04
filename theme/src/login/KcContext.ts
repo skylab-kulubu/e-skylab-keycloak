@@ -32,7 +32,7 @@ export type KcContextExtensionPerPage = {
     skyOfferAttemptsLeft?: string;
     skyOfferCodeMinutes?: string;
   };
-  // Rendered by the SPI's sky-club-primary required action (ortak-kutu 36): a Primary e-mail on the
+  // Rendered by the SPI's sky-club-primary required action: a Primary e-mail on the
   // club's domain is changed before anything else. The stage (choose, code), the offered School and
   // Personal e-mail, the typed address (never a club address), the error, the tries left, the minutes.
   "sky-club-primary.ftl": {

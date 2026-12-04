@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Real-Keycloak contract for the step that moves a Primary e-mail off the club's domain (ortak-kutu
-# 36, ADR-0100's addendum of 2026-12-03, decision 7): the SPI's required action sky-club-primary and
+# Real-Keycloak contract for the step that moves a Primary e-mail off the club's domain (ADR-0100's
+# addendum of 2026-12-03, decision 7): the SPI's required action sky-club-primary and
 # the reconciler's switch (config/reconcile-account-center.sh, KEYCLOAK_CLUB_PRIMARY_CHANGE, the
 # operator step KEYCLOAK_RECONCILE_ONLY=club-primary). Stand-alone like tests/ytu-first-login.sh: the
 # stock Keycloak image this repository builds on (the Dockerfile's KEYCLOAK_IMAGE) in dev mode with
@@ -17,9 +17,11 @@
 #   - on, under an identity with exactly the reconciler's realm-management roles, registers and enables
 #     the action (defaultAction false) and puts it before every other required action; a second on
 #     changes nothing; moved behind another, keep warns and on puts it first again;
+#   - an SSO sign-in (the session cookie of a sign-in from before on, no password) meets the page too;
 #   - a person with a club-domain Primary e-mail sees the page after the password, before a required
 #     action the person already had (Keycloak's CONFIGURE_TOTP); the page never shows the club address,
-#     offers the School e-mail of the Verified YTÜ account, has no skip, and a POST of "skip", of no
+#     offers the School e-mail of the Verified YTÜ account in a form of its own (Enter in the address
+#     field sends the code, Enter in the code field verifies it), has no skip, and a POST of "skip", of no
 #     choice or of Keycloak's cancel-aia shows it again with the Primary e-mail unchanged; choosing the
 #     School e-mail makes it the verified Primary e-mail (an UPDATE_EMAIL event, the step's
 #     sky_club_primary=school event), the next page is the TOTP set-up, and the next sign-in has no
@@ -227,6 +229,14 @@ sign_in() {
     --data-urlencode "password=$PASSWORD" --data-urlencode credentialId=
 }
 
+# The value of the first submit button of the page's form whose id is $1: what Enter in one of the
+# form's fields submits (HTML's implicit submission).
+first_button_value() {
+  tr '\n' ' ' <<<"$BODY" | sed -n "s/.*<form[^>]*id=\"$1\"//p" | sed 's#</form>.*##' \
+    | grep -Eo '<button[^>]*type="submit"[^>]*>' | head -n 1 | grep -Eo 'value="[^"]*"' \
+    | sed -e 's/^value="//' -e 's/"$//' || true
+}
+
 on_step() {
   [[ $LANDED == page ]] && grep -q "id=\"$FORM\"" <<<"$BODY"
 }
@@ -397,6 +407,16 @@ expect_quiet "$output" 'keep after on changed something'
 printf '    on registers and enables it first (reconciler identity); second runs change nothing; moved, keep warns and on repairs\n'
 
 # ---------------------------------------------------------------------------------------------------
+stage 'an SSO sign-in without a password'
+# The browser of the keep stage still holds its session cookie: the application's next sign-in is
+# Keycloak's cookie authenticator alone, and the step comes all the same.
+JAR="$STATE_DIR/keep.cookies"
+follow "$JAR" "$(auth_url)"
+expect_step 'an SSO sign-in'
+user_json "$keep_person" | jq -e '.email == "cp.keep@yildizskylab.com"' >/dev/null || fail 'the SSO sign-in changed the Primary e-mail'
+printf '    an SSO sign-in (session cookie, no password) meets the page\n'
+
+# ---------------------------------------------------------------------------------------------------
 stage 'School e-mail: before every other required action, no skip'
 school_person=$(person cp-okul cp.okul@yildizskylab.com schoolEmail=CP.Okul@STD.Yildiz.edu.tr)
 kcadm create "users/$school_person/federated-identity/OBS" -r "$REALM" \
@@ -409,6 +429,9 @@ grep -q 'name="sky-club-primary-action" value="school"' <<<"$BODY" || fail 'the 
 grep -q 'cp.okul@std.yildiz.edu.tr' <<<"$BODY" || fail 'the page does not name the School e-mail'
 if grep -q 'value="personal"' <<<"$BODY"; then fail 'a Personal e-mail the person does not have is offered'; fi
 if grep -Eq 'value="skip"|name="cancel-aia"' <<<"$BODY"; then fail 'the page offers a skip'; fi
+grep -q 'id="kc-club-primary-choices-form"' <<<"$BODY" || fail 'the choices are not a form of their own'
+[[ $(first_button_value "$FORM") == send ]] \
+  || fail "Enter in the address field would submit '$(first_button_value "$FORM")', not send"
 post_step --data-urlencode sky-club-primary-action=skip
 expect_step 'a POST of skip'
 post_step --data-urlencode address=
@@ -429,7 +452,7 @@ kcadm get events -r "$REALM" -q type=UPDATE_EMAIL -q "user=$school_person" -c \
 kcadm update "users/$school_person" -r "$REALM" -s 'requiredActions=[]' >/dev/null
 sign_in school-again cp.okul@std.yildiz.edu.tr
 [[ $LANDED == app ]] || fail "the next sign-in still has a page ($(page_summary))"
-printf '    the page before CONFIGURE_TOTP, no club address, no skip (skip, empty, cancel-aia); School e-mail chosen; next sign-in has no page\n'
+printf '    the page before CONFIGURE_TOTP, no club address, choices in their own form (Enter sends the code), no skip (skip, empty, cancel-aia); School e-mail chosen; next sign-in has no page\n'
 
 # ---------------------------------------------------------------------------------------------------
 stage 'proven Personal e-mail'
@@ -460,6 +483,8 @@ grep -q 'data-sky-club-primary-error="email_club_domain"' <<<"$BODY" || fail 'a 
 post_step --data-urlencode sky-club-primary-action=send --data-urlencode address=CP.Yeni@Example.ORG
 expect_step 'the code stage'
 grep -q 'name="code"' <<<"$BODY" || fail 'no code stage after Kod gönder'
+[[ $(first_button_value "$FORM") == verify ]] \
+  || fail "Enter in the code field would submit '$(first_button_value "$FORM")', not verify"
 user_json "$new_person" | jq -e '.email == "cp.yeni@yildizskylab.com" and ((.attributes.personalEmail // []) == [])' >/dev/null \
   || fail 'something was written before the code'
 code=$(mail_code cp.yeni@example.org)

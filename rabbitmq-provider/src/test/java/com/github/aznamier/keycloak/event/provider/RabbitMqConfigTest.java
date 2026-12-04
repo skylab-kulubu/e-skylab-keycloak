@@ -29,14 +29,15 @@ class RabbitMqConfigTest {
 
         assertEquals(List.of(EventType.REGISTER, EventType.UPDATE_EMAIL, EventType.UPDATE_PROFILE, EventType.DELETE_ACCOUNT),
                 List.copyOf(config.eventTypes()));
-        assertEquals(List.of("USER", "GROUP"), List.copyOf(config.adminResources()));
+        assertEquals(List.of("USER", "GROUP", "GROUP_MEMBERSHIP"), List.copyOf(config.adminResources()));
     }
 
     @Test
     void eachAdminResourceHasItsOwnOperations() {
         assertEquals(Map.of(
                         "USER", Set.of(OperationType.CREATE, OperationType.UPDATE, OperationType.DELETE),
-                        "GROUP", Set.of(OperationType.DELETE)),
+                        "GROUP", Set.of(OperationType.DELETE),
+                        "GROUP_MEMBERSHIP", Set.of(OperationType.CREATE, OperationType.DELETE)),
                 RabbitMqConfig.CATALOG_ADMIN_OPERATIONS);
         assertEquals(Map.of("USER", Set.of(OperationType.CREATE, OperationType.UPDATE, OperationType.DELETE)),
                 RabbitMqConfig.from(Map.of("admin_resources", "USER")::get).adminOperations());
@@ -47,7 +48,9 @@ class RabbitMqConfigTest {
         assertEquals(Set.of(EventType.REGISTER, EventType.UPDATE_EMAIL),
                 RabbitMqConfig.eventTypes(" register , UPDATE_EMAIL,LOGIN,REGISTER_ERROR,,NOT_A_TYPE "));
         assertEquals(Set.of("USER"), RabbitMqConfig.adminResources("user, REALM, CLIENT"));
-        assertEquals(Set.of("GROUP"), RabbitMqConfig.adminResources(" group ,GROUP_MEMBERSHIP"));
+        assertEquals(Set.of("GROUP"), RabbitMqConfig.adminResources(" group ,CLIENT_ROLE_MAPPING"));
+        assertEquals(Set.of("USER", "GROUP", "GROUP_MEMBERSHIP"),
+                RabbitMqConfig.adminResources("USER,GROUP, group_membership"));
     }
 
     @Test

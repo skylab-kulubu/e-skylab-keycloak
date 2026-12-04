@@ -1471,6 +1471,13 @@ stage_rabbitmq_provider_contract() {
   rabbit_api -X PUT -H 'content-type: application/json' \
     -d '{"type":"topic","durable":true,"auto_delete":false,"internal":false,"arguments":{}}' \
     http://localhost:15673/api/exchanges/%2F/keycloak.events >/dev/null
+  # 3.6.0: the catalog events of the earlier stages wait in the outbox, retried, while keycloak.events
+  # did not exist (the broker closed the channel, 404) or no queue took them (returned); they would
+  # reach this stage's queue now. The contract measures this stage's events only, so they go first
+  # (a DELETE waits for a pass in flight). In production keycloak.events is ops topology from the
+  # start and its alternate exchange takes what no queue binds.
+  "${COMPOSE[@]}" exec -T postgres psql -U keycloak -d keycloak -qtAc 'DELETE FROM sky_event_outbox' >/dev/null \
+    || fail 'the events of the earlier stages could not be cleared from the outbox'
   rabbit_api -X PUT -H 'content-type: application/json' \
     -d '{"durable":false,"auto_delete":true,"arguments":{}}' \
     http://localhost:15673/api/queues/%2F/keycloak-foundation-test >/dev/null

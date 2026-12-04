@@ -832,6 +832,11 @@ jobs:
   # takes about 20-28 minutes; timeouts are about 1.5 times that. The groups do not wait for the
   # theme job: they are the longest jobs of a full run, and behind the theme job they queued after
   # the short jobs (run 39262199516: 31 minutes before the first group started).
+  # 2026-12-05: roles-noop took 23 minutes (median of 19 full runs, up to 29), 12 of them the
+  # reconciliation session's parity (two whole reconciliations with a JVM per call, 5.5 minutes
+  # each); the parity now runs as the two session groups, so no group needs much over 15 minutes
+  # (spi 15, erasure 13, roles 11, login and login-rollback 9). The longest groups come first in
+  # the list: under a full queue (the organisation's 20 concurrent jobs) they get runners first.
   # Full runs (as candidate); every group tests candidate's bytes and records them in a receipt
   # that release.yml requires (of a full push, schedule or manual run).
   integration-group:
@@ -843,19 +848,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - group: erasure
-            timeout: 45
-          - group: roles
-            timeout: 45
           - group: roles-noop
-            # Also the whole reconciliation's dry run (ekip-yetkileri ticket 03): about 38 minutes.
-            timeout: 55
-          - group: login
-            timeout: 45
-          - group: login-rollback
-            timeout: 45
+            # Also the whole reconciliation's dry run (ekip-yetkileri ticket 03).
+            timeout: 40
           - group: spi
-            timeout: 45
+            timeout: 40
+          - group: session-apply
+            timeout: 35
+          - group: session-check
+            timeout: 35
+          - group: erasure
+            timeout: 35
+          - group: roles
+            timeout: 35
+          - group: login
+            timeout: 30
+          - group: login-rollback
+            timeout: 30
     timeout-minutes: ${{ matrix.timeout }}
     env:
       KEYCLOAK_TEST_IMAGE: e-skylab-keycloak-candidate:ci

@@ -254,7 +254,7 @@ Production compose'unun değişkenleri ([`.env.example`](.env.example)):
 | --- | --- | --- |
 | `KEYCLOAK_HOSTNAME` | Keycloak'ın genel adresi | `https://e.yildizskylab.com` |
 | `KEYCLOAK_IMAGE_DIGEST` | Yayımlanmış imajın manifest digest'i (`sha256:` öneki olmadan, 64 karakter) | `0123…cdef` |
-| `KEYCLOAK_PROXY_TRUSTED_ADDRESSES` | `X-Forwarded-*` başlıklarına güvenilen ters vekil IP'leri ya da CIDR'ları | `172.18.0.0/16` |
+| `KEYCLOAK_PROXY_TRUSTED_ADDRESSES` | `X-Forwarded-*` başlıklarına güvenilen ters vekil IP'leri ya da CIDR'ları | ters vekilin Docker ağındaki aralığı |
 | `KEYCLOAK_DB_HOST`, `KEYCLOAK_DB_PORT`, `KEYCLOAK_DB_NAME`, `KEYCLOAK_DB_SCHEMA` | Ortak PostgreSQL bağlantısı | `postgres`, `5432`, `keycloak`, `public` |
 | `KEYCLOAK_DB_USERNAME`, `KEYCLOAK_DB_PASSWORD` | Veritabanı kullanıcısı (parola sır deposundan) | `keycloak`, `<sır deposunda>` |
 | `ACCOUNT_CENTER_BASE_URL` | Hesap Merkezi'nin adresi | `https://my.yildizskylab.com` |

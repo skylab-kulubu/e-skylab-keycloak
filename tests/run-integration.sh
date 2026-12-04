@@ -1465,7 +1465,7 @@ rabbit_api() {
 # broker holds next to none; a provider that leaked one per event would hold dozens.
 stage_rabbitmq_provider_contract() {
   CURRENT_STAGE='RabbitMQ provider contract'
-  local attempt message_count channel_count provider_names user_uuid messages stored_id
+  local attempt message_count channel_count provider_names user_uuid messages stored_id connections
   local address=rabbitmq-contract@example.invalid
   rabbit_api -X PUT -H 'content-type: application/json' \
     -d '{"type":"topic","durable":true,"auto_delete":false,"internal":false,"arguments":{}}' \
@@ -1490,6 +1490,25 @@ stage_rabbitmq_provider_contract() {
     sleep 1
   done
   [[ ${message_count:-0} -gt 0 ]] || fail "RabbitMQ provider did not publish the Keycloak admin event"
+  # 3.5.0: Keycloak reaches the broker over TLS only (KK_TO_RMQ_USE_TLS, the default port 5671, the
+  # name rabbitmq verified against tests/rabbitmq-tls.sh's CA). The fixture's plain 5672 stays open,
+  # so a plain connection would show here; the harness itself talks to the management API only.
+  for attempt in $(seq 1 10); do
+    connections=$(rabbit_api http://localhost:15673/api/connections)
+    jq -e 'length > 0' <<<"$connections" >/dev/null && break
+    sleep 1
+  done
+  json_assert "$connections" 'length > 0 and all(.[]; .ssl == true)' \
+    "the RabbitMQ provider is not connected over TLS: $(jq -c '[.[] | {ssl, port}]' <<<"$connections")"
+  # ... and says so where ops looks (3.5.0): its INFO line and Keycloak's metrics.
+  # (read whole first: grep -q leaving early would end curl with SIGPIPE under pipefail)
+  local connected_metrics
+  connected_metrics=$(curl --fail --silent --show-error http://localhost:19000/metrics) \
+    || fail 'Keycloak metrics (management port, /metrics) did not answer'
+  grep -Eq '^keycloak_to_rabbitmq_connected 1' <<<"$connected_metrics" \
+    || fail 'Keycloak metrics do not show the provider connected (keycloak_to_rabbitmq_connected)'
+  "${COMPOSE[@]}" logs --no-color keycloak 2>&1 | grep -F 'keycloak-to-rabbitmq connected to the broker' >/dev/null \
+    || fail 'the provider did not log its connection to the broker'
   # Anything else the provider would publish has arrived by now: the realm update came first.
   sleep 2
   messages=$(rabbit_api -X POST -H 'content-type: application/json' \

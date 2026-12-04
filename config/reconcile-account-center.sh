@@ -2926,9 +2926,19 @@ reconcile_skynotify_client_addresses() {
 # as a redirect URI, the origin as a web origin and as a post-logout redirect URI (the UI signs out to
 # its own origin); rootUrl is the first origin, baseUrl that origin's root page. Every other entry is
 # taken out; old names are not redirects either, so a login started there is refused. The run logs the
-# values before and after, which the dry run shows too. adminUrl and the front- and back-channel
-# logout URLs are not managed: an absolute one on another host is reported with a warning (a relative
-# one, "/..." under rootUrl, is not).
+# values before and after, which the dry run shows too. adminUrl and the front-channel logout URL are
+# not managed: an absolute one on another host is reported with a warning (a relative one, "/..."
+# under rootUrl, is not).
+#
+# Logout (OpenID Connect Back-Channel Logout 1.0, as account-center's client): Keycloak POSTs a logout
+# token to the UI's <rootUrl>/api/auth/backchannel-logout when the person's session ends anywhere
+# (sign-out on another club site, an administrator, a disabled or deleted account), and the UI drops
+# its Auth.js session cookie at once (skymail-frontend and skynotify-frontend
+# src/lib/auth/backchannel-logout.ts) instead of keeping it until the access token runs out.
+# backchannel.logout.session.required puts sid in the token, which names the session to end.
+# frontchannelLogout=false: Keycloak's browser sign-out calls the back channel only for clients
+# without front-channel logout (Auth.js has none). Its own line in the log ("back-channel logout"), so
+# the address line keeps its shape.
 reconcile_ui_client_addresses() {
   local client_id=$1 client_uuid=$2
   local -n ui_origins=$3
@@ -2972,12 +2982,21 @@ EOF
   if [[ -n $value && $value != /* && $value != "$root" && $value != "$root/"* ]]; then
     warn "client $client_id: adminUrl is $value, not on $root (not managed here)"
   fi
-  for field in frontchannel.logout.url backchannel.logout.url; do
-    value=$(json_tool field "$field" <<<"$attributes")
-    if [[ -n $value && $value != /* && $value != "$root/"* ]]; then
-      warn "client $client_id: $field is $value, not on $root (not managed here)"
-    fi
-  done
+  value=$(json_tool field frontchannel.logout.url <<<"$attributes")
+  if [[ -n $value && $value != /* && $value != "$root/"* ]]; then
+    warn "client $client_id: frontchannel.logout.url is $value, not on $root (not managed here)"
+  fi
+  cat >"$WORK_DIR/logout-$client_id.json" <<EOF
+{
+  "frontchannelLogout": false,
+  "attributes": {
+    "backchannel.logout.url": "$root/api/auth/backchannel-logout",
+    "backchannel.logout.session.required": "true"
+  }
+}
+EOF
+  apply_fields_if_changed "client $client_id back-channel logout ($root/api/auth/backchannel-logout)" \
+    "$WORK_DIR/logout-$client_id.json" "clients/$client_uuid" -r "$TARGET_REALM"
 }
 
 # reconcile_narrowed_login_client CLIENT keep-groups|drop-groups SCOPE=MAPPERS_FILE...

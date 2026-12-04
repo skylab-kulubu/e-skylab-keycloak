@@ -310,3 +310,14 @@ Eski adlar korunur: realm'de SkyNotify'ın eski istemcisi (`skymail-backend`, `s
 adımları hiçbir şeye dokunmaz ve uyarır. SkyMail kurulduktan sonra `config/skynotify-rename.sh` iki
 yönde de durur (yeni ad başka nesnede): eski adlara geri dönüş artık bu betikle yapılamaz. İki
 istemcinin sırrını Keycloak üretir, uzlaştırıcı okumaz; OpenBao'ya taşıma operatör adımıdır (runbook §37).
+
+## API belge sayfası istemcisi `api-docs` (ADR 0102)
+
+API belge sayfasının (`api.yildizskylab.com`, sandbox `sandbox-api.`) "Dene" girişi. Uzlaştırıcı kurar
+(runbook §38): public, yalnız authorization code ve PKCE `S256`; implicit, parola, servis hesabı,
+device, CIBA ve token exchange kapalı. Yönlendirme ve çıkış dönüşü yalnız sayfanın kökü, web origin
+yalnız aynı köken. `fullScopeAllowed=false`, rol kapsamında core'un ve `skynotify`'ın bütün rolleri:
+token kişinin bu iki API'deki kendi rollerini taşır, yeni hak doğmaz. `aud` core ve `skynotify`
+(`api-docs-api-audience`), gruplar tam yol ve 30'u aşınca aşım işareti (`api-docs-groups`), `offline_access`
+yok, token ömrü realm'inki. Sandbox'ta `KEYCLOAK_RECONCILE_ONLY=api-docs` operatör adımı yapar (önce
+`KEYCLOAK_RECONCILE_CHECK=true`).

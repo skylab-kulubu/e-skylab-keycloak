@@ -307,6 +307,8 @@ tohumlar (`skylab.seeded-group-mappings`), sonrasını panel yönetir. Uygulama 
 core'un `members:read`'ini ve kendi `club-email:write`'ını `skymail-service`'e, `skymail:exchange`'i Exchange işçisinin servis hesabına `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
 `KEYCLOAK_RECONCILE_ONLY=skymail` operatör adımı yapar (önce `KEYCLOAK_RECONCILE_CHECK=true`).
 
+`skymail` istemcisinde oluşturulan her rol uzlaştırıcının SkyMail rol listesine (`SKYMAIL_ROLE_NAMES`) de girer; yoksa sonraki koşu realm'i SkyNotify'ın eski adlarını taşıyor sayar ve SkyMail adımlarını atlar. `core-erasure`'ın SkyMail silme rolü `skymail:account:erase` eklendiğinde aynı listeye girmelidir.
+
 Eski adlar korunur: realm'de SkyNotify'ın eski istemcisi (`skymail-backend`, `skymail-seed`) ya da
 `skymail` istemcisinde SkyMail'inki olmayan bir rol varsa (ad taşıması yapılmamış realm) SkyMail
 adımları hiçbir şeye dokunmaz ve uyarır. SkyMail kurulduktan sonra `config/skynotify-rename.sh` iki

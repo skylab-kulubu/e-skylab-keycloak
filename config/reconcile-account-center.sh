@@ -5118,6 +5118,9 @@ JSON
 # than turn SkyNotify's old login client into SkyMail's. skymail_name_free: 0 free, 1 taken (warned),
 # 2 a read failed.
 SKYMAIL_OLD_CLIENT_IDS=(skymail-backend skymail-seed)
+# Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the three
+# Privileged roles and skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). When SkyMail's erase role
+# skymail:account:erase (core-erasure's, ortak-kutu ticket 20) is made on skymail, it joins this list too.
 SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:exchange)
 SKYMAIL_NAME_STATE=''
 skymail_name_free() {

@@ -846,6 +846,8 @@ expect_line "$output" '[reconcile] CHECK: a dry run' 'the dry run did not say it
 expect_line "$output" "$SANDBOX_ADDRESSES" 'the dry run did not show the address change'
 expect_line "$output" "$SANDBOX_AFTER" 'the dry run did not show the values before and after'
 expect_line "$output" "[reconcile] would kcadm update clients/$sandbox_skynotify" 'the dry run did not name the withheld client update'
+expect_line "$output" '[reconcile] client skynotify back-channel logout (https://sandbox-notify.yildizskylab.com/api/auth/backchannel-logout): updated (' \
+  'the dry run did not show the back-channel logout change'
 expect_line "$output" 'Login client configuration is checked; nothing was written' 'the dry run did not end as one'
 json_assert "$(kcadm get "clients/$sandbox_skynotify" -r "$SANDBOX_REALM")" '.redirectUris | length == 3' \
   'the dry run changed the sandbox skynotify'

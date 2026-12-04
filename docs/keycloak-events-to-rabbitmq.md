@@ -197,8 +197,8 @@ yayımlayacağını bir satırda söyler.
 | `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP` | RabbitMQ olayları bilet 07'ye kadar `USER`, sonra `USER,GROUP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan `USER,GROUP` olduğu için ayarsız açılan dinleyici `GROUP.DELETE` de yayımlar; bilet 04'ün bağı yokken o mesaj `unrouted`'a düşer (R06 alarmı) |
 
 Production Keycloak bir Dokploy Application'dır: değerler env sekmesine
-`${{vault.bao-prod.…}}` referansıyla birebir yazılır, repo compose'unun
-varsayılanları uygulanmaz. Keycloak'ın `sky-lab-production-events` ağına da
+sır deposu referansıyla (`<secret-store-reference>`) birebir yazılır, repo compose'unun
+varsayılanları uygulanmaz. Keycloak'ın olay ağına (`<events-network>`) da
 üye olması gerekir (ADR-0061, Dokploy Networks alanı).
 
 ## Realm'de açma: `KEYCLOAK_RABBITMQ_EVENTS`
@@ -228,7 +228,7 @@ açılan dinleyici sürüklenir.
    `keycloak.events` exchange'i ve `core.keycloak` bağları topolojide.
 2. Keycloak env sekmesine yukarıdaki `KK_TO_RMQ_*` referansları
    (`KK_TO_RMQ_ADMIN_RESOURCES=USER`; `USER,GROUP` yalnız bilet 07'de), Keycloak
-   `sky-lab-production-events` ağında, bu imaj (3.3.0 ya da sonrası) yayında. Keycloak
+   olay ağında (`<events-network>`), bu imaj (3.3.0 ya da sonrası) yayında. Keycloak
    sürümü Touch ID kapısından geçer.
 3. Reconciler `e-skylab` realm'i için bir kez, koşu başına
    `-e KEYCLOAK_RABBITMQ_EVENTS=on` ile koşar; dinleyici yalnız orada açılır.

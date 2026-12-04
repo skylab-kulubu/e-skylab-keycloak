@@ -220,7 +220,7 @@ PostgreSQL container, attach the shared `PGDATA` volume or create a Keycloak
 data volume. Keycloak's durable state remains in its existing database.
 
 1. Record the running PostgreSQL service name, port, database, user and schema.
-   The current service hostname is `sky-lab-production-postgres-ik33fe`, the
+   The hostname is the shared PostgreSQL service's name (`KEYCLOAK_DB_HOST`), the
    database is `keycloak`, and the schema is `public`. Retrieve the existing
    username and password from the platform secret store; never copy them from
    process output into the repository or change record.

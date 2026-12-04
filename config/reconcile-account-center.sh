@@ -258,9 +258,13 @@ check_ui_origins KEYCLOAK_SKYNOTIFY_UI_ORIGINS ${SKYNOTIFY_UI_ORIGINS[@]+"${SKYN
 # SKYNOTIFY_SERVICE_ROLE_DEFINITIONS), with ortak-kutu ticket 11 reading YK's members from core, and
 # with ortak-kutu ticket 30 writing the Club e-mail through this image's sky-club-email provider (its
 # own club-email:write, SKYMAIL_SERVICE_ROLE_DEFINITIONS). See reconcile_skymail_client (runbook §37).
+# skymail-exchange-worker is SkyMail's Exchange worker (client credentials only; e-skylab ADR 0104): it
+# reads a live Exchange command's record from SkyMail's /v1 (skymail's skymail:exchange,
+# SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). See reconcile_skymail_exchange_worker_client.
 SKYMAIL_CLIENT_ID=skymail
 SKYMAIL_SCOPE_NAME=skymail-api-audience
 SKYMAIL_SERVICE_CLIENT_ID=skymail-service
+SKYMAIL_EXCHANGE_WORKER_CLIENT_ID=skymail-exchange-worker
 if [[ $TARGET_REALM == e-skylab-sandbox ]]; then
   SKYMAIL_UI_ORIGINS_DEFAULT='https://sandbox-mail.yildizskylab.com http://localhost:3000'
 else
@@ -3882,6 +3886,24 @@ NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS=(
 SKYMAIL_SERVICE_ROLE_DEFINITIONS=(
   "club-email:write|$SKYMAIL_SERVICE_CLIENT_ID|services|SkyMail writes, removes and lists the Club e-mail of an account (PUT/DELETE /realms/{realm}/sky-club-email/v1/users/{sub}; ADR 0100, ADR 0101). skymail-service's service account only; never a person or a group."
 )
+# SkyMail's own API roles that a service account holds (e-skylab ADR 0101's Application permission,
+# the core-erasure pattern: the role is the API's, on its client skymail, never the caller's):
+#   skymail:exchange  SkyMail's Exchange worker (client skymail-exchange-worker; ADR 0104) reads a live
+#                     Exchange command's record (GET /v1/exchange-commands/{id}): the RabbitMQ command
+#                     carries no address (claim check), the record does. skymail-backend's check:
+#                     azp = client_id = the worker, aud names skymail, resource_access.skymail.roles
+#                     holds the role and the user is the client's own service account.
+# Made by every run on skymail (the full run after reconcile_skymail_client made it), mapped into the
+# worker's role scope (fullScopeAllowed=false), so the token carries it in resource_access.skymail, and
+# aud skymail comes from the worker's default scope roles (audience resolve), as aud core and aud
+# skynotify reach skymail-service: no second audience mapper. Granted by the operator's service-roles
+# step, or by the skymail step in one call. Service accounts only (services): a person, a group, a
+# composite or the default role holding it is reported. Never a Privileged role: no group seeding, no
+# panel assignment (SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS stays the three people's roles). Left alone,
+# like every SkyMail step, while SkyNotify's old names are in the realm (skymail_name_free).
+SKYMAIL_API_SERVICE_ROLE_DEFINITIONS=(
+  "skymail:exchange|$SKYMAIL_EXCHANGE_WORKER_CLIENT_ID|services|SkyMail: Exchange işçisi canlı bir Exchange komutunun kaydını okur (GET /v1/exchange-commands/{id}; uygulama izni, ADR 0101, ADR 0104). Yalnız skymail-exchange-worker servis hesabı; kişi ya da grup almaz."
+)
 # realm-management roles of SkyNotify's service account (client skynotify-backend): SkyNotify reads
 # people through the Admin REST API: group members and the holders of its approver roles, and the
 # one Keycloak account of a single mail's address for tracking (GET /users?email=…&exact=true,
@@ -3908,7 +3930,8 @@ REALM_MANAGEMENT_GRANT_ATTRIBUTE=skylab.granted-realm-management-roles
 # of forms must always be its service account's; Forms signs people in through skyforms. The
 # reconciler identity verifies and warns; the operator step sets the flags that are not false
 # (KEYCLOAK_RECONCILE_CHECK=true: "would set ..."). No other client is touched.
-CORE_SERVICE_ONLY_CLIENTS=(forms place-service core-news-publisher "$SKYMAIL_SERVICE_CLIENT_ID")
+CORE_SERVICE_ONLY_CLIENTS=(forms place-service core-news-publisher "$SKYMAIL_SERVICE_CLIENT_ID"
+  "$SKYMAIL_EXCHANGE_WORKER_CLIENT_ID")
 CORE_SERVICE_ONLY_FLAGS=(standardFlowEnabled implicitFlowEnabled directAccessGrantsEnabled)
 CORE_SERVICE_ROLE_OPERATOR_STEP='run this step alone with an operator session: KEYCLOAK_RECONCILE_ONLY=service-roles (runbook §20)'
 SERVICE_ROLE_CHANGES=0
@@ -4265,7 +4288,8 @@ reconcile_service_roles() {
 
 # The service-roles step: core's service roles, then SkyNotify's and Forms' roles of core's service
 # account, then the realm-management roles of SkyNotify's service account, the News publisher's and
-# skymail-service's own roles, and for the operator one total of the changes.
+# skymail-service's own roles, SkyMail's API roles of its Exchange worker, and for the operator one
+# total of the changes.
 reconcile_core_service_roles() {
   SERVICE_ROLE_CHANGES=0
   reconcile_service_roles "$CORE_CLIENT_ID" CORE_SERVICE_ROLE_DEFINITIONS create
@@ -4274,8 +4298,10 @@ reconcile_core_service_roles() {
   reconcile_service_roles realm-management REALM_MANAGEMENT_SERVICE_ROLE_DEFINITIONS existing
   # The News publisher's own roles (its client comes from reconcile_news_publisher_client).
   reconcile_service_roles "$NEWS_PUBLISHER_CLIENT_ID" NEWS_PUBLISHER_SERVICE_ROLE_DEFINITIONS create
-  # Last: skymail-service's own club-email:write (its client comes from reconcile_skymail_service_client).
+  # skymail-service's own club-email:write (its client comes from reconcile_skymail_service_client).
   reconcile_service_roles "$SKYMAIL_SERVICE_CLIENT_ID" SKYMAIL_SERVICE_ROLE_DEFINITIONS create
+  # Last: skymail's skymail:exchange for the Exchange worker (reconcile_skymail_exchange_worker_client).
+  reconcile_skymail_api_service_roles
   [[ -n $OPERATOR_KCADM_CONFIG ]] || return 0
   if [[ $RECONCILE_CHECK == true ]]; then
     log "check: $SERVICE_ROLE_CHANGES change(s) pending; nothing was written"
@@ -4853,8 +4879,8 @@ reconcile_place_service_client() {
 }
 
 # reconcile_service_only_client CLIENT_ID NAME DESCRIPTION: a confidential client with the
-# client-credentials grant only (place-service, skymail-service): made when missing, its fields put
-# back on every run; the secret Keycloak generates is never read here.
+# client-credentials grant only (place-service, skymail-service, skymail-exchange-worker): made when
+# missing, its fields put back on every run; the secret Keycloak generates is never read here.
 reconcile_service_only_client() {
   local client_id=$1 client_name=$2 client_description=$3
   local desired_file="$WORK_DIR/client-$1.json" client_uuid
@@ -5096,7 +5122,10 @@ JSON
 # than turn SkyNotify's old login client into SkyMail's. skymail_name_free: 0 free, 1 taken (warned),
 # 2 a read failed.
 SKYMAIL_OLD_CLIENT_IDS=(skymail-backend skymail-seed)
-SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read)
+# Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the three
+# Privileged roles and skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). When SkyMail's erase role
+# skymail:account:erase (core-erasure's, ortak-kutu ticket 20) is made on skymail, it joins this list too.
+SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:exchange)
 SKYMAIL_NAME_STATE=''
 skymail_name_free() {
   local old uuid roles role taken=''
@@ -5130,7 +5159,7 @@ skymail_name_free() {
   fi
   if [[ -n $taken ]]; then
     SKYMAIL_NAME_STATE=taken
-    warn "SkyNotify's old names are still in realm $TARGET_REALM (${taken#, }): SkyMail's clients $SKYMAIL_CLIENT_ID and $SKYMAIL_SERVICE_CLIENT_ID and its roles were not touched; rename SkyNotify first (its rename script, runbook §36)"
+    warn "SkyNotify's old names are still in realm $TARGET_REALM (${taken#, }): SkyMail's clients $SKYMAIL_CLIENT_ID, $SKYMAIL_SERVICE_CLIENT_ID and $SKYMAIL_EXCHANGE_WORKER_CLIENT_ID and its roles were not touched; rename SkyNotify first (its rename script, runbook §36)"
     return 1
   fi
   SKYMAIL_NAME_STATE=free
@@ -5286,6 +5315,40 @@ reconcile_skymail_service_client() {
   [[ $status == 0 ]] || return 0
   reconcile_service_only_client "$SKYMAIL_SERVICE_CLIENT_ID" "$SKYMAIL_SERVICE_CLIENT_NAME" \
     "$SKYMAIL_SERVICE_CLIENT_DESCRIPTION"
+}
+
+# skymail-exchange-worker: SkyMail's Exchange worker (skymail-backend's second image; e-skylab ADR
+# 0104), the skymail-service contract (reconcile_service_only_client): confidential, client
+# credentials only (no browser login, no implicit flow, no password grant, no device grant), no
+# redirect URI, no web origin, fullScopeAllowed=false, no realm-management role. Its token carries only
+# skymail's skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS), mapped into its role scope by the
+# service-roles step, with aud skymail from the default scope roles (audience resolve): azp =
+# client_id = skymail-exchange-worker, resource_access exactly {"skymail":{"roles":["skymail:exchange"]}}.
+# A client of its own, apart from skymail-service: the worker holds the Exchange credentials, and its
+# secret reads Exchange commands and nothing else. Made by the reconciler identity and by the operator's
+# skymail step; Keycloak generates its secret, never read or printed here; moving it to the worker
+# (OpenBao, a Dokploy reference) is an operator's step (runbook §37).
+SKYMAIL_EXCHANGE_WORKER_CLIENT_NAME='SkyMail Exchange işçisi'
+SKYMAIL_EXCHANGE_WORKER_CLIENT_DESCRIPTION="SkyMail'in Exchange işçisi (yalnız client credentials): canlı Exchange komutunun kaydını SkyMail'in /v1 ucundan okur (skymail:exchange; ADR 0104). config/reconcile-account-center.sh yapar; kişi girişi yok."
+
+reconcile_skymail_exchange_worker_client() {
+  local status=0
+  skymail_name_free || status=$?
+  [[ $status != 2 ]] || return 2
+  [[ $status == 0 ]] || return 0
+  reconcile_service_only_client "$SKYMAIL_EXCHANGE_WORKER_CLIENT_ID" "$SKYMAIL_EXCHANGE_WORKER_CLIENT_NAME" \
+    "$SKYMAIL_EXCHANGE_WORKER_CLIENT_DESCRIPTION"
+}
+
+# reconcile_skymail_api_service_roles: skymail's own roles of service accounts
+# (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS) through the service-roles body; nothing while SkyNotify's old
+# names are in the realm (the client skymail may still be SkyNotify's old login client).
+reconcile_skymail_api_service_roles() {
+  local status=0
+  skymail_name_free || status=$?
+  [[ $status != 2 ]] || return 2
+  [[ $status == 0 ]] || return 0
+  reconcile_service_roles "$SKYMAIL_CLIENT_ID" SKYMAIL_API_SERVICE_ROLE_DEFINITIONS create
 }
 
 # The keycloak-mailer service-account client (K5) is provisioned by the operator with
@@ -5698,10 +5761,11 @@ fi
 # and DK with an operator's session), its service client skymail-service and the grant of its service
 # roles: core's members:read (ortak-kutu ticket 11) and its SkyNotify roles (the lines of
 # CORE_SERVICE_ROLE_DEFINITIONS and SKYNOTIFY_SERVICE_ROLE_DEFINITIONS that name it, whole: their other
-# clients too), and its own club-email:write (ortak-kutu ticket 30, SKYMAIL_SERVICE_ROLE_DEFINITIONS).
-# The sandbox realm has no reconciler identity, so this is how SkyMail gets there; in production the
-# full reconciliation makes the clients and roles, and the core-roles and service-roles steps seed and
-# grant. KEYCLOAK_RECONCILE_CHECK=true: a dry run; a second real run: every line unchanged, 0 changes.
+# clients too), its own club-email:write (ortak-kutu ticket 30, SKYMAIL_SERVICE_ROLE_DEFINITIONS), and
+# its Exchange worker skymail-exchange-worker with skymail's skymail:exchange (ADR 0104,
+# SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). The sandbox realm has no reconciler identity, so this is how
+# SkyMail gets there; in production the full reconciliation makes the clients and roles, and the
+# core-roles and service-roles steps seed and grant. KEYCLOAK_RECONCILE_CHECK=true: a dry run; a second real run: every line unchanged, 0 changes.
 # A realm that still holds SkyNotify's old names (skymail_name_free) gets nothing from this step: it
 # ends with its own last line and exit 3, so that the operator does not read it as done. The full
 # reconciliation only warns there (see its end): its other steps are applied by then.
@@ -5709,6 +5773,7 @@ if [[ $RECONCILE_ONLY == skymail ]]; then
   reconcile_skymail_client
   reconcile_skymail_privileged_roles
   reconcile_skymail_service_client
+  reconcile_skymail_exchange_worker_client
   SERVICE_ROLE_CHANGES=0
   skymail_status=0
   skymail_name_free || skymail_status=$?
@@ -5731,6 +5796,7 @@ if [[ $RECONCILE_ONLY == skymail ]]; then
     done
     reconcile_service_roles "$SKYNOTIFY_CLIENT_ID" SKYMAIL_SKYNOTIFY_SERVICE_ROLE_DEFINITIONS existing
     reconcile_service_roles "$SKYMAIL_SERVICE_CLIENT_ID" SKYMAIL_SERVICE_ROLE_DEFINITIONS create
+    reconcile_skymail_api_service_roles
   fi
   if [[ $skymail_status == 1 ]]; then
     printf "SkyMail not touched: SkyNotify's old names are still in realm %s; rename SkyNotify first (runbook §36)\n" \
@@ -5833,6 +5899,8 @@ reconcile_place_service_client
 reconcile_news_publisher_client
 # SkyMail's service client, before the service-roles step that maps its SkyNotify role into its scope.
 reconcile_skymail_service_client
+# SkyMail's Exchange worker, before the service-roles step that makes skymail:exchange and maps it.
+reconcile_skymail_exchange_worker_client
 # Also before the admin panel's step: a core service role created here enters its scope in this run.
 reconcile_core_service_roles
 # The API reference page's client (§38), after every step that creates a core or SkyNotify role, so

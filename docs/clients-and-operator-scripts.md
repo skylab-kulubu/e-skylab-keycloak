@@ -290,25 +290,29 @@ kurar (runbook §37):
 | `skymail` | Giriş istemcisi; gizli BFF (Auth.js sunucuda kod değişimini ve yenilemeyi istemci sırrıyla yapar, token tarayıcıya gitmez). Yalnız authorization code, PKCE `S256` zorunlu; implicit, parola, servis hesabı, device, CIBA, token exchange ve front-channel çıkış kapalı. `fullScopeAllowed=false`, rol kapsamı eşlemesi yok: token yalnız SkyMail'in kendi rollerini `resource_access.skymail`'de taşır; `realm_access` ve `groups` yok. Adresler: her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü; `rootUrl` ilk köken (`KEYCLOAK_SKYMAIL_UI_ORIGINS` değiştirir; `http://localhost:3000` yalnız sandbox'ta). |
 | `skymail-api-audience` | `skymail`'in varsayılan kapsamı: tek Audience mapper, `aud` += `skymail` (yalnız access token ve introspection). skymail-backend `aud`'u `skymail`'i adlandırmayan token'ı reddeder. `basic`, `roles`, `profile` de varsayılan kapsamdır (userinfo'daki ad). |
 | `skymail-service` | SkyMail'in servis hesabı: gizli, yalnız client credentials, `fullScopeAllowed=false`. Rol kapsamında ve servis hesabında SkyNotify'ın `skynotify:notifications:send`'i (yeni posta bildirimi; `aud skynotify` varsayılan `roles` kapsamından), `skynotify:access`'i (SkyNotify'ın `protectedAPI` altındaki `/v1` uçlarının kapısı; yoksa `POST /v1/notifications` 403, ortak-kutu 19 ve 35) ve core'un `members:read`'i (Member/YK okuma ve ada göre Member araması, ortak-kutu 11 ve 25); servis hesabında ayrıca kendi `club-email:write`'ı (Kulüp e-postası yazımı, `sky-club-email`, ortak-kutu 30; kendi rolü olduğu için rol kapsamı eşlemesi gerekmez). Keycloak yönetim rolü (`realm-management`) yok. |
+| `skymail-exchange-worker` | SkyMail'in Exchange işçisi (e-skylab ADR 0104): `skymail-service` sözleşmesi (gizli, yalnız client credentials, `fullScopeAllowed=false`, redirect ve web origin yok, `realm-management` rolü yok). Rol kapsamında ve servis hesabında yalnız `skymail`'in `skymail:exchange`'i; token `azp` = `client_id` = `skymail-exchange-worker`, `aud` ∋ `skymail` (varsayılan `roles` kapsamından), `resource_access` yalnız `{"skymail":{"roles":["skymail:exchange"]}}`. |
 
 | Rol (`skymail` istemcisinde) | Kime (bir kez tohum) | Ne açar |
 | --- | --- | --- |
 | `skymail:use` | YK | "Benim postalarım": kişinin kendi kulüp adresinin postaları |
 | `skymail:manage` | YK | "info@ / Sahipsiz" ekip kutusu (oku, yanıtla, ata, `info@` adına gönder) ve kulüp adresleri |
 | `skymail:read` | DK | Her şeyi salt okur görür (her YK üyesinin görünümü ve ekip kutusu), hiçbir şey yazmaz (ADR-0077) |
+| `skymail:exchange` | Tohum yok: yalnız `service-account-skymail-exchange-worker` (doğrudan, `service-roles` adımı) | Uygulama izni (ADR 0101, ADR 0104): Exchange işçisi canlı bir Exchange komutunun kaydını okur, `GET /v1/exchange-commands/{id}`. Kişiye, gruba, bileşik ya da varsayılan role girmez |
 
 ADMIN'e SkyMail rolü verilmez; `/ROLLER` yaprağı da yoktur (rolleri YK ve DK kökleri taşır, ADR-0076
 K4). Roller Privileged rollerdir: tam uzlaştırma oluşturur, operatörün `core-roles` adımı bir kez
 tohumlar (`skylab.seeded-group-mappings`), sonrasını panel yönetir. Uygulama ataması sapma alarmı
 (`app-assignments`) bu tohumları kod alanı sayar; `config/dk-read-only.sh` `skymail:use` ve
 `skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar. `skynotify:notifications:send`'i, `skynotify:access`'i,
-core'un `members:read`'ini ve kendi `club-email:write`'ını `skymail-service`'e `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
+core'un `members:read`'ini ve kendi `club-email:write`'ını `skymail-service`'e, `skymail:exchange`'i Exchange işçisinin servis hesabına `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
 `KEYCLOAK_RECONCILE_ONLY=skymail` operatör adımı yapar (önce `KEYCLOAK_RECONCILE_CHECK=true`).
+
+`skymail` istemcisinde oluşturulan her rol uzlaştırıcının SkyMail rol listesine (`SKYMAIL_ROLE_NAMES`) de girer; yoksa sonraki koşu realm'i SkyNotify'ın eski adlarını taşıyor sayar ve SkyMail adımlarını atlar. `core-erasure`'ın SkyMail silme rolü `skymail:account:erase` eklendiğinde aynı listeye girmelidir.
 
 Eski adlar korunur: realm'de SkyNotify'ın eski istemcisi (`skymail-backend`, `skymail-seed`) ya da
 `skymail` istemcisinde SkyMail'inki olmayan bir rol varsa (ad taşıması yapılmamış realm) SkyMail
 adımları hiçbir şeye dokunmaz ve uyarır. SkyMail kurulduktan sonra `config/skynotify-rename.sh` iki
-yönde de durur (yeni ad başka nesnede): eski adlara geri dönüş artık bu betikle yapılamaz. İki
+yönde de durur (yeni ad başka nesnede): eski adlara geri dönüş artık bu betikle yapılamaz. Üç
 istemcinin sırrını Keycloak üretir, uzlaştırıcı okumaz; OpenBao'ya taşıma operatör adımıdır (runbook §37).
 
 ## API belge sayfası istemcisi `api-docs` (ADR 0102)

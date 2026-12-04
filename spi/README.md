@@ -1,7 +1,7 @@
 # SKY LAB Keycloak sağlayıcıları (`e-skylab-spi`)
 
 Keycloak'ın kendisini çatallamadan (fork) SKY LAB'e özgü giriş, hesap, posta ve
-yetki davranışlarını ekleyen Java modülü. Tek bir JAR (`e-skylab-spi-1.30.0.jar`)
+yetki davranışlarını ekleyen Java modülü. Tek bir JAR (`e-skylab-spi-1.31.0.jar`)
 olarak derlenir ve imajda `/opt/keycloak/providers/` altına konur; `kc.sh build`
 onu optimize imaja katar. Ayrı bir GitHub deposu yoktur: kaynak yalnız bu dizindedir.
 
@@ -11,7 +11,7 @@ sağlayıcıları, olay kaydı, User Profile) kullanır; ikinci bir kullanıcı 
 
 | | |
 | --- | --- |
-| Maven koordinatı | `com.skylab:e-skylab-spi:1.30.0` |
+| Maven koordinatı | `com.skylab:e-skylab-spi:1.31.0` |
 | Java | 21 (`maven.compiler.release`) |
 | Keycloak API'si | `keycloak-server-spi`, `keycloak-server-spi-private`, `keycloak-services`, `keycloak-model-jpa` 26.7.4 (`provided`) |
 | Test | JUnit 5.13.4, Mockito 5.20.0 (birim) + depo kökündeki `tests/` harness'i (gerçek Keycloak) |
@@ -94,7 +94,7 @@ Normalde imaj derlemesi SPI'yı da derler ve test eder (`Dockerfile`'ın `provid
 mvn -B -f spi/pom.xml verify
 ```
 
-Çıktı `spi/target/e-skylab-spi-1.30.0.jar`'dır. Bazı testler uzlaştırıcının
+Çıktı `spi/target/e-skylab-spi-1.31.0.jar`'dır. Bazı testler uzlaştırıcının
 `config/ReconcileJson.java` kaynağını derler; bu yüzden komut depo içinden koşulur (CI de
 `mvn -B -f spi/pom.xml verify` koşar).
 

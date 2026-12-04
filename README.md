@@ -42,7 +42,7 @@ realm ayarı bırakmamaktır.
   üretilir.
 - `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.31.0`),
   kaynaktan derlenen bir SKY LAB giriş teması (`2.0.1`) ve bir RabbitMQ olay
-  sağlayıcısı (`3.4.0`; yalnız olay kataloğu, kişisel verisiz gövde, CloudEvents ikili kip, arka planda yayın, düşen olay sayacı `/metrics`'te:
+  sağlayıcısı (`3.5.0`; yalnız olay kataloğu, kişisel verisiz gövde, CloudEvents ikili kip, arka planda yayın, düşen olay sayacı `/metrics`'te, PEM CA ve sunucu adı doğrulamalı TLS:
   [`docs/keycloak-events-to-rabbitmq.md`](docs/keycloak-events-to-rabbitmq.md)) bulunur.
 - `account-api:v1`, PAR, geçiş anahtarları ve WebAuthn imaj derlenirken açıkça
   etkinleştirilir.

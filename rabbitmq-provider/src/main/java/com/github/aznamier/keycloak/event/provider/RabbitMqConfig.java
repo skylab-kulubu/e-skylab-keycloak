@@ -49,6 +49,10 @@ final class RabbitMqConfig {
         return Collections.unmodifiableMap(catalog);
     }
 
+    /** AMQP's ports (IANA). */
+    static final int PLAIN_PORT = 5672;
+    static final int TLS_PORT = 5671;
+
     private static final Logger LOG = Logger.getLogger(RabbitMqConfig.class);
     private static final Pattern SPECIAL_CHARACTERS = Pattern.compile("[^*#a-zA-Z0-9 _.-]");
     private static final Pattern SPACE = Pattern.compile(" ");
@@ -60,6 +64,7 @@ final class RabbitMqConfig {
     private String password;
     private String virtualHost;
     private boolean useTls;
+    private String caCertFile;
     private String trustStore;
     private String trustStorePassword;
     private String keyStore;
@@ -76,15 +81,24 @@ final class RabbitMqConfig {
         });
     }
 
-    /** The same from a lookup that answers null for a setting that is not set. */
+    /**
+     * The same from a lookup that answers null for a setting that is not set. A value that cannot be
+     * used throws: Keycloak does not start with it (the factory's init).
+     */
     static RabbitMqConfig from(UnaryOperator<String> lookup) {
         RabbitMqConfig config = new RabbitMqConfig();
         config.host = value(lookup, "url", "localhost");
-        config.port = parsePort(value(lookup, "port", "5672"));
+        config.useTls = bool(value(blankIsUnset(lookup), "use_tls", "false"), "use_tls");
+        // AMQP's ports (IANA): 5671 with TLS, 5672 without. A blank value is not set.
+        config.port = parsePort(value(blankIsUnset(lookup), "port", Integer.toString(config.useTls ? TLS_PORT : PLAIN_PORT)));
+        if (config.useTls && config.port == PLAIN_PORT) {
+            throw new IllegalArgumentException("keycloak-to-rabbitmq: port (KK_TO_RMQ_PORT) " + PLAIN_PORT
+                    + " is plain AMQP's; with use_tls=true leave it unset (" + TLS_PORT + ") or set the broker's TLS port");
+        }
         config.username = value(lookup, "username", "guest");
         config.password = value(lookup, "password", "guest");
         config.virtualHost = value(lookup, "vhost", "/");
-        config.useTls = Boolean.parseBoolean(value(lookup, "use_tls", "false"));
+        config.caCertFile = value(lookup, "ca_cert_file", "");
         config.trustStore = value(lookup, "trust_store", "");
         config.trustStorePassword = value(lookup, "trust_store_pass", "");
         config.keyStore = value(lookup, "key_store", "");
@@ -243,6 +257,23 @@ final class RabbitMqConfig {
         return result;
     }
 
+    private static UnaryOperator<String> blankIsUnset(UnaryOperator<String> lookup) {
+        return name -> {
+            String configured = lookup.apply(name);
+            return configured == null || configured.isBlank() ? null : configured.trim();
+        };
+    }
+
+    /** true or false and nothing else (Boolean.parseBoolean would read any typo as false). */
+    private static boolean bool(String value, String name) {
+        return switch (value) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("keycloak-to-rabbitmq: " + name + " (KK_TO_RMQ_"
+                    + name.toUpperCase(Locale.ENGLISH) + ") must be true or false");
+        };
+    }
+
     private static int parsePort(String value) {
         int port = Integer.parseInt(value);
         if (port < 1 || port > 65535) {
@@ -273,6 +304,11 @@ final class RabbitMqConfig {
 
     boolean useTls() {
         return useTls;
+    }
+
+    /** KK_TO_RMQ_CA_CERT_FILE: a PEM file of one or more CA certificates; when set, trust_store is not used. */
+    String caCertFile() {
+        return caCertFile;
     }
 
     String trustStore() {

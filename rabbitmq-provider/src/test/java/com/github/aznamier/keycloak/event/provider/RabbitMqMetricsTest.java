@@ -42,6 +42,8 @@ class RabbitMqMetricsTest {
         assertTrue(text.contains("keycloak_to_rabbitmq_events_published_total 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_queued_events 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_blocked 0.0"), text);
+        assertTrue(text.contains("keycloak_to_rabbitmq_connected 0.0"), text);
+        assertTrue(text.contains("keycloak_to_rabbitmq_connect_failures_total 0.0"), text);
     }
 
     @Test
@@ -62,6 +64,21 @@ class RabbitMqMetricsTest {
         assertEquals(2, publisher.dropped(RabbitMqPublisher.Drop.NO_CONNECTION));
         assertEquals(1, publisher.dropped(RabbitMqPublisher.Drop.STOPPING));
         assertEquals(3, publisher.dropped());
+    }
+
+    /** The start-up attempt shows on the metrics before any event (a broker it cannot reach). */
+    @Test
+    void aFailedStartUpConnectionIsOnTheMetrics() {
+        publisher = unreachable(10);
+        RabbitMqMetrics.bind(publisher, registry);
+
+        publisher.connectInBackground();
+        await(() -> publisher.connectFailures() == 1);
+
+        String text = registry.scrape();
+        assertTrue(text.contains("keycloak_to_rabbitmq_connect_failures_total 1.0"), text);
+        assertTrue(text.contains("keycloak_to_rabbitmq_connected 0.0"), text);
+        assertEquals(0, publisher.dropped());
     }
 
     @Test

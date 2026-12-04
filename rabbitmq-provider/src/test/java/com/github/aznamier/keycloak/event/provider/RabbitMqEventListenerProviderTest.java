@@ -70,6 +70,8 @@ class RabbitMqEventListenerProviderTest {
         assertEquals(event.getId(), message.properties().getMessageId());
         assertEquals("Keycloak", message.properties().getAppId());
         assertEquals("application/json", message.properties().getContentType());
+        // content-encoding is a content coding (gzip), not a charset: none is applied.
+        assertEquals(null, message.properties().getContentEncoding());
         assertEquals(2, message.properties().getDeliveryMode());
         assertEquals(Map.of(
                 "cloudEvents_specversion", "1.0",

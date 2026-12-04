@@ -130,7 +130,6 @@
           },
           "bindings": {
             "amqp": {
-              "contentEncoding": "UTF-8",
               "bindingVersion": "0.3.0"
             }
           },
@@ -328,7 +327,6 @@
           },
           "bindings": {
             "amqp": {
-              "contentEncoding": "UTF-8",
               "bindingVersion": "0.3.0"
             }
           },
@@ -495,7 +493,6 @@
           },
           "bindings": {
             "amqp": {
-              "contentEncoding": "UTF-8",
               "bindingVersion": "0.3.0"
             }
           },
@@ -684,8 +681,10 @@
             "type": "string",
             "enum": [
               "USER",
-              "GROUP"
-            ]
+              "GROUP",
+              "GROUP_MEMBERSHIP"
+            ],
+            "description": "`GROUP_MEMBERSHIP` henüz yayımlanmıyor (ADR-0071'in core.events eki); geldiğinde `resourcePath` `users/<id>/groups/<id>` olur."
           },
           "operationType": {
             "type": "string",
@@ -697,7 +696,8 @@
           },
           "resourcePath": {
             "type": "string",
-            "pattern": "^(users|groups)/[^/]+$"
+            "pattern": "^(users/[^/]+(/groups/[^/]+)?|groups/[^/]+)$",
+            "description": "`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP`'te `users/<id>/groups/<id>`. Olayın `subject`'i aynı değerdir."
           },
           "time": {
             "type": "integer",

@@ -78,6 +78,7 @@ class AsyncApiContractTest {
             assertEquals(example.headers(), message.properties().getHeaders(), label + ": headers");
             assertEquals(example.payload(), JsonSerialization.readValue(message.body(), Map.class), label + ": body");
             assertEquals("application/json", message.properties().getContentType(), label);
+            assertEquals(null, message.properties().getContentEncoding(), label);
             assertEquals(example.headers().get("cloudEvents_id"), message.properties().getMessageId(), label);
             assertEquals(2, message.properties().getDeliveryMode(), label);
             assertFalse(message.body().contains(ADDRESS) || message.body().contains(IP), label + ": personal data");

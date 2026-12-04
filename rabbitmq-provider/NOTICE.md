@@ -27,4 +27,6 @@ stops.
 unchanged (the event's data), the AMQP content-type is its `datacontenttype`
 and the attributes are `cloudEvents_*` headers (`specversion`, `id`, `source`
 = the realm's issuer, a reverse-DNS `type` under `com.yildizskylab.keycloak.`,
-`time`, `subject`, `dataschema`). The contract is `asyncapi.json`.
+`time`, `subject`, `dataschema`). The contract is `asyncapi.json`. The AMQP
+content-encoding (a content coding such as gzip, not a charset) is no longer
+set.

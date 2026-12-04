@@ -134,7 +134,7 @@ flowchart LR
 | Kimlik sunucusu | Keycloak, PostgreSQL için optimize imaj (`kc.sh build`) | 26.7.4, digest ile sabit (`Dockerfile`) |
 | Özellikler | `account-api:v1`, `account:v3`, `par:v1`, `passkeys:v1`, `web-authn:v1` | `Dockerfile` `KC_FEATURES` |
 | Uzantılar | SKY LAB SPI (`spi/`) | 1.30.0, Java 21 (`spi/pom.xml`) |
-| Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.4.0, Java 21 (`rabbitmq-provider/pom.xml`) |
+| Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.5.0, Java 21 (`rabbitmq-provider/pom.xml`) |
 | Giriş teması | Keycloakify + React, `@skylab-kulubu/skylcn-ui` token'ları | tema 2.0.1, Keycloakify 11.16.0, React 19.2.3 (`theme/package.json`) |
 | Derleme | Maven (Temurin 21), Node.js | 3.9.11, 22.22.1 (`Dockerfile`) |
 | Veritabanı | PostgreSQL | production: ortak PostgreSQL 18; CI: 17.6 |
@@ -260,7 +260,8 @@ Production compose'unun değişkenleri ([`.env.example`](.env.example)):
 | `ACCOUNT_CENTER_BASE_URL` | Hesap Merkezi'nin adresi | `https://my.yildizskylab.com` |
 | `KEYCLOAK_CONFIG_CLIENT_ID`, `KEYCLOAK_CONFIG_CLIENT_SECRET` | Uzlaştırıcının dar yetkili istemcisi | `account-center-config`, `<sır deposunda>` |
 | `KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME`, `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD` | Yalnız bir kezlik bootstrap için geçici yönetici | `<geçici>` |
-| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_VHOST`, `RABBITMQ_EXCHANGE`, `RABBITMQ_USE_TLS` | Olay yayını (`KK_TO_RMQ_*`'a aktarılır) | `rabbitmq`, `5672`, `/`, `keycloak.events`, `false` |
+| `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_VHOST`, `RABBITMQ_EXCHANGE`, `RABBITMQ_USE_TLS` | Olay yayını (`KK_TO_RMQ_*`'a aktarılır); port boşsa TLS kapalıyken `5672`, açıkken `5671` | `rabbitmq`, boş, `/`, `keycloak.events`, `false` |
+| `RABBITMQ_CA_CERT_FILE` | TLS'te broker'ın CA dosyasının (PEM) konteynerdeki yolu; boşsa JVM'in varsayılan güven deposu | boş |
 | `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` | RabbitMQ kullanıcısı | `<sır deposunda>` |
 | `SKYNOTIFY_ENABLED`, `SKYNOTIFY_BASE_URL`, `SKYNOTIFY_CLIENT_ID`, `SKYNOTIFY_CLIENT_SECRET_HOST_FILE`, `SKYNOTIFY_TIMEOUT_MILLISECONDS` | Sistem postası SkyNotify üzerinden; kapalıyken realm SMTP'si | `false`, `https://api.yildizskylab.com/api/skynotify`, `keycloak-mailer`, `/path/to/mailer-client.secret`, `5000` |
 
@@ -367,6 +368,10 @@ Ayrıntı: [docs/release.md](docs/release.md).
 | [rabbitmq-provider/README.md](rabbitmq-provider/README.md) | RabbitMQ olay sağlayıcısı |
 | [theme/README.md](theme/README.md) | Giriş teması (İngilizce) |
 | [password-blacklists/README.md](password-blacklists/README.md) | Parola kara listesi |
+
+## Lisans
+
+MIT — bkz. [LICENSE](LICENSE).
 
 ## Katkıda bulunanlar
 

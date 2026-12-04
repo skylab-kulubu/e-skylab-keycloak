@@ -9,7 +9,7 @@ README'nin ayrıntı belgelerinden biri; özet ve belge listesi: [README](../REA
   sabitlenmiştir.
 - `kc.sh build` ile PostgreSQL için optimize edilmiş bir Keycloak imajı
   üretilir.
-- `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.30.0`),
+- `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.31.0`),
   kaynaktan derlenen bir SKY LAB giriş teması (`2.0.1`) ve bir RabbitMQ olay
   sağlayıcısı (`3.6.0`; yalnız olay kataloğu, kişisel verisiz gövde, CloudEvents ikili kip, Keycloak işleminde giden kutusu (`SKY_EVENT_OUTBOX`, sağlayıcının Liquibase değişiklik seti) ve publisher confirms'lu arka plan aktarıcısı, giden kutusu metrikleri `/metrics`'te, PEM CA ve sunucu adı doğrulamalı TLS:
   [`docs/keycloak-events-to-rabbitmq.md`](keycloak-events-to-rabbitmq.md)) bulunur.

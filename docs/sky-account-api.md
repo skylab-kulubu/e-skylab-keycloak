@@ -106,8 +106,9 @@ Taban adres: `https://e.yildizskylab.com/realms/e-skylab/sky-account/v1`
   parola formu, giriş kodu ve "Şifremi unuttum" kişiyi bulur; iki hesapta aynı değer,
   alan adı dışındaki değer ve servis hesabı sayılmaz. Sıfırlama bağlantısı ve giriş kodu
   Primary'ye (giriş kodunda yoksa YTÜ bağlı okul adresine) gider, kulüp adresine hiçbir
-  posta gitmez (istisna, ortak-kutu 36'ya kadar: Primary'si kural öncesinden kulüp alan
-  adında kalmış hesabın postası Primary olarak oraya gider). Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
+  posta gitmez (istisna: Primary'si kural öncesinden kulüp alan adında kalmış hesabın postası,
+  kişi sonraki girişinde zorunlu `sky-club-primary` adımında Primary'sini değiştirene dek
+  Primary olarak oraya gider; runbook §38). Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
   sonrası) kişisel e-posta, kayıt adresi (kod gönderilmez, sayfa aynı, olay `club_domain`),
   ilk YTÜ girişi önerisi ve yeni birincil adres olamaz (`email_club_domain`; zaten doğrulanmış
   birincil olanı yeniden seçmek değişiklik yapmaz). `GET identity`
@@ -501,9 +502,9 @@ tarayıcıya ve sonucu SPI'ye taşıyan BFF'dir.
   (ASCII, küçük harfe çevrilerek karşılaştırılır, tam olarak kulüp alan adı
   `SKY_CLUB_EMAIL_DOMAIN`, varsayılan `yildizskylab.com`) `null`; değer küçük harfle
   döner. Token'a claim olarak girmez; Hesap Merkezi bu alanı okur. Girişte kullanıcı adı
-  alanına yazılabilir; hiçbir hesap postası oraya gitmez (istisna, ortak-kutu 36'ya kadar:
-  Primary'si kural öncesinden kulüp alan adında kalmış hesabın postası Primary olarak oraya
-  gider).
+  alanına yazılabilir; hiçbir hesap postası oraya gitmez (istisna: Primary'si kural
+  öncesinden kulüp alan adında kalmış hesabın postası, kişi sonraki girişinde zorunlu
+  `sky-club-primary` adımında Primary'sini değiştirene dek Primary olarak oraya gider).
 - `primary`: Keycloak `email` alanı okul adresine eşitse `school`, kişisel adrese
   eşitse `personal`, ikisine de eşit değilse `none` (büyük/küçük harf duyarsız).
 - `verifiedYtu`: YTÜ Microsoft IdP'sine (varsayılan alias `OBS`) federated identity

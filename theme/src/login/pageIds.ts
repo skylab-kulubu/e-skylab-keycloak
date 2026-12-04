@@ -29,6 +29,7 @@ export const themedPageIds = [
   "link-idp-action.ftl",
   "passkey-offer.ftl",
   "sky-personal-email-offer.ftl",
+  "sky-club-primary.ftl",
   "sky-email-code-sign-up.ftl",
   "sky-email-code.ftl",
   "sky-existing-account.ftl",

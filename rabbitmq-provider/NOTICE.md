@@ -50,3 +50,19 @@ with the failure's short cause chain), and Keycloak's metrics gain
 `keycloak_to_rabbitmq_connected` and
 `keycloak_to_rabbitmq_connect_failures_total`. The event contract
 (`asyncapi.json`) is unchanged.
+
+3.6.0 (ADR-0071, deviation 4 closed) replaces the in-memory queue with a
+transactional outbox. The listener writes each catalog event to the
+`SKY_EVENT_OUTBOX` table with one INSERT on the JDBC connection of the
+Keycloak transaction that made the event (a `JpaEntityProvider` applies the
+table's Liquibase changelog; there is no entity class); a write that fails
+rolls the transaction back. A relay thread takes the due rows
+(`FOR UPDATE SKIP LOCKED`), publishes them on a confirm channel with
+`mandatory` set and, in the same database transaction, deletes the rows the
+broker confirmed and puts the others off (1 s doubling to 5 minutes). Rows
+the broker never confirmed are given up after 7 days. Keycloak's metrics
+gain the `skylab_outbox_*` families (`outbox="sky_event_outbox"`),
+`keycloak_to_rabbitmq_publish_failures_total{reason}` and
+`keycloak_to_rabbitmq_outbox_write_failures_total`;
+`keycloak_to_rabbitmq_events_dropped_total` keeps the `expired` reason only
+and `keycloak_to_rabbitmq_queued_events` is gone.

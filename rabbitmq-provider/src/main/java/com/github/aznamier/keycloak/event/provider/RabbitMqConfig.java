@@ -24,7 +24,7 @@ final class RabbitMqConfig {
     static final String ROUTING_KEY_PREFIX = "KK.EVENT";
 
     /**
-     * The user events of the event catalog (ADR-0071, RabbitMQ SPEC §5): what core wakes its user
+     * The user events of the event catalog (ADR-0071): what core wakes its user
      * sync for. No other type ever leaves Keycloak; KK_TO_RMQ_EVENT_TYPES can only narrow it.
      */
     static final Set<EventType> CATALOG_EVENT_TYPES = Collections.unmodifiableSet(new LinkedHashSet<>(List.of(

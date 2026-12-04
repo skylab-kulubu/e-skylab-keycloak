@@ -65,14 +65,14 @@ class RabbitMqConfigTest {
     @Test
     void theSettingsComeFromTheirNames() {
         Map<String, String> settings = Map.of(
-                "url", "rabbitmq", "port", "5673", "username", "keycloak_a", "password", "secret",
+                "url", "rabbitmq", "port", "5673", "username", "keycloak-events", "password", "secret",
                 "vhost", "skylab", "exchange", "keycloak.events", "event_types", "UPDATE_PROFILE",
                 "admin_resources", "");
         RabbitMqConfig config = RabbitMqConfig.from(settings::get);
 
         assertEquals("rabbitmq", config.host());
         assertEquals(5673, config.port());
-        assertEquals("keycloak_a", config.username());
+        assertEquals("keycloak-events", config.username());
         assertEquals("skylab", config.virtualHost());
         assertEquals("keycloak.events", config.exchange());
         assertEquals(Set.of(EventType.UPDATE_PROFILE), config.eventTypes());
@@ -126,12 +126,12 @@ class RabbitMqConfigTest {
     @Test
     void theCaCertFileIsReadFromItsName() {
         RabbitMqConfig config = RabbitMqConfig.from(Map.of(
-                "use_tls", "true", "ca_cert_file", "/etc/skylab/rabbitmq/ca.crt", "trust_store", "/old/trust.jks")::get);
+                "use_tls", "true", "ca_cert_file", "/etc/rabbitmq-ca/ca.crt", "trust_store", "/old/trust.jks")::get);
 
         assertEquals(true, config.useTls());
-        assertEquals("/etc/skylab/rabbitmq/ca.crt", config.caCertFile());
+        assertEquals("/etc/rabbitmq-ca/ca.crt", config.caCertFile());
         assertEquals("/old/trust.jks", config.trustStore());
-        assertEquals("CA file /etc/skylab/rabbitmq/ca.crt", RabbitMqTls.trustSource(config));
+        assertEquals("CA file /etc/rabbitmq-ca/ca.crt", RabbitMqTls.trustSource(config));
     }
 
     @Test

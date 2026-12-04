@@ -134,7 +134,7 @@ flowchart LR
 | Kimlik sunucusu | Keycloak, PostgreSQL için optimize imaj (`kc.sh build`) | 26.7.4, digest ile sabit (`Dockerfile`) |
 | Özellikler | `account-api:v1`, `account:v3`, `par:v1`, `passkeys:v1`, `web-authn:v1` | `Dockerfile` `KC_FEATURES` |
 | Uzantılar | SKY LAB SPI (`spi/`) | 1.30.0, Java 21 (`spi/pom.xml`) |
-| Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.5.0, Java 21 (`rabbitmq-provider/pom.xml`) |
+| Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.6.0, Java 21 (`rabbitmq-provider/pom.xml`) |
 | Giriş teması | Keycloakify + React, `@skylab-kulubu/skylcn-ui` token'ları | tema 2.0.1, Keycloakify 11.16.0, React 19.2.3 (`theme/package.json`) |
 | Derleme | Maven (Temurin 21), Node.js | 3.9.11, 22.22.1 (`Dockerfile`) |
 | Veritabanı | PostgreSQL | production: ortak PostgreSQL 18; CI: 17.6 |

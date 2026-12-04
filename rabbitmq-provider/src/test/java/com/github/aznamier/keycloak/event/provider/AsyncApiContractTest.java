@@ -176,11 +176,13 @@ class AsyncApiContractTest {
 
     private static RabbitMqEventListenerProvider provider(List<Published> published,
             AtomicReference<KeycloakTransaction> afterCompletion) {
-        KeycloakTransactionManager transactions = proxy(KeycloakTransactionManager.class, (method, args) -> {
-            if ("enlistAfterCompletion".equals(method)) {
+        KeycloakTransactionManager transactions = proxy(KeycloakTransactionManager.class, (method, args) -> switch (method) {
+            case "enlistAfterCompletion" -> {
                 afterCompletion.set((KeycloakTransaction) args[0]);
+                yield null;
             }
-            return null;
+            case "isActive" -> true;
+            default -> null;
         });
         KeycloakContext context = proxy(KeycloakContext.class, (method, args) -> null);
         KeycloakSession session = proxy(KeycloakSession.class, (method, args) -> switch (method) {
@@ -190,9 +192,14 @@ class AsyncApiContractTest {
         });
         Map<String, String> config = new HashMap<>();
         config.put("exchange", "keycloak.events");
-        return new RabbitMqEventListenerProvider(message -> published.add(new Published(message.routingKey(),
-                message.properties(), new String(message.body(), StandardCharsets.UTF_8))),
-                session, RabbitMqConfig.from(config::get));
+        // What the relay publishes: the message as the outbox table gives it back (OutboxSql keeps the
+        // headers as JSON text and the body as it is).
+        return new RabbitMqEventListenerProvider((writing, message) -> {
+            OutboxMessage stored = new OutboxMessage(message.eventId(), message.routingKey(), message.time(),
+                    OutboxMessage.headers(message.headersJson()), message.body());
+            published.add(new Published(stored.routingKey(), stored.properties(),
+                    new String(stored.bodyBytes(), StandardCharsets.UTF_8)));
+        }, () -> { }, session, RabbitMqConfig.from(config::get));
     }
 
     @FunctionalInterface

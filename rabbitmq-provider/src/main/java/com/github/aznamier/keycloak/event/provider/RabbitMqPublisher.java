@@ -245,13 +245,14 @@ final class RabbitMqPublisher implements AutoCloseable {
             }
             return channel;
         } catch (Exception exception) {
-            connectFailures.incrementAndGet();
             LOG.warnf("keycloak-to-rabbitmq could not connect to the broker%s: %s; authentication remains available, "
                     + "events are dropped (no_connection) until it connects, the next attempt with the next event "
                     + "and not before %d s", startUp ? " at start-up" : "", causes(exception), RETRY_MILLIS / 1000);
             LOG.debug("keycloak-to-rabbitmq connection failure", exception);
             closeChannel();
             retryAt = clock.getAsLong() + RETRY_MILLIS;
+            // Last: who reads the count sees the retry pause already set.
+            connectFailures.incrementAndGet();
             return null;
         }
     }

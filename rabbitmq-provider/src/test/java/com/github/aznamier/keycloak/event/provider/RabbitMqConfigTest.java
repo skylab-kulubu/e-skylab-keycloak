@@ -116,7 +116,7 @@ class RabbitMqConfigTest {
         for (String value : List.of("yes", "1", "on", "TRUE", "True", "ture")) {
             IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
                     () -> RabbitMqConfig.from(Map.of("use_tls", value)::get), value);
-            assertTrue(failure.getMessage().contains("KK_TO_RMQ_USE_TLS must be true or false"), failure.getMessage());
+            assertTrue(failure.getMessage().contains("use_tls (KK_TO_RMQ_USE_TLS) must be true or false"), failure.getMessage());
         }
     }
 

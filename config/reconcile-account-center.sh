@@ -2880,9 +2880,10 @@ ensure_default_audience_scope() {
 #     full-path groups, the teams collection among them) and core POST /v1/media for images (aud
 #     core, no core role); the sites' editor gate looks for cms:access in any client of
 #     resource_access, so with full scope another site's cms:access opened this site's editor;
-#   skynotify (the SkyNotify UI) calls SkyNotify only, which reads the client's own roles
-#     (resource_access.skynotify) and sub, name and e-mail from Keycloak's userinfo, and no groups
-#     (mailing lists read groups with SkyNotify's own service account).
+#   skynotify (the SkyNotify UI) calls SkyNotify only, which verifies the access token locally
+#     against the realm's keys (no userinfo) and reads from it the client's own roles
+#     (resource_access.skynotify), sub, name and e-mail, and no groups (mailing lists read groups
+#     with SkyNotify's own service account).
 # The contract per client: the API audiences come from hardcoded Audience mappers in default scopes
 # (a person without a role of the API keeps them; audience-resolve adds nothing once the full scope
 # is off, and production's skycms reached the sites' tokens only through it), no realm role and no
@@ -5132,7 +5133,8 @@ skymail_name_free() {
 #   - no groups claim (skymail-backend reads none; YK's members come from core): every scope writing
 #     it is detached from skymail alone and a mapper of skymail writing it is deleted;
 #   - the default scopes SKYMAIL_LOGIN_SCOPES kept: basic (sub), roles (resource_access) and profile
-#     (the name in Keycloak's userinfo, which skymail-backend asks for every token);
+#     (the name, which skymail-backend reads from the access token it verifies locally against the
+#     realm's keys; it asks no userinfo);
 #   - the addresses of SKYMAIL_UI_ORIGINS (reconcile_ui_client_addresses).
 # Made by the reconciler identity (manage-clients) in every realm it runs in, and by the operator's
 # skymail step (the sandbox realm has no reconciler identity); every run puts the contract back.

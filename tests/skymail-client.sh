@@ -14,18 +14,20 @@
 #     addresses of mail.yildizskylab.com alone (the harness realm is not the sandbox: no localhost);
 #     its three roles skymail:use, skymail:manage and skymail:read with their descriptions, unseeded
 #     (a WARNING names the operator step); and skymail-service, client credentials only and without
-#     full scope, with skynotify:notifications:send and core's members:read (ortak-kutu ticket 11) in
-#     its role scope and its own club-email:write (ortak-kutu ticket 30, the sky-club-email provider),
-#     none granted yet; neither secret appears in the output;
+#     full scope, with skynotify:notifications:send, skynotify:access (the gate of SkyNotify's /v1,
+#     ortak-kutu tickets 19 and 35) and core's members:read (ortak-kutu ticket 11) in its role scope and
+#     its own club-email:write (ortak-kutu ticket 30, the sky-club-email provider), none granted yet;
+#     neither secret appears in the output;
 #   - the core-roles operator step seeds skymail:use and skymail:manage to /UYELER/YK and skymail:read
 #     to /UYELER/DK alone, never to /ADMIN; a real login of the YK member through skymail then carries
 #     aud skymail, resource_access with skymail's two roles alone, no realm_access and no groups, and
 #     Keycloak's userinfo (skymail-backend's check) answers with the same sub; a person outside the
 #     Privileged groups gets aud skymail and no skymail role (skymail-backend answers 403);
 #   - after the service-roles operator step, skymail-service's client-credentials token carries azp
-#     skymail-service, aud skynotify and core, skynotify:notifications:send, members:read of core and
-#     its own club-email:write alone (tests/core-service-roles.sh checks members:read and
-#     club-email:write are held by nobody else; tests/sky-club-email-contract.sh uses the token);
+#     skymail-service, aud skynotify and core, skynotify:access, skynotify:notifications:send,
+#     members:read of core and its own club-email:write alone (tests/core-service-roles.sh checks
+#     members:read and club-email:write are held by nobody else; tests/sky-club-email-contract.sh uses
+#     the token), and its service account holds no realm-management role;
 #   - SkyNotify's old names (a client skymail-seed, a role of skymail that is not SkyMail's) make the
 #     skymail step leave everything alone with a WARNING and write nothing;
 #   - the skymail operator step (the sandbox path) makes both clients from nothing: its dry run writes
@@ -43,6 +45,10 @@ SM_SCOPE=skymail-api-audience
 SM_ROLES='["skymail:manage","skymail:read","skymail:use"]'
 SM_YK_ROLES='["skymail:manage","skymail:use"]'
 SM_NOTIFY_ROLE=skynotify:notifications:send
+# SkyNotify's /v1 gate: POST /v1/notifications is refused with 403 without it (skynotify-backend main.go
+# protectedAPI; ortak-kutu tickets 19 and 35).
+SM_ACCESS_ROLE=skynotify:access
+SM_SKYNOTIFY_ROLES='["skynotify:access","skynotify:notifications:send"]'
 # core's Member reads (ortak-kutu ticket 11, core docs/club-members.md).
 SM_MEMBERS_ROLE=members:read
 # Its own Application permission for the sky-club-email provider (ortak-kutu ticket 30).
@@ -112,8 +118,8 @@ sm_assert_service_client() {
   json_assert "$(kcadm get "clients/$uuid/service-account-user" -r "$V2_REALM" -c)" '.username == $a' \
     "the client $SM_SERVICE_CLIENT has no service account $SM_SERVICE_ACCOUNT" --arg a "$SM_SERVICE_ACCOUNT"
   json_assert "$(kcadm get "clients/$uuid/scope-mappings" -r "$V2_REALM" -c)" \
-    '((.realmMappings // []) | length) == 0 and ((.clientMappings // {}) | keys) == ["core", "skynotify"] and ([.clientMappings.skynotify.mappings[].name] == [$r]) and ([.clientMappings.core.mappings[].name] == [$m])' \
-    "the role scope of $SM_SERVICE_CLIENT is not exactly skynotify/$SM_NOTIFY_ROLE and core/$SM_MEMBERS_ROLE" --arg r "$SM_NOTIFY_ROLE" --arg m "$SM_MEMBERS_ROLE"
+    '((.realmMappings // []) | length) == 0 and ((.clientMappings // {}) | keys) == ["core", "skynotify"] and ([.clientMappings.skynotify.mappings[].name] | sort) == $n and ([.clientMappings.core.mappings[].name] == [$m])' \
+    "the role scope of $SM_SERVICE_CLIENT is not exactly skynotify/$SM_ACCESS_ROLE, skynotify/$SM_NOTIFY_ROLE and core/$SM_MEMBERS_ROLE" --argjson n "$SM_SKYNOTIFY_ROLES" --arg m "$SM_MEMBERS_ROLE"
 }
 
 stage_skymail_after_first_reconciliation() {
@@ -143,6 +149,10 @@ stage_skymail_after_first_reconciliation() {
     || fail "the first reconciliation did not map $SM_NOTIFY_ROLE into the role scope of $SM_SERVICE_CLIENT"
   grep -Fq "[reconcile] WARNING: $SM_NOTIFY_ROLE is not yet granted to service account $SM_SERVICE_ACCOUNT by the operator step" "$log" \
     || fail "the first reconciliation did not report $SM_NOTIFY_ROLE for $SM_SERVICE_ACCOUNT"
+  grep -Fq "[reconcile] role scope of $SM_SERVICE_CLIENT: updated (+skynotify/$SM_ACCESS_ROLE; fullScopeAllowed is false)" "$log" \
+    || fail "the first reconciliation did not map $SM_ACCESS_ROLE into the role scope of $SM_SERVICE_CLIENT"
+  grep -Fq "[reconcile] WARNING: $SM_ACCESS_ROLE is not yet granted to service account $SM_SERVICE_ACCOUNT by the operator step" "$log" \
+    || fail "the first reconciliation did not report $SM_ACCESS_ROLE for $SM_SERVICE_ACCOUNT"
   grep -Fq "[reconcile] role scope of $SM_SERVICE_CLIENT: updated (+core/$SM_MEMBERS_ROLE; fullScopeAllowed is false)" "$log" \
     || fail "the first reconciliation did not map $SM_MEMBERS_ROLE into the role scope of $SM_SERVICE_CLIENT"
   grep -Fq "[reconcile] WARNING: $SM_MEMBERS_ROLE is not yet granted to service account $SM_SERVICE_ACCOUNT by the operator step" "$log" \
@@ -197,12 +207,19 @@ stage_skymail_roles_seeded_by_operator() {
 # After stage_core_service_roles_granted_by_operator (the service-roles operator step granted
 # skymail-service its SkyNotify role), before the no-op reconciliation.
 stage_skymail_after_operator_steps() {
-  CURRENT_STAGE='SkyMail: the skymail-service token carries skynotify:notifications:send, members:read and club-email:write alone'
-  local output before skymail_uuid service_uuid dk_id seed_uuid old_role_id role status
+  CURRENT_STAGE='SkyMail: the skymail-service token carries skynotify:access, skynotify:notifications:send, members:read and club-email:write alone'
+  local output before skymail_uuid service_uuid dk_id seed_uuid old_role_id role status account_id
   csr_service_token "$SM_SERVICE_CLIENT"
   json_assert "$CSR_PAYLOAD" \
-    '.azp == $c and .client_id == $c and ((.aud // []) | if type == "array" then . else [.] end | (index("skynotify") != null and index("core") != null)) and ((.resource_access // {}) | keys) == ["core", "skymail-service", "skynotify"] and .resource_access.skynotify.roles == [$r] and .resource_access.core.roles == [$m] and .resource_access[$c].roles == [$w] and (has("realm_access") | not)' \
-    "the $SM_SERVICE_CLIENT token is not aud skynotify and core with $SM_NOTIFY_ROLE, $SM_MEMBERS_ROLE and its own $SM_CLUB_ROLE alone" --arg c "$SM_SERVICE_CLIENT" --arg r "$SM_NOTIFY_ROLE" --arg m "$SM_MEMBERS_ROLE" --arg w "$SM_CLUB_ROLE"
+    '.azp == $c and .client_id == $c and ((.aud // []) | if type == "array" then . else [.] end | (index("skynotify") != null and index("core") != null)) and ((.resource_access // {}) | keys) == ["core", "skymail-service", "skynotify"] and (.resource_access.skynotify.roles | sort) == $n and .resource_access.core.roles == [$m] and .resource_access[$c].roles == [$w] and (has("realm_access") | not)' \
+    "the $SM_SERVICE_CLIENT token is not aud skynotify and core with $SM_ACCESS_ROLE, $SM_NOTIFY_ROLE, $SM_MEMBERS_ROLE and its own $SM_CLUB_ROLE alone" --arg c "$SM_SERVICE_CLIENT" --argjson n "$SM_SKYNOTIFY_ROLES" --arg m "$SM_MEMBERS_ROLE" --arg w "$SM_CLUB_ROLE"
+  # The service account itself: SkyNotify's two roles exactly, and no Keycloak admin role
+  # (realm-management, effective: composites included), whatever the role scope lets into the token.
+  account_id=$(kcadm get "clients/$(lca_client_uuid "$SM_SERVICE_CLIENT")/service-account-user" -r "$V2_REALM" -c | jq -r .id)
+  json_assert "$(kcadm get "users/$account_id/role-mappings/clients/$(lca_client_uuid skynotify)" -r "$V2_REALM" -c)" \
+    '([.[].name] | sort) == $n' "$SM_SERVICE_ACCOUNT does not hold exactly $SM_ACCESS_ROLE and $SM_NOTIFY_ROLE of skynotify" --argjson n "$SM_SKYNOTIFY_ROLES"
+  json_assert "$(kcadm get "users/$account_id/role-mappings/clients/$(lca_client_uuid realm-management)/composite" -r "$V2_REALM" -c)" \
+    'length == 0' "$SM_SERVICE_ACCOUNT holds a realm-management role"
 
   CURRENT_STAGE='SkyMail: SkyNotify'"'"'s old names stop the skymail step'
   seed_uuid=$(kcadm create clients -r "$V2_REALM" -s clientId=skymail-seed -s publicClient=false -i)
@@ -260,10 +277,12 @@ stage_skymail_after_operator_steps() {
     "[reconcile] service account $SM_SERVICE_ACCOUNT: $SM_NOTIFY_ROLE granted" \
     "[reconcile] role scope of $SM_SERVICE_CLIENT: updated (+core/$SM_MEMBERS_ROLE; fullScopeAllowed is false)" \
     "[reconcile] service account $SM_SERVICE_ACCOUNT: $SM_MEMBERS_ROLE granted" \
+    "[reconcile] role scope of $SM_SERVICE_CLIENT: updated (+skynotify/$SM_ACCESS_ROLE; fullScopeAllowed is false)" \
+    "[reconcile] service account $SM_SERVICE_ACCOUNT: $SM_ACCESS_ROLE granted" \
     "[reconcile] client role $SM_CLUB_ROLE of $SM_SERVICE_CLIENT: created" \
     "[reconcile] service account $SM_SERVICE_ACCOUNT: $SM_CLUB_ROLE granted" \
     "[reconcile] client role $SM_CLUB_ROLE of $SM_SERVICE_CLIENT: grant recorded (skylab.granted-service-accounts=" \
-    '[reconcile] applied 7 grant change(s)'
+    '[reconcile] applied 9 grant change(s)'
   ! grep -Fq WARNING <<<"$output" || { printf '%s\n' "$output" >&2; fail 'the skymail step warned'; }
   for role in "$(sm_secret "$SM_CLIENT")" "$(sm_secret "$SM_SERVICE_CLIENT")"; do
     [[ -n $role ]] || fail 'a SkyMail client has no secret after the skymail step'
@@ -274,8 +293,8 @@ stage_skymail_after_operator_steps() {
   [[ $(sm_group_roles /UYELER/YK) == "$SM_YK_ROLES" ]] || fail "the skymail step did not give /UYELER/YK skymail:use and skymail:manage"
   [[ $(sm_group_roles /UYELER/DK) == '["skymail:read"]' ]] || fail "the skymail step did not give /UYELER/DK skymail:read alone"
   csr_service_token "$SM_SERVICE_CLIENT"
-  json_assert "$CSR_PAYLOAD" '.resource_access.skynotify.roles == [$r] and .resource_access.core.roles == [$m] and .resource_access[$c].roles == [$w]' \
-    "the $SM_SERVICE_CLIENT token made by the skymail step lacks $SM_NOTIFY_ROLE, $SM_MEMBERS_ROLE or $SM_CLUB_ROLE" --arg r "$SM_NOTIFY_ROLE" --arg m "$SM_MEMBERS_ROLE" --arg c "$SM_SERVICE_CLIENT" --arg w "$SM_CLUB_ROLE"
+  json_assert "$CSR_PAYLOAD" '(.resource_access.skynotify.roles | sort) == $n and .resource_access.core.roles == [$m] and .resource_access[$c].roles == [$w]' \
+    "the $SM_SERVICE_CLIENT token made by the skymail step lacks $SM_ACCESS_ROLE, $SM_NOTIFY_ROLE, $SM_MEMBERS_ROLE or $SM_CLUB_ROLE" --argjson n "$SM_SKYNOTIFY_ROLES" --arg m "$SM_MEMBERS_ROLE" --arg c "$SM_SERVICE_CLIENT" --arg w "$SM_CLUB_ROLE"
   kcadm delete "groups/$dk_id" -r "$V2_REALM" >/dev/null
   before=$(csr_newest_event)
   output=$(sm_operator) || { printf '%s\n' "$output" >&2; fail 'the second skymail step failed'; }

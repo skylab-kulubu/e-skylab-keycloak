@@ -11,13 +11,13 @@ KEYCLOAK_TEST_IMAGE=account-keycloak:test bash tests/run-integration.sh
 ```
 
 Harness tek koşuda bütün aşamaları sırayla koşar (varsayılan `INTEGRATION_GROUP=all`).
-CI aynı betiği sekiz paralel işte koşar
-(`integration (roles-noop|spi|session-apply|session-check|erasure|roles|login|login-rollback)`,
-sonra hepsini bekleyen `integration`; gruplar `theme` işini beklemez; en uzunlar listede önde,
-kuyrukta önce koşucu alsınlar). Uzlaştırma oturumunun bayt eşitliği (kalıcı JVM'li oturum ile çağrı
-başına JVM; çağrı başına JVM'li tam uzlaştırma ~5,5 dk) tam koşuda (`all`) `roles-noop`
-aşamalarının içinde, CI'da iki yarısı kendi gruplarında (`session-check`: kuru koşu,
-`session-apply`: gerçek koşu, bıraktığı realm, yazarken kaybolan oturum):
+CI aynı betiği altı paralel işte koşar
+(`integration (roles-noop|spi|login-rollback|login|erasure|roles)`, sonra hepsini bekleyen
+`integration`; gruplar `theme` işini beklemez; en uzunlar listede önde, kuyrukta önce koşucu
+alsınlar). Uzlaştırma oturumunun bayt eşitliği (oturumla ve çağrı başına JVM ile; çağrı başına
+JVM'li tam uzlaştırma ~5,5 dk) tam koşuda (`all`) bir `roles-noop` aşaması; CI'da yarıları en kısa
+iki grupta, kendi aşamalarından önce (`login`: kuru koşu, `login-rollback`: gerçek koşu, bıraktığı
+realm, yazarken kaybolan oturum):
 her grup kendi Keycloak'ını açar, ortak realm önekini (bootstrap, ilk uzlaştırma,
 drift, ikinci uzlaştırma) koşar, sonra kendi aşamalarını. Önceki bir grubun
 aşamalarına dayanan grup önce o aşamaların yazdığı durumu kurar (sözleşmelerini

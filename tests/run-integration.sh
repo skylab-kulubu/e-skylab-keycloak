@@ -24,24 +24,23 @@ ADMIN_CONFIG=/tmp/integration-kcadm.config
 #   roles-noop      (core-erasure fixture, operator state without core's service roles) core
 #                   service roles, exchange claims, no-op reconciliation, identity guardrails, the
 #                   whole reconciliation's dry run
-#   session-check   (core-erasure fixture, operator state) the reconciliation session's byte
-#                   equality with a JVM per call: the whole dry run (KEYCLOAK_RECONCILE_CHECK=true)
-#   session-apply   (core-erasure fixture, operator state) the same for the real run that repairs
-#                   four drifts, the realm both leave, and a session lost during a write
-#                   (the full run, all, makes both halves in the roles-noop stages; a run with a JVM
-#                   per call takes about 5.5 minutes, so CI runs each half in a group of its own)
-#   login           (core-erasure fixture, operator state) OIDC/PAR basics, K4 sign-in by e-mail,
-#                   the K4 reconciler's refusal and interrupted swap, re-authentication forwarded
-#                   to Microsoft (PR #89)
-#   login-rollback  (core-erasure fixture, operator state, the K4 person) OIDC/PAR basics, the K4
-#                   and K4b reconciler rollback, forward again and no-op
+#   login           (core-erasure fixture, operator state) the reconciliation session's byte
+#                   equality, its dry-run half; OIDC/PAR basics, K4 sign-in by e-mail, the K4
+#                   reconciler's refusal and interrupted swap, re-authentication forwarded to
+#                   Microsoft (PR #89)
+#   login-rollback  (core-erasure fixture, operator state, the K4 person) the reconciliation
+#                   session's byte equality, its real-run half; OIDC/PAR basics, the K4 and K4b
+#                   reconciler rollback, forward again and no-op
 #   spi             (core-erasure fixture, operator state) OIDC/PAR basics, web handoff, browser
 #                   login and token contracts, Chromium, passkey cleanup, K5, K4b, Club e-mail,
 #                   the sky-club-email provider, sky-account SPI, passkey ceremonies
+# The session's byte equality is a roles-noop stage in the full run; its runs with a JVM per call
+# take about 5.5 minutes each, so CI makes one half in each of the two shortest groups (balance:
+# roles-noop took 23 of a full run's critical 27 minutes with them, login 9).
 # Every group ends with the RabbitMQ provider contract. tests/check-fresh-runner.sh keeps this
 # list and the CI matrix equal; release.yml reads its matrix from this line, and its package job
 # requires a passed run of every group listed here.
-INTEGRATION_GROUPS=(erasure roles roles-noop session-check session-apply login login-rollback spi)
+INTEGRATION_GROUPS=(erasure roles roles-noop login login-rollback spi)
 INTEGRATION_GROUP=${INTEGRATION_GROUP:-all}
 if [[ $INTEGRATION_GROUP != all && " ${INTEGRATION_GROUPS[*]} " != *" $INTEGRATION_GROUP "* ]]; then
   printf 'INTEGRATION_GROUP must be all or one of: %s (got %s)\n' "${INTEGRATION_GROUPS[*]}" "$INTEGRATION_GROUP" >&2
@@ -891,7 +890,8 @@ stage_v2_reconcile_check() {
 # aside). Every other reconciliation of the harness runs with the session too (the compose default,
 # required). The times are the before and after of the change.
 # PART... is check (the dry runs), apply (the real runs, the realm they leave, the lost session) or
-# both, in that order: the full run makes both on one realm, CI one half in each session group.
+# both: the full run makes both on one realm, CI one half a group (check, then a reconciliation that
+# repairs the drifts the dry runs leave, so the group's later stages find a reconciled realm).
 stage_reconcile_session_parity() {
   CURRENT_STAGE="reconciliation session: the same bytes, status and writes as a JVM per call ($*)"
   local dir="$TEST_STATE_DIR/session-parity" check parts=" $* "
@@ -922,7 +922,12 @@ stage_reconcile_session_parity() {
     [[ $(grep -Ec '^\[reconcile\] would kcadm ' "$dir/check-true-off.log") -ge 4 ]] \
       || { cat "$dir/check-true-off.log" >&2; fail 'the dry run of the drifted realm did not withhold the four repairs'; }
   fi
-  [[ $parts == *' apply '* ]] || return 0
+  if [[ $parts != *' apply '* ]]; then
+    reconcile_session_run required false "$dir/repair.log"
+    [[ $(tail -n 1 "$dir/repair.log") == 'exit 0' ]] \
+      || { cat "$dir/repair.log" >&2; fail 'the reconciliation after the dry runs did not repair their drifts'; }
+    return 0
+  fi
   grep -Fq '[reconcile] realm session, login and theme settings: updated (ssoSessionIdleTimeout)' "$dir/check-false-off.log" \
     || { cat "$dir/check-false-off.log" >&2; fail 'the real run did not repair the realm setting'; }
   grep -Eq '^\[reconcile\] pruned protocol mappers from scope [0-9a-f-]+: harness-extra$' "$dir/check-false-off.log" \
@@ -2508,21 +2513,22 @@ if group_runs roles-noop; then
   stage_v2_reconcile_noop
   # Right after the no-op run: the realm is reconciled, so the dry run must withhold nothing.
   stage_v2_reconcile_check
-  # In CI the session groups make this stage, each half on its own Keycloak (about 6 minutes each).
+  # CI makes this stage in the login groups, one half each (the list of groups at the top).
   [[ $INTEGRATION_GROUP != all ]] || stage_reconcile_session_parity check apply
   stage_event_retention_after_noop_reconciliation
   stage_reset_choose_user_after_noop_reconciliation
   stage_v2_identity_guardrails
-elif group_runs login login-rollback spi session-check session-apply; then
+elif group_runs login login-rollback spi; then
   # The later reconciliations of these groups (K4's no-op runs among them) must find what the
   # operator stages above leave; without it they would warn about unseeded roles.
   setup_operator_state
 fi
 
-# The reconciliation session's parity (in the full run a roles-noop stage, above): one half a group.
-if [[ $INTEGRATION_GROUP == session-check ]]; then
+# The reconciliation session's byte equality, a roles-noop stage of the full run (above): CI makes
+# one half in each login group, before their own stages (the order of the full run).
+if [[ $INTEGRATION_GROUP == login ]]; then
   stage_reconcile_session_parity check
-elif [[ $INTEGRATION_GROUP == session-apply ]]; then
+elif [[ $INTEGRATION_GROUP == login-rollback ]]; then
   stage_reconcile_session_parity apply
 fi
 

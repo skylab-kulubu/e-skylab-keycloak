@@ -12,13 +12,5 @@ updates:
       skylab-kulubu:
         patterns:
           - "@skylab-kulubu/*"
-  # The AsyncAPI checker of the RabbitMQ event contract (tests/check-asyncapi.sh, CI only):
-  # its pinned packages, monthly, in one grouped PR.
-  - package-ecosystem: "npm"
-    directory: "/tests/asyncapi"
-    schedule:
-      interval: "monthly"
-    groups:
-      asyncapi-check:
-        patterns:
-          - "*"
+# tests/asyncapi is a byte-for-byte copy of e-skylab's tools/asyncapi, whose Dependabot updates it;
+# e-skylab's nightly events.yml run checks the copy.

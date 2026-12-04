@@ -4296,13 +4296,6 @@ reconcile_core_service_roles() {
 # name|Privileged groups (space separated names, each at /<NAME> and/or /UYELER/<NAME>)|description
 # (written only when the role is created; "-": SkyNotify's own role, never created here).
 #   skynotify:system-mails:read      ADMIN, YK, DK: reading is for all three (skynotify-backend #61).
-#   skynotify:mails:tracking:read    ADMIN, YK, DK: the per-person opening and click report of any send
-#                                  (iletisim-servisi tickets 14b/17, decision T2; e-skylab ADR 0074
-#                                  addendum 2026-11-08). A reading role, so DK holds it too. Without
-#                                  it the sender sees only the totals of their own send
-#                                  (skynotify-backend #129; SKYNOTIFY_SENDER_SEES_RECIPIENTS=on gives the
-#                                  sender their own recipients back). skynotify:mails:read still sees
-#                                  the recipients and their delivery status, not opens and clicks.
 #   skynotify:audit:read             DK only: who opened a masked mail's content, the record SkyNotify
 #                                  writes on every opening (sent_content_views; GET
 #                                  /v1/mail_tasks/{id}/content-views; hub ticket
@@ -4340,9 +4333,11 @@ reconcile_core_service_roles() {
 # sends directly with mails:write and mails:send), so it only misled. Taken off the list, a new realm
 # never gets it; the role and its mappings stay where they are (nothing here removes anything): the
 # code area's check reports them as not in code, and the reset window (ticket 06 c2) takes them away.
+# skynotify:mails:tracking:read left the list the same way when skynotify-backend #157 removed it (no
+# service reads it any more): a new realm never gets it, and the role and its mappings in a realm that
+# has them stay until they are removed by hand or by the reset window.
 SKYNOTIFY_PRIVILEGED_ROLE_DEFINITIONS=(
   'skynotify:system-mails:read|ADMIN YK DK|Tekil sistem postalarının (doğrulama, bildirim) içeriğini görür (skynotify-backend #61)'
-  'skynotify:mails:tracking:read|ADMIN YK DK|Her gönderimin kişi bazındaki açılma ve tıklama raporunu görür (iletisim-servisi 14b/17, T2; gönderen yalnız toplamları görür)'
   'skynotify:audit:read|DK|Maskeli içeriği kimin açtığını görür (gönderim başına açılış kaydı; denetim, içeriği açan rollerden ayrı)'
   'skynotify:suppressions:manage|ADMIN YK|SkyNotify: bastırma listesini görür, kalıcı ret (bounce) kaydını kaldırır, bounce oranını okur (ADR 0073)'
   'skynotify:unsubscribes:reactivate|ADMIN YK|SkyNotify: kimliği olmayan adresin kendi çıkışını, kişi isteyince ya da hata olunca, gerekçeyle geri alır (ADR 0072)'

@@ -149,7 +149,10 @@ class AsyncApiContractTest {
         return event;
     }
 
-    /** The example's admin event as AdminEventBuilder sends it with admin event details on. */
+    /**
+     * The example's admin event as AdminEventBuilder sends it with admin event details on: the
+     * representation, the author and (a user's and a membership's) username and e-mail address.
+     */
     private static AdminEvent adminEvent(Example example) {
         Map<String, Object> data = example.payload();
         AdminEvent event = new AdminEvent();
@@ -161,6 +164,7 @@ class AsyncApiContractTest {
         event.setResourcePath((String) data.get("resourcePath"));
         event.setTime(((Number) data.get("time")).longValue());
         event.setRepresentation("{\"username\":\"ayse.yilmaz\",\"email\":\"" + ADDRESS + "\"}");
+        event.setDetails(Map.of("username", "ayse.yilmaz", "email", ADDRESS));
         AuthDetails author = new AuthDetails();
         author.setRealmId("master-uuid");
         author.setClientId("admin-cli");

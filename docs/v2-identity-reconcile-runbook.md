@@ -20,7 +20,7 @@ entegrasyon testi bunu doğrular.
 | --- | --- |
 | Realm oturum/giriş/tema (`account-center-realm.json`) | `editUsernameAllowed=false`, `loginWithEmailAllowed=true`, `duplicateEmailsAllowed=false`, `e-skylab-theme`; oturum süreleri: `ssoSessionIdleTimeout=7200` (2 saat hareketsizlik), `ssoSessionMaxLifespan=28800` (en çok 8 saat), `rememberMe=true`, `ssoSessionIdleTimeoutRememberMe=604800` (7 gün), `ssoSessionMaxLifespanRememberMe=2592000` (30 gün), `clientSessionIdleTimeout=0` ve `clientSessionMaxLifespan=0` (istemci oturumu SSO oturumundan miras alır; refresh token SSO oturumu yaşadıkça yaşar), `accessTokenLifespan=300` (erişim tokenı 5 dk; rol/grup değişikliği yeniden giriş olmadan en geç bu sürede gelir; istemci düzeyi `access.token.lifespan` ezmesi yönetilmez). Bu alanlar elle değiştirilirse sonraki uzlaştırma geri yazar. Offline oturum ayarları (`offlineSession*`, SkyApp) yönetilmez. |
 | Brute force ve parola politikası (`account-center-realm-security.json`) | `bruteForceProtected=true`, `permanentLockout=false`, `failureFactor=10`, `waitIncrementSeconds=60`, `maxFailureWaitSeconds=900`, `maxDeltaTimeSeconds=43200`, `quickLoginCheckMilliSeconds=1000`, `minimumQuickLoginWaitSeconds=60`, `passwordPolicy="length(8) and notUsername and notEmail and passwordBlacklist(skylab-yaygin-parolalar.txt)"`. Kara liste imajın içindedir (`/opt/keycloak/password-blacklists/`, kaynak ve lisans `password-blacklists/README.md`): yaygın ve sızmış parolalar (NCSC 100k), Türkçe yaygın parolalar ve kulübe özgü kelimeler; büyük/küçük harf fark etmez. Listeyi taşımayan bir imajda Keycloak bu politikayı kabul etmez (uzlaştırma hata verir), politikası olan bir realm'i de okuyamaz: listeden önceki bir imaja dönmeden önce realm'in politikası `length(8) and notUsername and notEmail` yapılır (iki realm). |
-| Olay saklama süresi (hesap silme 09; değerler betiğin başındaki `EVENT_RETENTION_*` sabitlerinde) | `eventsEnabled=true`, `eventsExpiration=2592000`, `adminEventsEnabled=true`, `adminEventsDetailsEnabled=true` ve realm özniteliği `adminEventsExpiration=2592000`: kullanıcı ve admin olayları 30 gün sonra silinir, admin olay ayrıntıları denetim için açık kalır (Yusuf'un seçimi). Neden: Keycloak silinen kişinin olaylarını silmez. `CREATE`/`UPDATE` admin olayları kişinin tam temsilini (e-posta, ad, okul ve kişisel e-posta), `DELETE` kullanıcı adını, `LOGIN`/`LOGIN_ERROR` yazılan adresi tutar. Süre kapatılırsa bunlar süresiz kalır; 30 gün KVKK'nın başvuruyu sonuçlandırma süresidir. Öznitelik, canlı öznitelik haritasının üstüne birleştirilerek yazılır. Dinleyiciler ve kaydedilen olay türleri yönetilmez. Yetki: realm PUT'u `manage-realm` ister, uzlaştırıcı kimliğinde var; `events/config` uç noktası (`manage-events`) kullanılmaz. Üretimde bu değerler 2026-09-26'dan önce elle kurulmuştu; ilk koşuda `[reconcile] realm event retention (…): unchanged` beklenir, `updated (…)` görülürse biri ayarı değiştirmiştir, not edin. Harness: `tests/event-retention.sh`. |
+| Olay saklama süresi (hesap silme 09; değerler betiğin başındaki `EVENT_RETENTION_*` sabitlerinde) | `eventsEnabled=true`, `eventsExpiration=2592000`, `adminEventsEnabled=true`, `adminEventsDetailsEnabled=true` ve realm özniteliği `adminEventsExpiration=2592000`: kullanıcı ve admin olayları 30 gün sonra silinir, admin olay ayrıntıları denetim için açık kalır (bilinçli seçim). Neden: Keycloak silinen kişinin olaylarını silmez. `CREATE`/`UPDATE` admin olayları kişinin tam temsilini (e-posta, ad, okul ve kişisel e-posta), `DELETE` kullanıcı adını, `LOGIN`/`LOGIN_ERROR` yazılan adresi tutar. Süre kapatılırsa bunlar süresiz kalır. Öznitelik, canlı öznitelik haritasının üstüne birleştirilerek yazılır. Dinleyiciler ve kaydedilen olay türleri yönetilmez. Yetki: realm PUT'u `manage-realm` ister, uzlaştırıcı kimliğinde var; `events/config` uç noktası (`manage-events`) kullanılmaz. Üretimde bu değerler 2026-09-26'dan önce elle kurulmuştu; ilk koşuda `[reconcile] realm event retention (…): unchanged` beklenir, `updated (…)` görülürse biri ayarı değiştirmiştir, not edin. Harness: `tests/event-retention.sh`. |
 | Şifresiz passkey politikası (`account-center-passkey-policy.json` + ortam) | `webAuthnPolicyPasswordlessRpId=yildizskylab.com`, `webAuthnPolicyPasswordlessExtraOrigins=["https://my.yildizskylab.com"]`; entity name `SKY LAB`, ES256/RS256, resident key ve kullanıcı doğrulaması zorunlu, passkeys açık, conditional mediation; diğer alanlar Keycloak varsayılanları. Relying party id gerçekten değişiyorsa politika yazılmadan önce realm özniteliği `skylab.passkeyRpIdSwitchedAt=<ISO-8601 UTC>` kaydedilir (öznitelik haritası canlı halinin üstüne birleştirilir, başka öznitelik silinmez) ve `[reconcile] passkey relying party id switches from '…' to '…'` satırı basılır; §5'teki temizlik bu anı cutover alır. İki faktörlü (`webAuthnPolicy*`) politika yönetilmez. `attributes` taşımayan realm PUT'ları CIBA/PAR sürelerini ve cihaz kodu ömrünü (`oauth2DeviceCodeLifespan`) Keycloak varsayılanına sıfırlar (önceden de böyleydi). |
 | User Profile (`account-center-user-profile.json`) | Canlı yapı korunur (gruplar, açıklamalar, mesaj anahtarları, ek öznitelikler); `firstName`, `lastName`, `email` kişi için salt okunur (`edit=[admin]`, `view=[admin,user]`); `username` izinleri olduğu gibi; `schoolEmail`, `personalEmail`, `skyNumber`, `department`, `university`, `skyMail`, `usernameChangedAt` `view=[admin,user]`, `edit=[admin]`; `clubEmail` `view=[admin,user]`, `edit=[]` (kimse düzenlemez, yalnız eklentinin `sky-club-email` ucu yazar; `email` ve kulüp alan adı `pattern` doğrulayıcısı); e-posta özniteliklerinde `email`, `usernameChangedAt` için ISO-8601 UTC `pattern` doğrulayıcısı; eksik Türkçe görünen adlar eklenir, mevcutlar korunur; `unmanagedAttributePolicy=ADMIN_VIEW` (asla `ENABLED`) |
 | `account-center-account-api` kapsamı | `account-api-audience` (`account`), `account-api-core-audience` (`core`), `account-api-skynotify-audience` (`skynotify`; kişinin kendi SkyNotify uçları, uygulama içi kutu `GET /v1/me/inbox`, iletisim-servisi 04 ve 07: SkyNotify bu uçlarda rol değil `aud ∋ skynotify` ve kişi token'ı ister), `account-api-manage-account`, `account-api-view-profile`, `account-api-manage-account-links` (sabit roller), `account-api-roles` (`resource_access.account.roles`), `account-api-sky-authorization` (SPI mapper'ı `sky-authorization-mapper`: `sky_authorization.<istemci>.roles`, yalnız access token ve introspection; ID token/userinfo'da yok; `realm-management`, `broker`, `account`, `account-console`, `security-admin-console`, `admin-cli`, `*-realm` hariç; sıralı; 64 istemci / 256 rol sınırı; rol yoksa claim yok). Audience-resolve mapper yoktur; `aud` tam olarak `["account","core","skynotify"]` kalır. |
@@ -40,7 +40,7 @@ entegrasyon testi bunu doğrular.
 | Parola sıfırlamanın OTP adımı (eskylab-login-ux 23, §17.1) | Bağlı (düzenlenebilir) sıfırlama akışının "Reset - Conditional OTP" alt akışında `reset-otp`'nin yerine aynı öncelik ve `REQUIRED` ile `auth-otp-form` konur; koşul `conditional-user-configured` aynen kalır. Durdurma kuralları parola formununkiyle aynıdır; yarıda kalmış değişim ve Admin Console'un acil yolunun bıraktığı hâl (DISABLED `reset-otp` yanında REQUIRED `auth-otp-form`) tamamlanır. Keycloak'ın yerleşik akışına dokunulmaz. `KEYCLOAK_RESET_OTP_STEP=reset` Keycloak'ın adımını geri koyar. |
 | Kimlik korumaları: core sertifika rolleri, OBS `department mapper`, core'un `manage-clients` rolü | Uzlaştırıcı **dokunmaz**: kimliğinin kullanıcı ve kimlik sağlayıcısı yetkisi yoktur. Operatör `config/identity-guardrails.sh` ile uygular (§8). |
 | Forms'un Privileged rolü (§28) | `forms` istemcisinde `skyforms:read-all` (DK'nın Forms okuması; forms-backend henüz okumuyor) her koşuda var edilir; SkyNotify'ınkiler gibi yalnız `DK`'ya **bir kez** verilir (operatörün `core-roles` koşusu). |
-| SkyNotify'ın Privileged rolleri (§25) | `skynotify` istemcisinde `skynotify:system-mails:read` ve `skynotify:mails:tracking:read` (ADMIN, YK, DK; kişi bazındaki takip raporu, iletisim-servisi 17) ile `skynotify:audit:read` (yalnız DK; maskeli içeriği kimin açtığı, skymail-frontend-rewrite 32) her koşuda var edilir; `skynotify:access` ve `skynotify:mails:read` 2026-11-22'den beri DK'ya da gider (önceden tohumlanmış realm'de bir kezlik tohum eki) (yoksa açıklamasıyla oluşturulur); SkyNotify'ın kendi rolleri `skynotify:access`, `templates:read`, `lists:read`, `mails:read`, `mails:send`, `mails:write` (ADMIN, YK) ve `mails:approve` (yalnız YK) oluşturulmaz, varsa tohumlanır (ekip-yetkileri 03; `announcements:send` listeden çıktı). core'un kaynak rolleri gibi kendi Privileged gruplarına **bir kez** verilir ve `skylab.seeded-group-mappings` ile işaretlenir; tohumlamayı operatörün `KEYCLOAK_RECONCILE_ONLY=core-roles` koşusu yapar. Kişilerin diğer `skynotify:*` rolleri `/ROLLER` rol gruplarına taşınır (§26). |
+| SkyNotify'ın Privileged rolleri (§25) | `skynotify` istemcisinde `skynotify:system-mails:read` (ADMIN, YK, DK) ile `skynotify:audit:read` (yalnız DK; maskeli içeriği kimin açtığı, skymail-frontend-rewrite 32) her koşuda var edilir; `skynotify:access` ve `skynotify:mails:read` 2026-11-22'den beri DK'ya da gider (önceden tohumlanmış realm'de bir kezlik tohum eki) (yoksa açıklamasıyla oluşturulur); SkyNotify'ın kendi rolleri `skynotify:access`, `templates:read`, `lists:read`, `mails:read`, `mails:send`, `mails:write` (ADMIN, YK) ve `mails:approve` (yalnız YK) oluşturulmaz, varsa tohumlanır (ekip-yetkileri 03; `announcements:send` ve `mails:tracking:read` listeden çıktı). core'un kaynak rolleri gibi kendi Privileged gruplarına **bir kez** verilir ve `skylab.seeded-group-mappings` ile işaretlenir; tohumlamayı operatörün `KEYCLOAK_RECONCILE_ONLY=core-roles` koşusu yapar. Kişilerin diğer `skynotify:*` rolleri `/ROLLER` rol gruplarına taşınır (§26). |
 | Servis hesaplarının rolleri (§20, §20.1, §20.2) | `place-service` istemcisini oluşturur (gizli, yalnız client credentials, §20.2); `forms`'a core'un beş servis rolü (`consent:record` dahil), `place-service`'e yalnız `consent:record`, `skymail-service`'e core'un `members:read`'i ile SkyNotify'ın `skynotify:access`'i ve `skynotify:notifications:send`'i, `skynotify-backend`'e core'un `audience:read`'i, `communication-preferences:read`'i ve `consent:audience:read`'i ile `realm-management`'ın `view-users` ve `view-clients`'ı, `core`'un servis hesabına SkyNotify'ın `skynotify:access`, `skynotify:mails:send`, `skynotify:lists:read`, `skynotify:lists:write`, `skynotify:tracking:withdraw` rolleri ile Forms'un `skyforms:responses:read-service`'i, `skynotify-seed`'in servis hesabına `skynotify:templates:system`. Uzlaştırıcı kimliği core rollerini, `skynotify:tracking:withdraw`'u, `skynotify:templates:system`'ı ve `skyforms:responses:read-service`'i oluşturur ve raporlar; vermeyi operatör `KEYCLOAK_RECONCILE_ONLY=service-roles` ile yapar. SkyNotify'ın öbür rolleri oluşturulmaz. Yalnız servis hesaplarının rolünü taşıyan kişi, grup, varsayılan rol ve bileşik rol bildirilir. |
 | Rol grupları `/ROLLER/<UYGULAMA>-<ROL>` (§26) ve Leader gruplarının uygulama rolleri (§27) | Uzlaştırıcı **dokunmaz** (gruba rol eşlemek kullanıcı yetkisi ister). Operatör `config/role-groups.sh` ve `config/leader-app-roles.sh` (ya da `KEYCLOAK_RECONCILE_ONLY=role-groups` / `leader-app-roles`) ile kurar; kuru koşu varsayılandır, `--apply` yazar; üye hiç eklenmez. |
 
@@ -61,7 +61,7 @@ bulunmaz ve API 401 döner. Bu giriş istemcileri API'yi kendi varsayılan kapsa
 | İstemci | Kapsam / mapper | `aud`'a eklenen | Önlediği olay |
 | --- | --- | --- | --- |
 | `frontend-main` (skylab-site girişi) | `frontend-main-core-audience` / `core-audience` | `core` | core her Bearer token'da `aud` içinde `core` ister (ADR 0019). Site editörlerinin (ADMIN dahil) `core` rolü yoktur. Site, CMS görsel yüklemesinde (`/api/cms-media` → core `POST /v1/media`) editörün token'ını iletir; her yükleme 401 aldı. Elle kuruldu: 2026-09-25. |
-| `frontend-arge` (arge girişi) | `frontend-arge-core-audience` / `core-audience` | `core` | `frontend-main` ile aynı gerekçe: CMS inscribed'a geçerken (ADR-0056) arge'nin CMS yüklemeleri de editörün token'ıyla core `POST /v1/media`'ya gider. Elle kurulum: sky_lab_genel `ops/wizards/inscribed-keycloak-roles-wizard.sh` (§12), bu uzlaştırıcının kuracağı biçimin aynısıyla. |
+| `frontend-arge` (arge girişi) | `frontend-arge-core-audience` / `core-audience` | `core` | `frontend-main` ile aynı gerekçe: CMS inscribed'a geçerken (ADR-0056) arge'nin CMS yüklemeleri de editörün token'ıyla core `POST /v1/media`'ya gider. Elle kurulum: operatör sihirbazı (§12), bu uzlaştırıcının kuracağı biçimin aynısıyla. |
 | `skyforms` (SkyForms girişi) | `skyforms-forms-audience` / `forms-audience` | `forms` | forms-backend `aud` içinde `forms` ister. Yöneticilerin `forms` rolü vardır, üyelerin yoktur: üyeler 401 aldı, SkyForms "Oturumunuzun süresi doldu" döngüsüne girdi. Elle kuruldu: 2026-09-21. |
 | `skyapp` (sky-app girişi) | `skyapp-core-audience` / `core-audience` | `core` | sky-app core'u kişinin token'ıyla çağırır; `skyapp` tam kapsamlı olduğundan `core` yalnız core rolü olanın token'ına audience-resolve'dan giriyordu. Uzlaştırıcı oluşturur (`skyforms-core-audience` gibi); aynı adlı elle kurulmuş kapsam varsa adıyla devralır. |
 
@@ -490,7 +490,7 @@ edilir). core'un istemci kimliği `--core-client` ya da
    Dokploy Application'ıdır; betik çalışan konteynerin içinde koşar:
 
    ```bash
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab "$kc" \
      /opt/keycloak/config/identity-guardrails.sh --admin-user <geçici-yönetici>
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab "$kc" \
@@ -581,7 +581,7 @@ hiçbir şey yazmaz. Entegrasyon testi şunları kanıtlar:
    geçer, ekrana basılmaz:
 
    ```bash
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    sudo cat <config-client.secret dosyası> | docker exec -i "$kc" sh -eu -c '
      IFS= read -r KEYCLOAK_CONFIG_CLIENT_SECRET; export KEYCLOAK_CONFIG_CLIENT_SECRET
      export KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 KEYCLOAK_REALM=e-skylab
@@ -617,7 +617,7 @@ e-posta eklemedin" derken hemen altında o adresi birincil olarak gösteriyordu.
 Üretimde (2026-09-25, salt okunur sayım) 48 kişi böyle: 44 gmail.com, 1 hotmail,
 3 başka alan adı, hiçbiri okul alan adında değil; 45'inde `emailVerified=true`
 (Keycloak'ın kayıttaki doğrulama linki), 47'si OBS'ye bağlı, 1'inin okul adresi
-yok. Karar (Yusuf): link ile doğrulanmış olanlar doğrudan kişisel e-posta olarak
+yok. Karar: link ile doğrulanmış olanlar doğrudan kişisel e-posta olarak
 devralınır; doğrulanmamış olanlar mevcut K3c kod akışıyla kanıtlar (Hesap
 Merkezi o adres için "kodla doğrula" sunar).
 
@@ -679,7 +679,7 @@ kendisi ulaşabilir.
    yöneticisiyle önce kuru koşu, sayılar kontrol edildikten sonra uygulama:
 
    ```bash
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab "$kc" \
      /opt/keycloak/config/adopt-legacy-personal-email.sh --admin-user <geçici-yönetici>
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab "$kc" \
@@ -762,27 +762,27 @@ gerekçe: service account'a rol atamak kullanıcı yetkisi ister). Başarılı d
 
 ### Secret'ın core'a ulaşması
 
-Secret hiçbir insanın elinden geçmez (ADR-0049). sky_lab_genel'deki
-`ops/wizards/core-erasure-client-wizard.sh` sunucuda root olarak koşar ve her taraf
+Secret hiçbir insanın elinden geçmez (ADR-0049). Operatör sihirbazı
+sunucuda root olarak koşar ve her taraf
 için, önce sandbox (`e-skylab-sandbox`), sonra production (`e-skylab`):
 
 1. `create-erasure-client.sh`'ı çalışan Keycloak konteynerinde koşar: kuru koşu,
    onay, `--apply`.
 2. Secret'ı Keycloak admin API'sinden belleğe okur (iki realm'deki `secret-rotator`
    istemcisiyle, o yoksa master yöneticisiyle) ve
-   `kv/<taraf>/<core appName>/ACCOUNT_ERASURE_CLIENT_SECRET`'a yazar. Ardından üç
+   OpenBao'ya yazar. Ardından üç
    erase kapsamının her biriyle ve kapsamsız birer token ister; yukarıdaki claim'leri
    denetler.
 3. core'un Dokploy ortamına iki satır ekler, öbür satırlara dokunmaz ve deploy
    etmez: `ACCOUNT_ERASURE_CLIENT_ID=core-erasure` ve
-   `ACCOUNT_ERASURE_CLIENT_SECRET=${{vault.bao-<taraf>.<core appName>/ACCOUNT_ERASURE_CLIENT_SECRET:value}}`.
+   `ACCOUNT_ERASURE_CLIENT_SECRET` (değer değil, OpenBao referansı).
    Referansın Dokploy'un kendi fetch'iyle çözüldüğünü ve değerin Keycloak'takiyle
    aynı olduğunu dener.
 4. Rotator kuruluysa kuru çalışmasında `istemci core-erasure: eşleşti` satırını
    arar; sızıntı taraması yapar (OpenBao logları ve audit, Dokploy ortamları,
    operatör çıktısı).
 
-Gece rotasyonu (`ops/wizards/openbao/rotate.sh`, ADR-0050)
+Gece rotasyonu (ADR-0050)
 `ACCOUNT_ERASURE_CLIENT_SECRET`'ı eşi `ACCOUNT_ERASURE_CLIENT_ID` ile tanır. core'un
 iki Keycloak kalemi (`core` ve `core-erasure`) aynı birimde döner ve core bir kez
 deploy edilir. core secret'ın kopyasını tutmaz; her token isteğinde ortamdan yeniden
@@ -796,13 +796,12 @@ okur.
    engellemez.
 2. `skynotify`, `skycms` ve `forms` istemcilerinin iki realm'de de var olduğu
    doğrulanır. Betik eksik olanı adıyla yazar ve durur.
-3. Sunucuda wizard koşulur; nasıl kopyalanacağı başında
-   yazar: `sudo bash ~/openbao-setup/core-erasure-client-wizard.sh`. Geçici bir
+3. Sunucuda operatör sihirbazı root olarak koşulur. Geçici bir
    master yöneticisi gerekir; parolası yalnız kcadm'ın prompt'una yazılır. Betiği
    elle koşmak gerekirse (secret'ın taşınması yine wizard'ındır):
 
    ```bash
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab-sandbox "$kc" \
      /opt/keycloak/config/create-erasure-client.sh --admin-user <geçici-yönetici>
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab-sandbox "$kc" \
@@ -904,7 +903,7 @@ ve siteler düz `roles`'u okumaz (2026-09-27 taraması, origin/main).
 Uzlaştırıcı bu kalemleri doğrulamaz (service account'a rol atamak kullanıcı yetkisi
 ister, §6). Realm yeniden kurulursa betik yeniden koşulur.
 
-### Admin panelinden verilecek roller (Yusuf, 2026-09-28)
+### Admin panelinden verilecek roller
 
 | İstemci | Rol | Gruplar |
 |---|---|---|
@@ -916,7 +915,7 @@ ister, §6). Realm yeniden kurulursa betik yeniden koşulur.
 | `admin` | `content:write` | `/ADMIN`, `/UYELER/YK` (DK okur, yazmaz: GY1; `core-roles` adımı bir kez tohumlar, §33.7) |
 
 - Hiçbir CMS rolü `/UYELER`'e, bir kişiye, varsayılan rollere ya da varsayılan gruplara
-  verilmez. `client:admin` yalnız `ADMIN` ve `YK`'dadır (Yusuf, 2026-10-12): liderlere ve `DK`'ya
+  verilmez. `client:admin` yalnız `ADMIN` ve `YK`'dadır: liderlere ve `DK`'ya
   verilmez (`DK` okur, yazmaz). Etkinlik sitelerinde de böyledir (`site-editor-grants.sh`).
 - Bilinen sınır: inscribed'da `content:write` tenant geneli. `frontend-main`'de
   `cms:access` alan lider ana sitenin bütün sayfa bloklarını da düzenleyebilir. Fatih
@@ -938,7 +937,7 @@ ister, §6). Realm yeniden kurulursa betik yeniden koşulur.
 bunu etkin rollerden doğrular (`holds exactly: content:read schema:sync`). Varsayılan
 koşuda hiç çalışmaz. **Yalnız geçiş gecesi, inscribed `/api/cms`'i devraldıktan sonra**
 koşulur: eski CMS SSR okumalarını bu yetkiyle yapar, önce alınırsa ana site içeriksiz
-kalır. sky_lab_genel'deki `ops/wizards/inscribed-keycloak-roles-wizard.sh --post-cutover`
+kalır. Operatör sihirbazının `--post-cutover` kipi
 bunu yazılı onayla koşar, sonra gerçek service account token'ıyla
 `https://api.yildizskylab.com/api/cms/content?slug=/`'yi okur (200 beklenir) ve okuyamazsa
 `cms:access`'i geri vermeyi önerir. Elle geri dönüş: Admin Console → Clients →
@@ -946,7 +945,7 @@ bunu yazılı onayla koşar, sonra gerçek service account token'ıyla
 
 ### Üretim sırası
 
-1. sky_lab_genel'deki `ops/wizards/inscribed-keycloak-roles-wizard.sh` sunucuda koşar
+1. Operatör sihirbazı sunucuda koşar
    (kopyalama komutları başında): konteyneri bulur; imajdaki betik wizard'ın bildiği
    sürümse onu, değilse yanındaki kopyayı sha256'sını denetleyip konteynerin
    `/tmp`'sine koyar; master yöneticisiyle kcadm girişi; `--check`; plan; onay;
@@ -958,7 +957,7 @@ bunu yazılı onayla koşar, sonra gerçek service account token'ıyla
 2. Elle koşmak gerekirse:
 
    ```bash
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab "$kc" \
      /opt/keycloak/config/inscribed-cms-roles.sh --admin-user <yönetici>            # --check
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab "$kc" \
@@ -1060,7 +1059,7 @@ görülür. Farklıysa betikteki `FLAG_*` satırları değiştirilir.
 
 ### Sandbox sırası
 
-1. sky_lab_genel'deki `ops/wizards/sandbox-arge-keycloak-wizard.sh` sunucuda koşar
+1. Operatör sihirbazı sunucuda koşar
    (kopyalama komutları başında):
    - Keycloak konteynerini bulur. Bu betiğin ve `inscribed-cms-roles.sh`'ın sha256'larını
      denetleyip onları konteynerin `/tmp`'sine koyar.
@@ -1074,7 +1073,7 @@ görülür. Farklıysa betikteki `FLAG_*` satırları değiştirilir.
 2. Elle koşmak gerekirse:
 
    ```bash
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab-sandbox "$kc" \
      /opt/keycloak/config/sandbox-site-clients.sh --admin-user <yönetici>            # --check
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab-sandbox "$kc" \
@@ -1085,9 +1084,9 @@ görülür. Farklıysa betikteki `FLAG_*` satırları değiştirilir.
    pending`. Bunlar istemci, `skycms-audience`, kapsam, mapper'ı, kapsam bağlantısı ve
    `groups`'tur. `core` yoksa `check: 3 change(s) pending` ve bir `NOTE` beklenir.
    Uygulamadan sonra beklenen: `check: 0 change(s) pending`.
-3. Mac'te `ops/wizards/arge-dokploy-wizard.sh --sandbox-kc` koşar:
+3. Mac'te arge dağıtım sihirbazı koşar:
    - secret'ı sunucuda kcadm'le okur, doğrudan
-     `kv/sandbox/<sandbox arge appName>/KEYCLOAK_CLIENT_SECRET`'a yazar;
+     OpenBao'ya yazar;
    - sandbox arge'nin Dokploy ortamına `KEYCLOAK_CLIENT_SECRET` referansını ekler;
    - deploy eder ve girişi dener.
 
@@ -1181,20 +1180,20 @@ değişiklik üretmez.
 ### Üretim sırası
 
 1. e-skylab-keycloak PR'ı `main`'e birleşir. İmaj yayını gerekmez.
-2. sky_lab_genel'deki `ops/wizards/place-keycloak-client-wizard.sh` sunucuda koşar
+2. Operatör sihirbazı sunucuda koşar
    (kopyalama komutları başında):
    - Keycloak konteynerini bulur, realm'i ve istemcinin durumunu okur. Betiğin sha256'sını
      wizard'daki sabitle karşılaştırır, betiği konteynerin `/tmp`'sine koyar.
    - kcadm girişi yapar. Betiği sırayla koşar: `--check`, plan, onay, `--apply`, yeniden `--check`.
    - Secret'ı konteynerde kcadm ile okur ve borudan doğrudan OpenBao'ya yazar:
-     `kv/etkinlik/<Place appName>/KEYCLOAK_CLIENT_SECRET` (`cas=0`). Değer ekrana, dosyaya ya da bir
+     Place'in `KEYCLOAK_CLIENT_SECRET` kaydına (`cas=0`). Değer ekrana, dosyaya ya da bir
      komut satırına girmez. OpenBao'daki değerin sha256'sını Keycloak'takiyle karşılaştırır.
    - Place backend'inin ortamına girecek sır olmayan değerleri basar: issuer, client id, dönüş
      adresi ve secret'ın OpenBao referansı. Ortama yazmak Place'in yayın biletinin işidir.
 3. Elle koşmak gerekirse:
 
    ```bash
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    docker exec -i "$kc" sh -c 'cat > /tmp/create-place-client.sh' < create-place-client.sh
    docker exec -it -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 "$kc" \
      bash /tmp/create-place-client.sh --admin-user <yönetici>            # --check
@@ -1474,7 +1473,7 @@ configuration is reconciled.` olur.
 
 ### Sandbox sırası
 
-1. sky_lab_genel'deki `ops/wizards/admin-panel-keycloak-sandbox-wizard.sh` sunucuda koşar
+1. Operatör sihirbazı sunucuda koşar
    (kopyalama komutları başında). Sürüm production'a çıkmadan da çalışır: gereken config
    dosyalarını sha256'larıyla denetleyip Keycloak konteynerinin `/tmp`'sine koyar.
    - kcadm girişi (şifre kcadm'ın kendi isteminde);
@@ -1604,7 +1603,7 @@ SKY LAB adımını yeniden koyar.
 1. SPI 1.15.0'ı taşıyan Keycloak sürümü yayımlanır (`main` → `production` tek squash,
    `keycloak-production` Touch ID onayı o commit'e bağlanır, `/health/ready` yeşil). İmaj tek
    başına davranışı değiştirmez; akış uzlaştırıcıyla değişir.
-2. Uzlaştırıcı bir kez koşar: sky_lab_genel `ops/wizards/keycloak-k4b-release-wizard.sh`
+2. Uzlaştırıcı bir kez koşar: K4b yayın sihirbazı
    (sunucuda) ya da §9'daki `docker exec` komutu. Beklenen yeni değişiklik satırları
    yukarıdaki üç satırdır (realm yerleşik olmayan bir akışa bağlıysa yalnız `choose-user step`
    satırı). Geri kalan her satır `unchanged` olmalıdır.
@@ -1624,7 +1623,7 @@ bulunmadığından o akışla her parola sıfırlama isteği ve Admin Console'da
 hata verir. Eski imaj zaten çalışıyorsa önce 1.15.0 imajı yeniden dağıtılır, bayraklı koşu
 yapılır, sonra geri dönülür. 1.14.0'dan da eskiye dönülecekse aynı koşuya
 `KEYCLOAK_PASSWORD_FORM=auth-username-password-form` da eklenir (§15). Realm'i yerleşik
-`reset credentials`'a geri bağlamak gerekmez; sky_lab_genel'deki wizard'ın `--rollback`'i bunu da
+`reset credentials`'a geri bağlamak gerekmez; yayın sihirbazının `--rollback`'i bunu da
 yapar.
 
 **Acil yol (her imajda çalışır, uzlaştırıcı gerekmez):** Admin Console → `e-skylab` realm'i →
@@ -1719,13 +1718,13 @@ Acil yol sonrası ilk koşu:
 authenticator config varsa (Admin Console'dan "Remove one/all" seçilmişse) koşu hiçbir şey
 yazmadan durur; o zaman önce config kaldırılır ya da koşu `KEYCLOAK_RESET_OTP_STEP=reset` ile
 yapılır (o yönde `reset-otp` zaten yerindeyse `unchanged` der). Üretimdeki hâli salt okur
-sky_lab_genel `ops/wizards/keycloak-reset-otp-facts.sh` gösterir.
+bir operatör betiği gösterir.
 
 Geri dönüş bayrağı `KEYCLOAK_RESET_OTP_STEP` (varsayılan `verify`; `reset` Keycloak'ın
 `reset-otp`'sini aynı yere geri koyar, beklenen satır `OTP step of flow 'sky reset credentials':
 updated (auth-otp-form -> reset-otp …)`; başka değer koşuyu hiçbir şey okumadan durdurur). İkisi
-de Keycloak'ın adımıdır; geri dönüş imaj sırası gerektirmez (§7). Dikkat: sky_lab_genel'deki K4b
-wizard'ının `--rollback`'i realm'i yerleşik `reset credentials`'a bağlarsa yerleşik akıştaki
+de Keycloak'ın adımıdır; geri dönüş imaj sırası gerektirmez (§7). Dikkat: K4b yayın
+sihirbazının `--rollback`'i realm'i yerleşik `reset credentials`'a bağlarsa yerleşik akıştaki
 `reset-otp` (değiştirilemez) geri gelir.
 
 **Acil yol (Admin Console, uzlaştırıcı gerekmez; yayın gelene kadar elle yapılmış fark olarak
@@ -1796,7 +1795,7 @@ yazar, ikinci koşu hiçbir şey yazmaz; kcadm prompt'u ya da `--kcadm-config`):
 3. `config/site-editor-grants.sh [--site …]... [--team SITE=/YOL]...`: `cms:access` Privileged gruplardan
    `ADMIN` ve `YK`'ya (`/<AD>` ve `/UYELER/<AD>` hangisi varsa) ve sitenin iki takımının doğrudan
    `LIDERLER`/`KOORDINATORLER` alt gruplarına: sahip lab takımı ve etkinliğin organizasyon takımı
-   (karar 2026-10-03, CONTEXT.md "Site editor"); `client:admin` `ADMIN` ve `YK` gruplarına (Yusuf, 2026-10-12);
+   (karar 2026-10-03, CONTEXT.md "Site editor"); `client:admin` `ADMIN` ve `YK` gruplarına;
    `content:read` `DK` gruplarına (DK okur, yazmaz: grup-yonetimi 08, §28). `DK`'da `cms:access` ya da
    `client:admin` varsa `WARNING` (alınmaz; `config/dk-read-only.sh` bir kez kaldırır). Takımlar:
    ARTLAB → `/UYELER/ARGE/AIRLAB` + `/UYELER/ORGANIZASYON/ARTLAB`, YıldızJam → `/UYELER/ARGE/GAMELAB`
@@ -1819,7 +1818,7 @@ token'ında CMS rolü olmadığı (Full scope kapalı); PKCE'siz akışın, loca
 reddi; servis hesabının yalnız `content:read` + `schema:sync` taşıdığı; kaymanın onarımı; sandbox
 realm'inde köken, `core` yokluğu ve `/UYELER/ADMIN`; secret'ın hiç basılmadığı.
 
-Operatör: sky_lab_genel'deki `ops/wizards/site-cms-setup-wizard.sh --site <site> --sandbox|--production`
+Operatör: site CMS kurulum sihirbazı (`--site <site> --sandbox|--production`)
 üç betiği Keycloak konteynerinde koşar (git'ten okur, SHA-256 ile denetler), secret'ı sunucuda
 OpenBao'ya taşır, inscribed tenant'ını, Dokploy ortamını ve deploy hook'unu kurar. İmaj yayını
 gerekmez: betikler imaja girmeden kullanılır.
@@ -1837,7 +1836,7 @@ frontend-main` kurar (servis hesabı yalnız `content:read` + `schema:sync`); ed
 Privileged gruplardır (takım yok; `--team main=/YOL` eklenebilir), `client:admin` `ADMIN` ve `YK`'ya.
 Harness bunu da dener: production reddi, istemcinin biçimi, ADMIN üyesinin token'ında `cms:access` +
 `client:admin`, düz üyede CMS rolü olmadığı, servis hesabının salt okuma kaldığı, ikinci koşunun
-yazmadığı. Operatör: `ops/wizards/site-cms-setup-wizard.sh --site main --sandbox`.
+yazmadığı. Operatör: aynı sihirbaz, `--site main --sandbox`.
 
 **Yalnız ortak kapsam (`--shared-scope`, 2026-10-05).** `site-clients.sh --shared-scope [--apply]`
 yalnız ortak `skycms-audience` kapsamını kurar ya da onarır ve elle yapılmış istemcileri raporlar;
@@ -1856,16 +1855,16 @@ ekleyebileceği her şeyi kendi mapper'ı da ekler. Başka bir audience adlandı
 ve kalır. Harness: `tests/site-clients.sh` (production'ın biçimi, plan, yazılanlar, `skycms`'siz
 kişinin `frontend-main` token'ında önce yok sonra var olan `skycms`, ikinci koşu, özel audience,
 başka audience) ve `tests/skyapp-cms-editor.sh` (production'ın 2026-10-05'te bastığı `MISSING`
-satırı, `--shared-scope --apply`'dan sonra koşunun sürmesi). Operatör: sky_lab_genel'deki
-`ops/wizards/skyapp-cms-editor-wizard.sh` bunu `skyapp-cms-editor.sh`'tan önce koşar.
+satırı, `--shared-scope --apply`'dan sonra koşunun sürmesi). Operatör
+sihirbazı bunu `skyapp-cms-editor.sh`'tan önce koşar.
 
 ## 19. core'un kaynak rolleri ve Privileged gruplara bir kez verilmesi (ADR-0059)
 
 core bugün etkinlik, bilet, sertifika, kullanıcı, grup gibi işlerde "kişi `ADMIN`, `YK` ya da `DK`
 grubunda mı" diye bakar (Privileged). ADR-0059 bunu Microsoft'un uygulama rolleri modeline taşır:
 her kaynak için `core` istemcisinde bir rol, rollerin gruplara eşlemesi SKY LAB admin panelinden.
-Rol listesi ve her rolün core'da hangi denetimin yerini aldığı sky_lab_genel'deki
-`.scratch/admin-token-authz/spec.md`'nin "Sözleşme: core'un kaynak rolleri" tablosundadır (core
+Rol listesi ve her rolün core'da hangi denetimin yerini aldığı core'la paylaşılan
+"Sözleşme: core'un kaynak rolleri" tablosundadır (core
 04/05 aynı adları okur; adı değiştiren önce o tabloyu değiştirir):
 
 `event:manage`, `season:manage`, `ticket:manage`, `ticket:validate`, `competitor:manage`,
@@ -1896,7 +1895,7 @@ grubundaki (ör. `/UYELER/YK/…`) kişi rolleri miras alır.
 tohumlanır (`CORE_PRIVILEGED_NAMES=(ADMIN YK)`). Listeye iki okuma rolü eklendi, kendi grup kümeleriyle
 (`CORE_ROLE_SEED_GROUPS`): `global:read` yalnız `DK`'ya (Entra Global Reader), `audit:read` `ADMIN`,
 `YK` ve `DK`'ya (ekip denetim kaydı, ekip-yetki-devri 09). `url:access` (kişinin kendi kısa linkleri,
-uygulama rolü) da üçüne tohumlanır: DK onu tutar (Yusuf, Y1); production'da zaten işaretli, yalnız yeni
+uygulama rolü) da üçüne tohumlanır: DK onu tutar (karar Y1); production'da zaten işaretli, yalnız yeni
 bir realm'i etkiler. Operatör koşusu her küme için ayrı tohumlar,
 önce yazma rollerinin kümesini. DK'nın daha önce aldığı yazma rolleri işaretli olduğu için bu adım onları
 kaldırmaz; bir kez kaldırma `config/dk-read-only.sh`'tır (§28).
@@ -2132,8 +2131,8 @@ KEYCLOAK_RECONCILE_ONLY=service-roles \
 rm -f /tmp/kcadm-operator.config
 ```
 
-Production için aynı komutlar `KEYCLOAK_REALM=e-skylab` ile koşar. sky_lab_genel'deki
-`ops/wizards/keycloak-forms-service-roles-wizard.sh` bunu iki realm için yapar (kuru koşu, onay,
+Production için aynı komutlar `KEYCLOAK_REALM=e-skylab` ile koşar. Operatör
+sihirbazı bunu iki realm için yapar (kuru koşu, onay,
 uygulama, yeniden kuru koşu 0, Evaluate ve `forms`'un giriş bayrakları: standart akış ve direct
 access grants kapalı beklenir). Rolleri verilmiş bir realm'de (2026-10-07 sonrası) beklenen tek
 değişiklik `would set standardFlowEnabled=false on client forms (…)`'tur. Beklenen ilk koşu
@@ -2246,8 +2245,8 @@ Bilinçli davranış değişiklikleri:
 ### SkyNotify arayüzünün adresi (e-skylab ADR-0090)
 
 SkyNotify arayüzünün adresi `https://notify.yildizskylab.com`, sandbox realm'inde
-`https://sandbox-notify.yildizskylab.com` ve yerel geliştirme için `http://localhost:3000` (Yusuf,
-2026-11-24; production'da localhost yok). Bu tarihe kadar `skynotify` istemcisinin adresleri elle
+`https://sandbox-notify.yildizskylab.com` ve yerel geliştirme için `http://localhost:3000`
+(production'da localhost yok). Bu tarihe kadar `skynotify` istemcisinin adresleri elle
 tutuluyordu: production'da `iletisim.` ve `mail.`, sandbox'ta `sandbox-iletisim.` ve `sandbox-mail.`.
 Uzlaştırıcı (`reconcile_skynotify_client_addresses`, aynı adımın sonunda) artık yalnız şunları bırakır:
 
@@ -2550,7 +2549,7 @@ OBS'yi elle kopyaya bağlamayın; realm bağlaması yeter. OBS'nin geri kalanı 
   (2026-09-21 dökümü). Üst düzeyi yerleşik akışla aynı (review profile, User creation or linking,
   Conditional Organization). Bağlı olmadığı için çalışmaz.
 
-**broker-flows adımı (keycloak-yayin 02, Yusuf'un kararı 2026-11-22).** Operatör adımı
+**broker-flows adımı (keycloak-yayin 02).** Operatör adımı
 `KEYCLOAK_RECONCILE_ONLY=broker-flows` (IdP'leri yalnız yönetici oturumu okur; uzlaştırıcı kimliğiyle
 `Identity provider OBS is not readable with this session; …` ile exit 1). Kuru koşusu var
 (`KEYCLOAK_RECONCILE_CHECK=true`: yazmalar `would kcadm …` satırı olur, hiçbir şey yazılmaz).
@@ -2595,7 +2594,7 @@ ile). Adım bu kodu taşıyan imaj yayımlandıktan sonra bir kez koşulur.
    (absent)` olur; yürüyüş için önce sandbox'a OBS eklenir (bilet 02, yol a).
 
    ```bash
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    docker exec -it "$kc" /opt/keycloak/bin/kcadm.sh config credentials --config /tmp/fbl-kcadm.config \
      --server http://127.0.0.1:8080 --realm master --user <geçici-yönetici>
    docker exec -e KEYCLOAK_ADMIN_URL=http://127.0.0.1:8080 -e KEYCLOAK_REALM=e-skylab-sandbox \
@@ -2664,7 +2663,7 @@ değiştirmediği görülür. Birim testi: `SkyYtuFirstLoginTest`
 
 ## 23. İlk YTÜ girişinin sonunda kişisel e-posta önerisi (eskylab-login-ux 21)
 
-Yusuf'un kararı (2026-10-11, Microsoft "security info" ve Google kurtarma e-postası deseni):
+Karar (Microsoft "security info" ve Google kurtarma e-postası deseni):
 §22'nin açtığı yeni hesabın birincil adresi okul adresidir; mezun olunca okul posta kutusu
 kapanabilir, "Şifremi unuttum" ve kulüp postası yalnız birincil adrese gider. İlk YTÜ girişinin
 sonunda bir kez, atlanabilir bir sayfa çıkar: "Mezun olunca okul adresin kapanabilir. Kişisel
@@ -2700,7 +2699,7 @@ bu giriş oturumunun notundaki rastgele bir tutamağa bağlıdır: kod başka bi
 Merkezi'nde çalışmaz, oturum bitince ölür. Başka hesabın `email`, `schoolEmail` ya da
 `personalEmail`'i ya da kullanıcı adı (büyük/küçük harf gözetmeden) `email_taken`; kişinin kendi
 okul adresi `own_address`; üniversite alan adı ve her alt alan adı (`yildiz.edu.tr`,
-`std.yildiz.edu.tr`, bölüm alan adları; Yusuf 2026-10-11) `email_school_domain` (okul adresi mezun
+`std.yildiz.edu.tr`, bölüm alan adları) `email_school_domain` (okul adresi mezun
 olunca kapanabilir). Alan adı ASCII biçiminde (IDNA `toASCII`) karşılaştırılır: Keycloak'ın
 doğrulayıcısının kabul ettiği tam genişlikli harf, ideografik nokta, sıfır genişlikli boşluk ya da
 yumuşak tire içeren benzerleri de (SMTP göndericisi onları yine `yildiz.edu.tr`'ye çevirir)
@@ -2787,8 +2786,8 @@ Uzlaştırıcı kimliğinin `manage-realm` rolü yeter.
 1a. **`on`'dan önce IP denetimi:** IP sınıfı bütçesi Keycloak'ın gördüğü istemci IP'si kadar
    doğrudur. Keycloak Traefik'in adresini görüyorsa herkes tek bir /24 kovasını paylaşır (öneri realm
    genelinde saatte 100 gönderimle sınırlanır); güvenilen vekil listesi yoksa ve `X-Forwarded-For`
-   istemciden geçiyorsa bütçe atlatılabilir (oturum ve genel sınır yine bağlar). Wizard
-   `ops/wizards/real-client-ip-diagnostics-v2.sh` sunucuya kopyalanır (nasıl kopyalanacağı kendi
+   istemciden geçiyorsa bütçe atlatılabilir (oturum ve genel sınır yine bağlar). Tanılama
+   sihirbazı sunucuya kopyalanır (nasıl kopyalanacağı kendi
    başlığında yazar) ve **production sunucusunda root olarak** koşulur. Sunucuda:
 
    ```bash
@@ -2847,7 +2846,7 @@ Tema sayfası: `PersonalEmailOffer.test.tsx`, `Template.test.tsx` ve görsel tem
 
 ## 24. YTÜ girişinden sonra "Bu cihazda oturumum açık kalsın mı?"
 
-Yusuf'un kararı (2026-10-12, Microsoft'un federasyonlu girişten sonraki "Stay signed in?" sorusu):
+Karar (Microsoft'un federasyonlu girişten sonraki "Stay signed in?" sorusu):
 kullanıcıların çoğu yalnız YTÜ (OBS) ile girer ve parola formundaki "Beni hatırla" kutusu YTÜ
 düğmesine taşınmaz, bu yüzden bugün bütün YTÜ oturumları olağan oturumdur. Her YTÜ girişinin
 sonunda bir soru çıkar: "Bu cihazda oturumum açık kalsın mı?" [Evet, açık kalsın] / [Hayır]. Evet
@@ -2858,7 +2857,7 @@ kapanınca biten çerez). Sayfa ortak ya da başkasının bilgisayarında Hayır
 dolana kadar yaşar).
 Microsoft paylaşılan cihazı sezip soruyu gizliyor; biz sezemiyoruz, yalnız metinle uyarıyoruz.
 
-SPI 1.22.0'dan sonra (eskylab-login-ux 08b, Yusuf'un kararı 2026-10-15) soru e-postaya gelen kodla
+SPI 1.22.0'dan sonra (eskylab-login-ux 08b) soru e-postaya gelen kodla
 girişin sonunda da çıkar: kod sayfalarında "Beni hatırla" kutusu yok, Microsoft da e-posta kodundan
 sonra "Stay signed in?" sorar. `evaluateTriggers` girişin `sky-email-code` adımıyla bittiğini o adımın
 kimlik doğrulama notundan anlar. Soru son sayfa olduğu için `LOGIN` olayı onun isteğinde yazılır; eylem
@@ -2879,7 +2878,7 @@ eylemlerinin `evaluateTriggers`'ıdır. Eylem kendini kullanıcıya değil **gir
 - giriş OBS üzerinden geldi (Keycloak'ın `identity_provider` kullanıcı oturumu notu `OBS`);
 - realm'de beni-hatırla açık (`rememberMe=true`; kapalıyken Keycloak beni-hatırla oturumunu geçersiz sayar);
 - istemci SkyApp (`skyapp`) değil: uygulamanın giriş tarayıcısı yalnız uygulamaya kendi token'larını
-  verir, Microsoft da native uygulama girişinde "Stay signed in?" göstermez (Yusuf, 2026-10-12);
+  verir, Microsoft da native uygulama girişinde "Stay signed in?" göstermez;
 - pasif giriş değil (IdP'ye iletilen `prompt=none`: Keycloak gerekli eylemle karşılaşan pasif girişi
   `interaction_required` ile bitirir);
 - uygulamanın başlattığı bir eylem değil (`kc_action`);
@@ -2997,7 +2996,7 @@ Aynı adım iki servis hesabını daha yönetir:
 | `skynotify:tracking:withdraw` | `skynotify` (**adım oluşturur**; açıklamalı SkyNotify satırı) | yalnız `core`'un servis hesabı (`service-account-core`) | `PUT /v1/tracking-withdrawals/{sub}`: kişi takibi kapatınca core SkyNotify'daki olaylarını sildirir (skynotify-backend #75, core #256). SkyNotify `azp=core`, `aud ∋ skynotify` ve bu rolü ister; `/v1` yolunda token'ın servis hesabınınki olduğunu da (`client_id` = `azp`) denetler. Rol hiçbir kişiye, gruba, bileşik role ya da varsayılan role girmez (B2) |
 | `skynotify:notifications:send` | `skynotify` (**adım oluşturur**; açıklamalı SkyNotify satırı) | yalnız `core`'un ve SkyMail'in servis hesapları (`service-account-core`, `service-account-skymail-service`; §37) | `POST /v1/notifications`: core ne olduğunu ve kime olduğunu söyler, SkyNotify kanalı ve metni seçer (ADR 0070; skynotify-backend #79, `docs/notifications.md`; core'un yeni bilet bildirimi, iletisim-servisi 06). SkyNotify bu ucu yalnız servis hesabı token'ından (`client_id` = `azp`) kabul eder; Forms ve `keycloak-mailer` almaz, `/v1/mail_tasks/single` ile devam eder. Rol hiçbir kişiye, gruba, bileşik role ya da varsayılan role girmez |
 | `skyforms:responses:read-service` | `forms` (**adım oluşturur**; açıklamalı Forms satırı, `FORMS_SERVICE_ROLE_DEFINITIONS`) | yalnız `core`'un servis hesabı (`service-account-core`) | Forms'un iç okuma uçları (ADR 0071'deki dar rol, ADR 0075; forms-posta-core 04): form, yanıtlar, tek yanıt, gecikmiş değerlendirmeler ve gönderenin rolüyle yanıtlayanlar. Forms bu uçları yalnız iç ağdan sunar. `aud ∋ forms` varsayılan `roles` kapsamının audience resolve'undan gelir, yeni eşleyici yok. Rol hiçbir kişiye, gruba, bileşik role ya da varsayılan role girmez. core bir kişinin `forms` etkin rollerini (`skyforms:*`, ADR 0075 karar 6) zaten taşıdığı `realm-management` rolleriyle okur (site istemcilerindeki gibi, core `docs/keycloak-admin-permissions.md`); burada ek yetki verilmez |
-| `skynotify:templates:system` | `skynotify` (**adım oluşturur**; açıklamalı SkyNotify satırı) | yalnız `skynotify-seed`'in servis hesabı (`service-account-skynotify-seed`) | `PUT /v1/templates/by-key/{key}`: bir şablonu sistem şablonu yapmak ya da işareti kaldırmak (skynotify-backend README "Keycloak"). `account.*`/`keycloak.*` sistem şablonu bastırma listesini atladığı için `skynotify:templates:write` artık işareti değiştirmez (Yusuf, 2026-10-21). `skynotify-seed` istemcisini ve öbür üç SkyNotify rolünü sky_lab_genel `ops/wizards/skynotify-seed-github-wizard.sh` kurar; adım o istemci yoksa uyarır. Rol hiçbir kişiye, gruba, bileşik role ya da varsayılan role girmez |
+| `skynotify:templates:system` | `skynotify` (**adım oluşturur**; açıklamalı SkyNotify satırı) | yalnız `skynotify-seed`'in servis hesabı (`service-account-skynotify-seed`) | `PUT /v1/templates/by-key/{key}`: bir şablonu sistem şablonu yapmak ya da işareti kaldırmak (skynotify-backend README "Keycloak"). `account.*`/`keycloak.*` sistem şablonu bastırma listesini atladığı için `skynotify:templates:write` artık işareti değiştirmez. `skynotify-seed` istemcisini ve öbür üç SkyNotify rolünü operatör sihirbazı kurar; adım o istemci yoksa uyarır. Rol hiçbir kişiye, gruba, bileşik role ya da varsayılan role girmez |
 
 Liste `CORE_SERVICE_ROLE_DEFINITIONS` (core), `SKYNOTIFY_SERVICE_ROLE_DEFINITIONS` (SkyNotify),
 `FORMS_SERVICE_ROLE_DEFINITIONS` (Forms) ve `REALM_MANAGEMENT_SERVICE_ROLE_DEFINITIONS`
@@ -3131,9 +3130,9 @@ kişilere ve gruplara **verilmez**. core bu uçlarda kişi token'ını rol taş�
 | Rol | Sahibi | core'da ne açar |
 | --- | --- | --- |
 | `consent:record` | yalnız `service-account-forms` ve `service-account-place-service` | `POST /v1/consents` (kaydet), `POST /v1/consents/withdrawals` (kutuyu kaldırdı), `POST /v1/consents/lookup` (durum). core ayrıca `azp`'nin `CONTACT_CONSENT_SERVICE_CLIENTS`'te bir kaynağa eşli olmasını ister (`forms:forms`; yoksa `403 consent_source_unknown`) |
-| `consent:audience:read` | yalnız `service-account-skynotify-backend` | `GET /v1/consents/audience` (davet ve tanıtım kitlesi) ve `POST /v1/consents/renewal-requests` (yenileme sorusu gönderildi); SkyNotify bilet 11 ve 12 (KVKK s6) |
+| `consent:audience:read` | yalnız `service-account-skynotify-backend` | `GET /v1/consents/audience` (davet ve tanıtım kitlesi) ve `POST /v1/consents/renewal-requests` (yenileme sorusu gönderildi); SkyNotify bilet 11 ve 12 |
 
-**Place'in servis istemcisi `place-service`** (Yusuf, 2026-10-25). `place` Place'in BFF giriş
+**Place'in servis istemcisi `place-service`**. `place` Place'in BFF giriş
 istemcisidir ve servis hesabı kapalı kalır (`config/create-place-client.sh` kapalı tutar); Place'in
 rıza kaydı ayrı bir istemciyle yapılır. Uzlaştırıcı kimliğinin tam uzlaştırması
 (`reconcile_place_service_client`, servis rolleri adımından hemen önce) istemciyi yoksa oluşturur ve
@@ -3154,20 +3153,20 @@ Sandbox'ta `place-service` yoktur (Place'in sandbox'ı da yok); gerekirse elle k
 
 **Sır.** İstemci sırrını Keycloak istemciyi oluştururken üretir; uzlaştırıcı onu okumaz, yazdırmaz,
 repoya ya da log'a girmez (harness bunu sınar). Place'e taşımak ayrı bir operatör adımıdır, bu
-sürüm yapmaz. Kalıp, `place` istemcisinin sırrını taşıyan sky_lab_genel
-`ops/wizards/place-keycloak-client-wizard.sh`'dir; yalnız **production** (`e-skylab`;
+sürüm yapmaz. Kalıp, `place` istemcisinin sırrını taşıyan
+operatör sihirbazıdır; yalnız **production** (`e-skylab`;
 Place'in sandbox'ı yok, sandbox realm'de `place-service` de yok):
 
 1. Production sunucusunda Keycloak konteynerinde operatörün kcadm oturumu; sır
    `kcadm.sh get clients/<place-service uuid>/client-secret -r e-skylab` ile okunur ve **yalnız
-   borudan** (`jq -j .value`) OpenBao'ya yazılır: `kv/etkinlik/<Place appName>/KEYCLOAK_SERVICE_CLIENT_SECRET`
+   borudan** (`jq -j .value`) OpenBao'ya yazılır
    (`cas=0`: varsa üstüne yazılmaz). Değer ekrana, dosyaya ya da bir komut satırına (argv) girmez.
 2. Doğrulama: OpenBao'daki değerin sha256'sı Keycloak'takiyle aynı; isteğe bağlı olarak sırrı
    borudan alan bir client-credentials isteği (`azp=place-service`, `resource_access.core.roles`
    = `["consent:record"]`), token ekrana basılmadan.
 3. Place'in Dokploy ortamına referans (değer değil), Place'in yayın bileti ekler:
    `KEYCLOAK_SERVICE_CLIENT_ID=place-service` ve
-   `KEYCLOAK_SERVICE_CLIENT_SECRET=${{vault.bao-etkinlik.<Place appName>/KEYCLOAK_SERVICE_CLIENT_SECRET:value}}`
+   `KEYCLOAK_SERVICE_CLIENT_SECRET` (OpenBao referansı)
    (adları Place'in bileti belirler).
 
 Sır yenilemesi (Admin Console → Clients → `place-service` → Credentials → Regenerate) aynı yoldan
@@ -3213,7 +3212,7 @@ koşulur (production'da bu uyarı DUR'dur, sandbox'ta beklenen).
 Başka bir `would grant` ya da bir kişi, grup, bileşik rol uyarısı çıkarsa uygulamadan önce durulur.
 Uygulayan koşu, ardından kuru koşu `check: 0 change(s) pending`. Bütün bunlar rıza anahtarından
 (`CONTACT_CONSENT_KEY` sihirbazı) önce yapılır; açılış sırası data-lifecycle 10'dadır.
-Uyarı: sky_lab_genel'deki eski `ops/wizards/keycloak-forms-service-roles-wizard.sh` dört rollük sabit
+Uyarı: Forms servis rolleri için yazılmış eski operatör sihirbazı dört rollük sabit
 listeyle çalışır, `consent:record`'u tanımaz; yeniden kullanılmaz. Sandbox'ta elle koşulan
 `config/sandbox-admin-local-client.sh`'nin bir sonraki koşusu `add the core roles
 consent:audience:read, consent:record to the role scope of admin-local` der: beklenen, zararsız.
@@ -3319,14 +3318,14 @@ operatör ikisini birden `KEYCLOAK_RECONCILE_ONLY=news-publisher` adımıyla yap
 
 **Sır (ADR-0049) ve rotasyon.** Sırrı Keycloak istemciyi oluştururken üretir; uzlaştırıcı onu okumaz,
 yazdırmaz (harness sınar). core'a taşıma operatör adımıdır, `place-service` ve `core-erasure`
-kalıbıyla (sky_lab_genel `ops/wizards/core-erasure-client-wizard.sh`): sır Keycloak'tan admin API ile
-okunur ve **yalnız borudan** OpenBao'ya yazılır, `kv/<taraf>/<core appName>/NEWS_PUBLISHER_CLIENT_SECRET`
+kalıbıyla: sır Keycloak'tan admin API ile
+okunur ve **yalnız borudan** OpenBao'ya yazılır
 (`cas=0`); core'un Dokploy ortamına değer değil referans girer:
 `NEWS_PUBLISHER_CLIENT_ID=core-news-publisher` ve
-`NEWS_PUBLISHER_CLIENT_SECRET=${{vault.<sağlayıcı>.<core appName>/NEWS_PUBLISHER_CLIENT_SECRET:value}}`
+`NEWS_PUBLISHER_CLIENT_SECRET` (OpenBao referansı)
 (adları core'un yayıncı bileti 10 kesinleştirir). Gece rotasyonu (ADR-0050) `keycloak` sınıfını ad
 listesiyle tanır: `NEWS_PUBLISHER_CLIENT_SECRET` (eşi `NEWS_PUBLISHER_CLIENT_ID`) o listeye eklenmeden
-otomatik dönmez; liste sky_lab_genel `ops/wizards/openbao/rotate.sh`'tadır (`ACCOUNT_ERASURE_CLIENT_SECRET`
+otomatik dönmez; liste rotasyon betiğindedir (`ACCOUNT_ERASURE_CLIENT_SECRET`
 satırı). Eklenince core'da üçüncü kalem olur, `core` ve `core-erasure` ile aynı birimde döner, core bir
 kez deploy edilir.
 
@@ -3351,7 +3350,7 @@ koşu kurar ve verir, ikinci koşu 0 değişiklik ve 0 admin olayı.
 ## 25. SkyNotify'ın Privileged rolü: `skynotify:system-mails:read` (skynotify-backend #61)
 
 skynotify-backend #61 tekil sistem postalarının (doğrulama, bildirim gibi tek alıcılı postalar)
-içeriğini ayrı bir role bağlar: `skynotify:system-mails:read`. Karar (Yusuf): rol YK, DK ve ADMIN'de
+içeriğini ayrı bir role bağlar: `skynotify:system-mails:read`. Karar: rol YK, DK ve ADMIN'de
 olsun. Bu yüzden rol §19'daki core kaynak rolleriyle aynı biçimde yönetilir:
 
 - Her koşu `skynotify` istemcisinde rolü var eder (yoksa açıklamasıyla oluşturur; varsa dokunmaz).
@@ -3386,12 +3385,15 @@ realm, the application makes them, seeded once they exist: …` satırında adı
 rollerinin hiçbirini almaz (GY1). `skynotify:access` ve `skynotify:templates:read` uygulama rolüdür: köklerin
 dışındaki atamaları panelindir (§33), uzlaştırıcı onlara dokunmaz.
 
-**`skynotify:announcements:send` listeden çıktı (bilet 03, YETKI-MATRISI §3 D-1).** Okuyan servis yok;
+**`skynotify:announcements:send` listeden çıktı (bilet 03, karar D-1).** Okuyan servis yok;
 YK'nın doğrudan gönderimi `mails:write`/`mails:send` ile. Listeden çıkınca yeni bir realm onu almaz;
 var olan rol ve ADMIN/YK eşlemeleri yerinde kalır (uzlaştırıcı bir şey silmez), §33'ün denetimi
 onları "kodda yok" diye bildirir, sıfırlama penceresi (bilet 06 c2) kaldırır.
 
-**`skynotify:mails:tracking:read` (iletisim-servisi 14b/17, karar T2).** Aynı listede üçüncü rol:
+**`skynotify:mails:tracking:read` (iletisim-servisi 14b/17, karar T2) — kaldırıldı.** skynotify-backend
+#157 rolü kaldırdı; rol listeden çıktı, yeni realm'de oluşturulmaz ve tohumlanmaz. Reconciler hiçbir
+rolü ve eşlemeyi silmez: rolün ve eşlemelerinin bulunduğu realm'de ikisi de elle ya da sıfırlama
+penceresiyle kaldırılana kadar kalır. Aşağıdaki paragraf tarihçedir. Rol eskiden aynı listede üçüncü rol:
 gönderimlerin kişi bazındaki açılma ve tıklama raporunu okur (skynotify-backend
 `internal/handlers/tracking_read.go`, `TrackingReadRole`). Aydınlatma metni kişi bazındaki bilgiyi
 YK'nın, DK'nın, sistem yöneticilerinin ve postayı gönderen yetkilinin göreceğini söylüyor; anahtar
@@ -3409,7 +3411,7 @@ skynotify:mails:tracking:read`. Operatör çıktısı `skynotify role skynotify:
 once to <yollar> (granted to: …)`. Rol yokken SkyNotify'ın kişi bazındaki rapor ucu kimseye açık
 değildir; anahtar `on` ise yalnız gönderene açıktır (zararsız).
 
-**`skynotify:audit:read` (hub bileti skymail-frontend-rewrite 32; Yusuf, 2026-11-22).** Aynı listede bir
+**`skynotify:audit:read`.** Aynı listede bir
 okuma rolü: maskeli (hassas) bir postanın içeriğini kimin, ne zaman, hangi alıcının satırında açtığını
 okur. SkyNotify her açılışı `sent_content_views`'a yazar; rol yalnız bu kaydı okuyan uca açar
 (skynotify-backend `GET /v1/mail_tasks/{id}/content-views`, `AuditReadRole`). İçeriği açan roller
@@ -3431,18 +3433,18 @@ ya da tohumlanmadan SkyNotify'ın ucu kimseye açık değildir (zararsız; kayı
 DK'nın SkyNotify'a girmesi için `skynotify:access`, gönderim sayfasını açması için `skynotify:mails:read`
 gerekir; ikisi de aşağıdaki tohum ekiyle DK'ya verilir.
 
-**Bilinçli sapma: DK hem içeriği açar hem açılış kaydını okur (Yusuf, 2026-11-22).** DK
+**Bilinçli sapma: DK hem içeriği açar hem açılış kaydını okur.** DK
 `skynotify:system-mails:read`'i (ADMIN, YK, DK) korur: "DK her şeyin sahibi, her şeyi görebilmeli"; DK
 kulübün denetim organıdır, tam görünürlük ister. Bu rol maskeli içeriği açar, yani DK kendi açışlarının
 kaydını da okur. NIST SP 800-53 AU-9(4)'ün görevler ayrılığından (denetlenen kendi kaydını okumaz) ve
-Purview'daki ayrımdan bilinçli sapmadır; gerekçe Yusuf'un kararıdır. Telafi: DK'nın açışları da
+Purview'daki ayrımdan bilinçli sapmadır; gerekçe kulüp yönetiminin kararıdır. Telafi: DK'nın açışları da
 `sent_content_views`'a yazılır ve "Kim açtı"da görünür kalır; kayıt yalnız eklenir, hiçbir rol onu
 gizlemez ya da silemez (yalnız `SENT_CONTENT_VIEWS_RETENTION_DAYS` sonunda süpürülür). ADMIN ve YK
 içeriği açar, kaydı okumaz. DK'nın `system-mails:read`'i bugüne kadar `skynotify:access` ve
 `skynotify:mails:read` olmadığı için fiilen çalışmıyordu; bu yayınla DK maskeli içerik dahil bütün
-gönderimleri açabilir hale gelir (Yusuf kararı).
+gönderimleri açabilir hale gelir.
 
-**DK'nın SkyNotify okuması: `skynotify:access` ve `skynotify:mails:read` (Yusuf, 2026-11-22).** DK her şeyi
+**DK'nın SkyNotify okuması: `skynotify:access` ve `skynotify:mails:read`.** DK her şeyi
 okur, hiçbir şeyi değiştirmez (Entra Global Reader; denetim kaydı için Audit Reader karşılığı
 `skynotify:audit:read`). Bu yüzden iki rolün kümesi `ADMIN YK DK` oldu. İkisi de içerik açmaz:
 skynotify-backend bir gönderimin içeriğini yalnız göndereninine, `skynotify:system-mails:read` sahibine ve
@@ -3465,10 +3467,9 @@ eksiği tohumdan sonra `BILGI|S2-tohum`.
 **`skynotify:suppressions:manage` ve `skynotify:unsubscribes:reactivate` (ADR 0073, ADR 0072 karar 7).**
 Aynı listede iki yazma rolü. `suppressions:manage` SkyNotify'ın bastırma listesini (adresler) okur,
 kalıcı ret (bounce) kaydını listeden kaldırır ve bounce oranını okur (skynotify-backend
-`internal/handlers/suppressions.go`, `SuppressionsManageRole`; hub bileti skymail-bounce-isleme 06).
+`internal/handlers/suppressions.go`, `SuppressionsManageRole`).
 `unsubscribes:reactivate` kimliği olmayan bir adresin kendi çıkışını yalnız kişi isteyince ya da bir
-hata olunca, gerekçeyle geri alır ve geri almaları okur (`UnsubscribesReactivateRole`; hub bileti
-abonelik-cikisi 10). İkisinin de açıklaması var: SkyNotify onları yalnız denetler, başka bir şey
+hata olunca, gerekçeyle geri alır ve geri almaları okur (`UnsubscribesReactivateRole`). İkisinin de açıklaması var: SkyNotify onları yalnız denetler, başka bir şey
 oluşturmaz, bu yüzden her koşu yoksa açıklamasıyla oluşturur. `ADMIN` ve `YK`'ya (`/ADMIN`, `/YK`,
 `/UYELER/ADMIN`, `/UYELER/YK`; hangileri varsa) bir kez verilir, DK'ya verilmez (yazma rolleri;
 `config/dk-read-only.sh` onları yazma rolü sayar). Uzlaştırıcı kimliğinin uyarı satırı onları da
@@ -3508,7 +3509,7 @@ işaretleri ve grupların `skynotify` eşlemelerini de karşılaştırır.
 
 Microsoft Entra bir uygulama rolünü kişiye değil güvenlik grubuna verir. Karşılığı: kişi bir client
 rolünü `/ROLLER` altındaki bir yaprağa üye olarak alır; yaprak tek bir istemcinin rollerini taşır
-(kararlar R1, R3, S4, S5, S7, S8; `sky_lab_genel/.scratch/rol-temizligi`). Yapraklar
+(kararlar R1, R3, S4, S5, S7, S8). Yapraklar
 `config/role-groups.json`'dadır (ad, istemci, roller, `display_name_tr`, `description_tr`):
 
 | Yaprak | İstemci / rol |
@@ -3519,7 +3520,7 @@ rolünü `/ROLLER` altındaki bir yaprağa üye olarak alır; yaprak tek bir ist
 | `CF-ZERO-TRUST-ACCESS` | `cloudflare-zero-trust` `cloudflare:zero-trust:access` |
 | `SKYCLOUD-ACCESS`, `SKYCLOUD-ADMIN` | `skycloud` `skycloud:access`, `admin` (SkyCloud/Nextcloud yöneticisi) |
 
-SkyCloud kullanılıyor ve kalıyor (Yusuf, 2026-10-13; S8'in SkyCloud kısmını değiştirir): erişim ve
+SkyCloud kullanılıyor ve kalıyor (S8'in SkyCloud kısmını değiştirir): erişim ve
 yönetici rolü yaprak olur, liderler `skycloud:access`'i Leader grubundan alır (§27). `SKYCLOUD-ADMIN`'in
 rol adı (`admin`) F0 ölçümündeki `f3|kayip|skycloud|admin` satırından alındı; production kuru
 koşusunda `the role skycloud/admin does not exist` uyarısı çıkarsa ad `role-groups.json`'da
@@ -3565,7 +3566,7 @@ etkinlik sitelerinin lab ve organizasyon ekibi, ana sitenin Ek-2 listesi) ve kar
 `frontend-arge`; başka bir sitenin `cms:access`'i K4'e yazılır. core'un varsayılanı altı köktür, production'da üçü vardır; core
 `AUTHZ_PRIVILEGED_ROOTS` ile daraltılırsa bu liste de daraltılır. Kim hangi SkyNotify rolünü
 elle taşıyor sorusunun (duyuru-haber 04 madde 3) sayı cevabı da buradadır; adları rol-temizligi F0
-wizard'ı yalnız Yusuf'un terminalinde gösterir.
+wizard'ı yalnız operatörün terminalinde gösterir.
 
 Operatör adımı (Keycloak konteynerinde; önce sandbox, sonra production; önce kuru koşu). Uzlaştırıcı
 adı da aynı betiği koşar: `KEYCLOAK_RECONCILE_ONLY=role-groups` (+ `KEYCLOAK_RECONCILE_KCADM_CONFIG`;
@@ -3605,7 +3606,7 @@ Rol F3'te kalkmadan önce bunlar client rolü olarak doğrudan Leader grupların
 | İstemci / rol | Neden |
 | --- | --- |
 | ~~`forms` `skyforms:access`~~ | **Bilet 03'ten (2026-10-23) beri yazılmaz**: Forms koltuğu uygulama rolüdür, köklerin ve `/ROLLER`'in dışındaki ataması panelindir (§33). Betiğin önceden yaptığı eşlemeler yerinde kalır; bütün en üst ekiplere tek seferlik başlangıç ataması (§33.3) verir |
-| `skycloud` `skycloud:access` (isteğe bağlı) | SkyCloud kullanılıyor ve kalıyor (Yusuf, 2026-10-13); bugün `_LEADER` composite'iyle geliyor, liderler F3'te kaybetmesin diye. `skycloud` yoksa (sandbox) `WARNING` ile atlanır |
+| `skycloud` `skycloud:access` (isteğe bağlı) | SkyCloud kullanılıyor ve kalıyor; bugün `_LEADER` composite'iyle geliyor, liderler F3'te kaybetmesin diye. `skycloud` yoksa (sandbox) `WARNING` ile atlanır |
 
 Composite'in öbür üç Forms rolü (`skyforms:form:manage`, `skyforms:response:manage`,
 `skyforms:feedback:manage`) **verilmez**: Forms depolarında okuyan yok, F3 kilidi onları ölü sayar;
@@ -3616,7 +3617,7 @@ eklenir.
 **yeni** alır (ör. SKYDEVOPS, F5'te açılanlar). Kuru ve uygulayan koşu bunları ayrı satırda yazar:
 `NEW SEAT: <yol> holds no <TEAM>_LEADER realm role: its N member(s) get the roles newly` ve sonda
 `new seats: G Leader group(s) without a <TEAM>_LEADER realm role, M member(s) in all` (yalnız sayı,
-kişi adı yok). Bu liste Yusuf'a gösterilir.
+kişi adı yok). Bu liste operatöre gösterilir.
 
 `config/leader-app-roles.sh` (kuru koşu varsayılan, `--apply` yazar; `KEYCLOAK_RECONCILE_ONLY=leader-app-roles`
 aynı betiği koşar):
@@ -3654,7 +3655,7 @@ okuması düşerse 1 ile durur, yazmaz; sandbox'ta `skycloud` atlanır (0 deği�
 
 ## 28. DK salt okur: okuma rolleri ve yazma rollerinin bir kez kaldırılması (grup-yonetimi 08)
 
-Karar (GY1, Yusuf, 2026-10-12): DK panelde her şeyi ve denetim kaydını **okur**, hiçbir şeyi
+Karar (GY1): DK panelde her şeyi ve denetim kaydını **okur**, hiçbir şeyi
 **değiştirmez**. Microsoft Entra karşılığı Global Reader ("Global Administrator'ın okuyabildiği her
 şeyi okur, hiçbir şeyi değiştirmez") ile Reports Reader'ın (denetim ve giriş raporları) toplamıdır;
 core'da `global:read` + `audit:read`. core bunu production'da uygular (core-backend #244, #245, #247):
@@ -3677,10 +3678,9 @@ Entra'dan sapma: Global Reader herkese ayrı ayrı atanabilir, bizde yalnız DK 
 | --- | --- | --- |
 | `core` `global:read` | DK | `core-roles` adımı, bir kez (§19; `CORE_ROLE_SEED_GROUPS`) |
 | `core` `audit:read` | ADMIN, YK, DK | `core-roles` adımı, bir kez (ekip-yetki-devri 09; S11'in "DK görmez"i GY1 ile düştü) |
-| `forms` `skyforms:read-all` | DK | `core-roles` adımı, bir kez (`FORMS_PRIVILEGED_ROLE_DEFINITIONS`); forms-backend henüz okumuyor, zararsız (Yusuf, Y4: şimdi eşlenir) |
+| `forms` `skyforms:read-all` | DK | `core-roles` adımı, bir kez (`FORMS_PRIVILEGED_ROLE_DEFINITIONS`); forms-backend henüz okumuyor, zararsız (karar Y4: şimdi eşlenir) |
 | `core` `url:access` (uygulama rolü: kendi kısa linkleri) | ADMIN, YK, DK | production'da zaten eşli ve işaretli; yeni realm'de `core-roles` adımı (Y1: DK'da kalır) |
 | `skynotify` `skynotify:system-mails:read` | ADMIN, YK, DK | §25 (değişmedi) |
-| `skynotify` `skynotify:mails:tracking:read` | ADMIN, YK, DK | §25 (iletisim-servisi 17; okuma rolü, DK'da kalır) |
 | etkinlik sitelerinin `content:read` | DK | `site-editor-grants.sh` (§18), `cms:access` yerine |
 
 Yazma rolleri artık yalnız ADMIN ve YK'ya tohumlanır (`CORE_PRIVILEGED_NAMES=(ADMIN YK)`): bu yalnız
@@ -3688,8 +3688,8 @@ işaretsiz (yeni ya da yeni realm'deki) rolleri etkiler. `skynotify:announcement
 `client:admin` (§18) zaten DK'ya verilmiyordu; `site-editor-grants.sh` artık `cms:access`'i de DK'ya
 vermez, DK'da bulursa `WARNING` yazar ve bu bölümün betiğini adlandırır.
 
-`skyforms:read-all` sözleşmesi (Fatih'in devir notu, sky_lab_genel
-`notes/mesajlar-2026-10-02/ekler/fatih-forms-rol-temizligi-devir-notu.md` §6): rolü taşıyan her formu,
+`skyforms:read-all` sözleşmesi (Forms ekibiyle
+anlaşma): rolü taşıyan her formu,
 cevaplarını ve iş akışlarını görür, hiçbir yazma ucu bu rolle açılmaz. Admin panelinin rol kapsamı
 `forms`'un her rolünü taşıdığı için (§16) rol panelin token'ına da girer. core #240'ın sınıf listesinde
 yoktur, yani core onu yönetici rolü sayar (sınıflandırılmamış = korunan).
@@ -3712,7 +3712,7 @@ kökünün (`/DK`, `/UYELER/DK`; hangisi varsa) doğrudan eşlemelerini okur ve 
   böylece okumaya döner), SkyNotify'ın gönderme/yazma rolleri ve Place'in rolleri.
 - **Uygulama rolü (kalır):** kişinin kendisine bağlı core uygulama rolleri (core `role_classes.go`
   `AppRoles`): `url:access` (ve `url:create`/`get`/`update`/`delete`): DK üyesi kendi kısa linklerini
-  oluşturur ve yönetir; bu yönetim değildir (Yusuf, Y1; Entra'da Global Reader kişinin kendi uygulama
+  oluşturur ve yönetir; bu yönetim değildir (karar Y1; Entra'da Global Reader kişinin kendi uygulama
   erişimini almaz). Forms'un koltuğu ve ekranları `skyforms:access`, `skyforms:form:manage`,
   `skyforms:response:manage`, `skyforms:feedback:manage` da kalır: formlara yalnız iş birlikçiler
   üzerinden erişilir, Fatih DK'nın `/admin` girişi için `skyforms:access`'i seçebilir (Y5).
@@ -3720,7 +3720,7 @@ kökünün (`/DK`, `/UYELER/DK`; hangisi varsa) doğrudan eşlemelerini okur ve 
   aynı). forms-backend `skyforms:read-all`'u okumadan kaldırılırsa DK Forms'u okuyamaz; Fatih'in teyidi
   bekleniyor. `--forms` yalnız bu ikisini yazma sayar; kökte `forms/skyforms:read-all` yoksa `PROBLEM`.
 - **Okuma (kalır):** `global:read`, `audit:read`, `users:read`, SkyNotify'ın okuma rolleri
-  (`system-mails:read` ve `mails:tracking:read` dahil), her istemcinin `content:read`'i, `skyforms:read-all`.
+  (`system-mails:read` dahil), her istemcinin `content:read`'i, `skyforms:read-all`.
 - **Diğer:** başka her client rolü ve her realm rolü (ör. Java döneminin `DK`'sı, gruba eşliyse;
   rol-temizligi F3 kaldırır) `WARNING` olur ve kalır.
 
@@ -3749,7 +3749,7 @@ kaldırmadığı bir rol varsa dosya geçersizdir (çıkış 2, giriş yapılmad
 taşımaz (grup yolu ve rol adı). Keycloak tarafını geri almak core'da DK'ya yazma açmaz: core'da geri
 dönüş `AUTHZ_PRIVILEGED_READER_ROOTS=none`'dır (core `docs/authz-roles.md`); ikisi birlikte yapılır.
 Kaldırma Keycloak'a doğrudan yapılır: core'un denetim kaydına ve yetki postasına girmez, yalnız
-Keycloak admin olaylarında (30 gün) görünür; kalıcı iz yedek dosyası ve hub notudur.
+Keycloak admin olaylarında (30 gün) görünür; kalıcı iz yedek dosyası ve operatör notudur.
 
 ### Operatör sırası (önce sandbox, sonra production)
 
@@ -3766,13 +3766,13 @@ aynı Keycloak konteynerindedir.
    /UYELER/DK`, `core role audit:read: seeded once to /ADMIN,/UYELER/YK,/UYELER/DK`, `forms role
    skyforms:read-all: seeded once to /UYELER/DK`. Yazma rolleri işaretli olduğu için yeniden
    tohumlanmaz.
-3. sky_lab_genel'deki `ops/wizards/site-cms-setup-wizard.sh`'ın `SHA_SITE_GRANTS`'ı bu değişikliğin
+3. Site CMS kurulum sihirbazının `SHA_SITE_GRANTS`'ı bu değişikliğin
    `site-editor-grants.sh`'ına **birleştirmeyle aynı anda** güncellenir: wizard betiği `origin/main`'den
    okur ve özetini denetler. Etkinlik siteleri için betik yeniden koşulduğunda DK `content:read` alır
    (yalnız ekler; DK'nın `cms:access`'ini 4. adım kaldırır).
-4. `dk-read-only.sh` kuru koşu → çıktı Yusuf'a → **Yusuf onayı** → `--apply` → yedek konteynerden
+4. `dk-read-only.sh` kuru koşu → çıktı operatöre → **operatör onayı** → `--apply` → yedek konteynerden
    sunucuya alınır → kuru koşu `check: 0 change(s) pending` ve `write roles held: none` der. Konteynerde
-   (`docker exec -it "$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)" bash`):
+   (`docker exec -it "$(docker ps -q -f name=<keycloak servisi> | head -n 1)" bash`):
 
    ```bash
    read -r -p 'master realm geçici yönetici: ' OPERATOR_USER
@@ -3793,7 +3793,7 @@ aynı Keycloak konteynerindedir.
 
    ```bash
    YEDEK=dk-read-only-e-skylab.tsv
-   kc=$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)
+   kc=$(docker ps -q -f name=<keycloak servisi> | head -n 1)
    dest="$HOME/${YEDEK%.tsv}-$(date -u +%Y%m%dT%H%M%SZ).tsv"
    test ! -e "$dest" && docker cp "$kc:/tmp/$YEDEK" "$dest" && test -s "$dest" && ls -l "$dest"
    ```
@@ -3807,8 +3807,8 @@ aynı Keycloak konteynerindedir.
    kept: core/audit:read, core/global:read, forms/skyforms:read-all, skynotify/skynotify:system-mails:read`,
    `app roles kept (…): core/url:access` (DK'da varsa Forms koltuğu da), `NOTE: … Forms roles kept …
    forms/skyforms:*` (DK'da varsa); realm rolü `DK` gruba eşliyse onun için `WARNING`. Başka bir
-   `WARNING` (beklenmeyen rol, alt grup ya da üst gruptan gelen yazma) Yusuf'a ayrıca gösterilir.
-5. DK üyelerine bilgilendirme mesajı **gönderilmez** (Yusuf, 2026-10-13: "mesajsız çıkar"). core
+   `WARNING` (beklenmeyen rol, alt grup ya da üst gruptan gelen yazma) operatöre ayrıca gösterilir.
+5. DK üyelerine bilgilendirme mesajı **gönderilmez** (karar: "mesajsız çıkar"). core
    tarafı zaten yayında olduğu için Keycloak adımı onlar için görünür bir değişiklik getirmez; token'ları
    yalnız küçülür, kendi kısa linkleri (`url:access`) kalır.
 6. **Forms (sonra):** Fatih `skyforms:read-all`'u okuyan forms-backend'i yayınlayınca aynı sıra
@@ -3822,7 +3822,7 @@ kullanıcısına ait olur, var olanın üstüne yazılmaz). `GERI` sunucudaki za
 
 ```bash
 GERI=dk-read-only-e-skylab-20261015T090000Z.tsv
-docker exec -i "$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)" sh -c 'set -C; cat > /tmp/dk-read-only-restore.tsv' < "$HOME/$GERI"
+docker exec -i "$(docker ps -q -f name=<keycloak servisi> | head -n 1)" sh -c 'set -C; cat > /tmp/dk-read-only-restore.tsv' < "$HOME/$GERI"
 ```
 
 Sonra konteynerde, kcadm girişinden sonra (önce kuru):
@@ -3861,7 +3861,7 @@ token'ında yalnız `content:read` vardır ve editör kapısı kapalıdır.
 
 ## 29. "E-postayla devam et": e-postaya gelen kodla giriş (eskylab-login-ux 08, ADR-0063)
 
-ADR-0063 karar 2 (Yusuf, 2026-10-04): herkes e-postasına gelen 6 haneli kodla girebilir; TOTP'si
+ADR-0063 karar 2: herkes e-postasına gelen 6 haneli kodla girebilir; TOTP'si
 olana koddan sonra TOTP yine sorulur. Kayıt (bilet 09) bu adımın "hesap yok" dalıdır, realm başına
 ayarla açılır ve varsayılan kapalıdır (§30): kapalıyken kod yalnız var olan hesaba gider.
 
@@ -3915,7 +3915,7 @@ browser plus passkey forms (ALTERNATIVE)
 ### Kod, sınırlar ve olaylar
 
 - Kod: CONTEXT "Login code" (`LoginCodes`, Hesap Merkezi'nin koduyla ortak `SingleUseCodes`): 6 hane
-  (Yusuf 2026-10-16; önceki 8 hane kararının yerine; kutu
+  (önceki 8 hane kararının yerine; kutu
   `inputmode=numeric`, `autocomplete=one-time-code`, boşluklu yazım kabul, en çok 20 karakter),
   10 dakika, 5 yanlışta ölür, tek kullanım, yalnız isteyen giriş oturumunda (tarayıcı ve sekme)
   çalışır, depoda yalnız tuzlu SHA-256 özeti. Kayıt, oturumun kimlik doğrulama notundaki rastgele bir
@@ -3930,7 +3930,7 @@ browser plus passkey forms (ALTERNATIVE)
   60 sn kilit) kilitli kişi doğru kodla da giremez (`account_locked`). Kod girişi başarılı girişte
   sayacı sıfırlamaz: Keycloak sıfırlamayı yalnız parola, OTP ve kurtarma kodu için yapar; sayaç
   `maxDeltaTimeSeconds` (12 saat) sonra kendiliğinden düşer.
-- Hesap başına yanlış kod tavanı (güvenlik incelemesi K2, Yusuf 2026-10-15): bir hesap UTC gününde
+- Hesap başına yanlış kod tavanı (güvenlik incelemesi K2): bir hesap UTC gününde
   yaklaşık 10 yanlış kod alır (`SKY_EMAIL_CODE_WRONG_CODES_PER_ACCOUNT`, 1-1000). Tavana ulaşınca o hesaba
   gün bitene kadar kod postalanmaz; kod isteyen aynı kod sayfasını ve postalanmayan bir kodu alır
   (sahte kod yolu; olay `wrong_code_ceiling`, hata `sky_email_code_rate_limited`). O hesaba önceden
@@ -3943,7 +3943,7 @@ browser plus passkey forms (ALTERNATIVE)
   için kurbana en az iki kod postası gider, kod başına beş deneme; saldırı görünürdür).
   - Hesap: kod başına 5 deneme, hesap başına günde yaklaşık 10 yanlış; 6 hanede bir tahminin tutma olasılığı
     10⁻⁶. Hesap başına yılda yaklaşık 10 × 365 = 3.650 tahmin; bir yılda en az bir isabet olasılığı
-    1 − (1 − 10⁻⁶)³⁶⁵⁰ ≈ **%0,364**. Yusuf 2026-10-16 kullanılabilirlik için altı haneyi seçti;
+    1 − (1 − 10⁻⁶)³⁶⁵⁰ ≈ **%0,364**. Kullanılabilirlik için altı hane seçildi;
     günlük tavan ve diğer korumalar korunur (önceki 8 haneli düzende yaklaşık %0,004).
   - Sayaç diğer bütçelerle aynı yerde: `RateLimiter`, Keycloak'ın single-use deposu (Infinispan). Canlı
     `KC_CACHE=local`, tek replika: sayaç tutarlıdır, Keycloak yeniden başlayınca (diğer bütçeler gibi)
@@ -3971,7 +3971,7 @@ browser plus passkey forms (ALTERNATIVE)
   adresi) aynı hesabın kod adresine çıkıp çıkmadığını söylerdi.
 - Alarm: genel bütçenin ortadaki ve son dilimini alan istek, günde birer kez,
   `sky_email_code_budget level=half|full daily_limit=… realm=…` WARN satırı yazar ve alarm grubunun
-  (`SKY_EMAIL_CODE_ALARM_GROUP`, varsayılan `/ADMIN`; Yusuf'un kararı 2026-10-15: "bana ya da adminlere")
+  (`SKY_EMAIL_CODE_ALARM_GROUP`, varsayılan `/ADMIN`)
   etkin ve e-posta adresi olan her üyesine, en çok 50 kişiye, birer posta atar (SkyNotify
   `keycloak.login-code-alarm`; SkyNotify yoksa realm SMTP'si düz metinle). Gönderim `keycloak-mailer`'ın
   mevcut `skynotify:mails:send` yetkisiyle kişi başına tek postadır: SkyNotify'ın kendi grup gönderimi
@@ -4131,7 +4131,7 @@ passkey yolu birim testindedir (`EmailCodeAuthenticatorTest`, `LoginCodesTest`, 
 
 ## 30. E-postayla kayıt: aynı kapıdan hesap açma (eskylab-login-ux 09, ADR-0063)
 
-ADR-0063 karar 1 (Yusuf, 2026-10-04): YTÜ hesabı olmayan kişi kişisel e-postası ve e-postasına gelen
+ADR-0063 karar 1: YTÜ hesabı olmayan kişi kişisel e-postası ve e-postasına gelen
 kodla hesap açar, parola istenmez (CONTEXT "Self-registration"). Kayıt §29'daki "E-postayla devam et"
 kapısının hesap yok dalıdır (spec S1); Keycloak'ın hazır kayıt sayfası (`registrationAllowed`) kapalı
 kalır (S2). Realm başına, varsayılan kapalı. **Canlıda bilet 11 (Sudo e-posta kodu) ve 12 (çift hesap
@@ -4175,7 +4175,7 @@ alan `sign-up`). Yürütme ve ayar realm'e özel olduğu için sandbox ve canlı
   kişi değil SPI yazar). Hesap:
   - `email` = adres, `emailVerified=true`; `personalEmail` = adres, `personalEmailVerifiedAt` = an
     (`PersonalEmailProof`, Hesap Merkezi'nin kanıtıyla aynı kayıt);
-  - kullanıcı adı formdaki **Ad ve Soyad** alanlarından `ad.soyad` (`SignUpUsernames`, Yusuf 2026-10-15):
+  - kullanıcı adı formdaki **Ad ve Soyad** alanlarından `ad.soyad` (`SignUpUsernames`):
     Türkçe ve aksanlı harfler ASCII'ye, boşluk ve ayırıcılar noktaya; Hesap Merkezi alfabesi
     `[a-z0-9._]{3,30}`. Uzun adlarda iki alandan da parça korunur. ASCII'ye dönmeyen geçerli Unicode
     adlarda kullanılabilen bölüm, hiçbiri dönmezse nötr `uye` kullanılır; e-posta hiçbir zaman girdi
@@ -4252,7 +4252,7 @@ kullanılmaz. Satırlar:
      -e KEYCLOAK_EMAIL_CODE_SIGN_UP=on "$kc" /opt/keycloak/config/reconcile-account-center.sh
    ```
 
-5. Sandbox yürüyüşü (bilet 09; Yusuf ve iki gönüllü, biri Gmail biri Outlook): kayıt, hemen ardından
+5. Sandbox yürüyüşü (bilet 09; operatör ve iki gönüllü, biri Gmail biri Outlook): kayıt, hemen ardından
    çıkış, kodla yeniden giriş; YTÜ adresiyle deneme (YTÜ aşaması); var olan adresle "Hesap aç".
 6. Bir hafta "Hesap aç" bağlantısı yalnız sandbox'ta, sonra canlı: aynı komut `KEYCLOAK_REALM=e-skylab`
    ile; sonra `docker exec "$kc" rm -f /tmp/fbl-kcadm.config`. 7 gün sonra spec §11'in sayıları
@@ -4346,13 +4346,12 @@ vermez; §30'daki bütün kayıt bağımlılıkları ve sandbox doğrulaması ay
 
 Microsoft Entra'da bir uygulamanın tanımı (roller, "Assignment required") ve yönetici rollerinin
 role-assignable gruplara ataması yapılandırmadır; uygulamanın hangi gruba ya da kişiye atandığı
-("Users and groups") ise yöneticinin portaldan tuttuğu veridir. Bizde (Yusuf'un S1 son kararı,
-2026-10-23; sky_lab_genel `.scratch/ekip-yetkileri-20261022/YETKI-MATRISI.md` §6.1):
+("Users and groups") ise yöneticinin portaldan tuttuğu veridir. Bizde (karar S1):
 
 | Alan | Ne | Kim değiştirir | Uzlaştırıcı |
 | --- | --- | --- | --- |
 | **Kod** | rol tanımları ve "atama gerekli" (`config/app-assignments.json`); Privileged kökler (`/ADMIN`, `/YK`, `/DK`, `/UYELER/ADMIN`, `/UYELER/YK`, `/UYELER/DK` ve altları) üzerindeki her eşleme; `/ROLLER` ve yaprakları; yönetici ya da sınıfsız rolün ve realm rolünün her eşlemesi (adlı istisnalar: en üst ekip Leader gruplarında `skycloud:access`, site editörlerinin `cms:access`'i); servis hesapları; varsayılan rol | PR + Keycloak yayını | kurar (Privileged kökler bir kez, §19/§25/§28/§33.6/§33.7), farkı raporlar, kaldırmaz |
-| **Panel** | uygulama rolünün (`config/app-assignments.json`, tam olarak core'un `AppRoles`'u) bir ekip grubuna (en üst ekip, alt ekip, Leader grubu) ya da kişiye ataması | Yusuf ve YK, core'un Uygulamalar sayfasından (bilet 15) | **dokunmaz**, sapma saymaz |
+| **Panel** | uygulama rolünün (`config/app-assignments.json`, tam olarak core'un `AppRoles`'u) bir ekip grubuna (en üst ekip, alt ekip, Leader grubu) ya da kişiye ataması | `ADMIN` ve YK, core'un Uygulamalar sayfasından (bilet 15) | **dokunmaz**, sapma saymaz |
 
 `/UYELER`, alan grupları ve varsayılan grubu kapsayan gruplar panel hedefi olamaz (herkese gider:
 varsayılan rolün işi).
@@ -4414,7 +4413,7 @@ olaylarının, katalog-core karşılaştırması (S8) `tests/check-app-assignmen
 
 `KEYCLOAK_APP_ASSIGNMENTS_ALARM=true` (`--alarm`; yalnız `--check` ve `--privileged-file` ile, bu adım
 geçirir): `alarm=0` ise çıkış 0, sapma varsa 1, ölçülemeyen her şey (düşen okuma dahil) 2. Gecelik
-alarm (bilet 07, sunucu zamanlayıcısı ve ADMIN postası hub `ops/`'ta) bu adımı
+alarm (bilet 07, sunucu zamanlayıcısı ve ADMIN postası operatör tarafında) bu adımı
 `config/app-assignments-alarm.sh` sarmalayıcısıyla koşar (ortam adımınkiyle aynı:
 `KEYCLOAK_REALM`, `KEYCLOAK_RECONCILE_KCADM_CONFIG`; `KEYCLOAK_RECONCILE_ONLY` ve
 `KEYCLOAK_APP_ASSIGNMENTS_ALARM`'ı kendisi koyar). Sarmalayıcı çıktıyı olduğu gibi basar; sonucu yalnız
@@ -4437,7 +4436,7 @@ posta "rapor" kipindedir, eşik pencereden sonra 0'dır.
 konsolunun öbür rolleri (`account/*`: yalnız kişinin kendi hesabı; uyarısız kalır). Adım (operatör,
 kuru koşu `KEYCLOAK_RECONCILE_CHECK=true`):
 
-- `broker/read-token`'ı varsayılan rolden kaldırır (Yusuf K2, 2026-10-23; kişinin YTÜ/Microsoft
+- `broker/read-token`'ı varsayılan rolden kaldırır (karar K2; kişinin YTÜ/Microsoft
   girişinden saklanan belirteci okutur, hiçbir uygulama okumuyor). Varsayılan rolün içindeki bir
   bileşik rolde duruyorsa oradan kaldırır: production'da (23 Ekim önkontrolü) rol varsayılan rolün
   doğrudan içinde değil, içindeki Java dönemi realm rolü `USER`'ın composite'i olarak herkese geçiyor;
@@ -4457,7 +4456,7 @@ da `applied N change(s)`. Sıra: kuru → uygula → kuru 0.
 
 ### 33.3 Tek seferlik başlangıç ataması: `KEYCLOAK_RECONCILE_ONLY=tohum-atamalar`
 
-`config/app-assignments.json`'ın `initialAssignments`'ı (YETKI-MATRISI §6.3, Yusuf K1): SkyForms
+`config/app-assignments.json`'ın `initialAssignments`'ı (karar K1): SkyForms
 `skyforms:access` bütün en üst ekiplere (`/UYELER/<alan>/<ekip>`, alt ekipler miras alır); SkyNotify
 `skynotify:access` + `skynotify:templates:read` bütün en üst ekiplerin `LIDERLER`/`KOORDINATORLER`
 gruplarına ve `/UYELER/ARGE/ALGOLAB`'a. Kuru koşu (`KEYCLOAK_RECONCILE_CHECK=true`) her eksik ataması
@@ -4498,8 +4497,8 @@ retler ve okuma hatası, `default-roles` (kuru → uygula → kuru 0). Tam uzla�
 
 ### 33.6 SkyCloud yöneticisi: `/ADMIN` ve `/UYELER/YK`
 
-Yusuf'un kararı (2026-10-24): SkyCloud (Nextcloud) yöneticileri `/ADMIN` ve `/UYELER/YK`. `skycloud`
-istemcisinin `admin` rolü yönetici rolüdür, kod alanındadır (YETKI-MATRISI §6.2). `core-roles` operatör
+Karar: SkyCloud (Nextcloud) yöneticileri `/ADMIN` ve `/UYELER/YK`. `skycloud`
+istemcisinin `admin` rolü yönetici rolüdür, kod alanındadır. `core-roles` operatör
 adımı onu §25'teki SkyNotify rolleri gibi iki köke **bir kez** verir ve işaretler
 (`skylab.seeded-group-mappings`); sonraki değişiklik panelden ya da konsoldan kalır, adım geri almaz.
 `/ROLLER/SKYCLOUD-ADMIN`'in adlı kişileri yaprakta kalır (§26). Sıfırlama penceresi (ekip-yetkileri bilet
@@ -4658,7 +4657,7 @@ doğrulamayla). **Eşikler** büyüyen listeyle bilerek değiştirilir (`KEYCLOA
 ### 34.4 Operatör sırası
 
 Bu değişikliği taşıyan Keycloak sürümü yayımlandıktan sonra (Touch ID kapısı), konteynerde
-(`docker exec -it "$(docker ps -q -f name=sky-lab-production-keycloak | head -n 1)" bash`):
+(`docker exec -it "$(docker ps -q -f name=<keycloak servisi> | head -n 1)" bash`):
 
 ```bash
 read -r -p 'master realm yöneticisi: ' OPERATOR_USER
@@ -4764,7 +4763,7 @@ taşır (README "SkyMail'den SkyNotify'a ad taşıması").
 | eşleyiciler (ör. `account-api-skymail-audience`, `included.client.audience=skymail`) | `account-api-skynotify-audience`, `included.client.audience=skynotify` |
 | SPI `sky-mail`, ortam `SKY_MAIL_*`, `/run/secrets/sky-mail/` | `skynotify`, `SKYNOTIFY_*`, `/run/secrets/skynotify/` |
 
-Sıra (pencere sihirbazı, sky_lab_genel bilet 10):
+Sıra (pencere sihirbazı):
 1. Sandbox realm'i (S6): betik `--realm e-skylab-sandbox` önce kuru, sonra `--apply`. İmaj yayını
    yok; sandbox realm'inde uzlaştırıcı koşmaz.
 2. Production realm'i (P4): eski imaj ayaktayken betik `--realm e-skylab` önce kuru, sonra
@@ -4907,11 +4906,11 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
 **Sır (ADR-0049) ve dağıtım.** İki istemcinin sırrını Keycloak üretir; uzlaştırıcı okumaz, yazdırmaz
 (harness sınar). Taşıma operatör adımıdır (`core-erasure` ve `core-news-publisher` kalıbı, §20.3): sır
 admin API ile okunur ve yalnız borudan OpenBao'ya yazılır; Dokploy'a değer değil referans girer.
-skymail-frontend: `KEYCLOAK_CLIENT_ID=skymail`, `KEYCLOAK_CLIENT_SECRET=${{vault.<sağlayıcı>.<appName>/KEYCLOAK_CLIENT_SECRET:value}}`,
+skymail-frontend: `KEYCLOAK_CLIENT_ID=skymail`, `KEYCLOAK_CLIENT_SECRET` (OpenBao referansı),
 `KEYCLOAK_ISSUER` realm adresi, `AUTH_URL` sitenin adresi. skymail-backend: `KEYCLOAK_CLIENT_ID=skymail`
 (audience ve roller), servis hesabı için `skymail-service`'in kimliği ve sırrı (adlarını arka ucun
 bildirim bileti kesinleştirir). Gece rotasyonu (ADR-0050) `keycloak` sınıfını ad listesiyle tanır; iki
-sır o listeye eklenmeden otomatik dönmez (sky_lab_genel `ops/wizards/openbao/rotate.sh`).
+sır o listeye eklenmeden otomatik dönmez (rotasyon betiği).
 
 **Doğrulama.** Admin Console → Clients → `skymail` → Client scopes → Evaluate → YK üyesi: access
 token yukarıdaki biçimdedir; DK üyesi için `skymail:read`. `skymail-service` için kullanıcı

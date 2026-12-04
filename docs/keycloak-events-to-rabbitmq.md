@@ -1,7 +1,7 @@
 # Keycloak olayları RabbitMQ'ya (ADR-0071 karar 8, RabbitMQ R07)
 
 İmajdaki `keycloak-to-rabbitmq` olay dinleyicisi (`rabbitmq-provider/`,
-`keycloak-to-rabbit-3.3.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
+`keycloak-to-rabbit-3.4.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
 **yalnız olay kataloğundakileri**, **yalnız kimliklerle** RabbitMQ'ya yayımlar.
 Tüketici core'dur: her kullanıcı olayında `usersync.Wake()` çağırır, verinin
 kendisini Keycloak'tan okur (ADR-0008, core-backend #270). Olay yalnız
@@ -42,10 +42,38 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
 - `<clientId>` ve `<realm>` içindeki noktalar silinir (topic kelimesi tek
   parça kalsın diye); istemcisi olmayan olayda `UNKNOWN` yazılır.
 
-## Gövde
+## Zarf: CloudEvents 1.0, ikili kip (3.4.0)
 
-Düz JSON nesnesi (CloudEvents değil, SPEC §9 sapma 4). Değeri olmayan alan
-gövdeye konmaz.
+Her mesaj bir CloudEvents 1.0 olayıdır, CloudEvents AMQP bağlamasının **ikili
+kipinde** (binary content mode; ADR-0071 eki 2026-12-04): gövde olayın verisidir
+(aşağıdaki düz JSON, 3.3.0'dakiyle aynı), `datacontenttype` AMQP
+`content-type`'tır (`application/json`), öteki öznitelikler `cloudEvents_`
+önekli uygulama başlıklarıdır (değerleri kanonik dize). RabbitMQ 4, AMQP 0-9-1
+başlıklarını AMQP 1.0 tüketicisine `application-properties` olarak verir;
+bağlamanın beklediği yer orası.
+
+| Başlık | Değer |
+| --- | --- |
+| `cloudEvents_specversion` | `1.0` |
+| `cloudEvents_id` | Keycloak'ın olay kimliği (gövdedeki `id`, `message-id`) |
+| `cloudEvents_source` | Realm'in issuer adresi: `https://e.yildizskylab.com/realms/<realm>` (realm'in jetonlarındaki `iss`) |
+| `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`) |
+| `cloudEvents_time` | Olay zamanı, RFC 3339, UTC |
+| `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`) |
+| `cloudEvents_dataschema` | `tag:yildizskylab.com,2026:schema:keycloak.user-event:1` ya da `…:keycloak.admin-event:1` (son sayı şema sürümü) |
+
+Sözleşme makinece okunur: [`rabbitmq-provider/asyncapi.json`](../rabbitmq-provider/asyncapi.json)
+(AsyncAPI 3.0, her mesajın örneğiyle). `AsyncApiContractTest` her örneği aynı
+Keycloak olayından birebir üretir; CI (`static` işi) belgeyi, örnekleri
+şemalarına ve CloudEvents kuralına karşı doğrular (`tests/asyncapi`). Platform
+dizini e-skylab'da: `docs/events/README.md`.
+
+Başlıklar gövdeye bir şey eklemez: 3.3.0'ı okuyan tüketici (gövdeyi okur,
+başlıkları yok sayar) değişmeden çalışır.
+
+## Gövde (olayın verisi)
+
+Düz JSON nesnesi. Değeri olmayan alan gövdeye konmaz.
 
 Kullanıcı olayı:
 
@@ -78,7 +106,8 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
   aynı kimlikle durur. Kimliksiz gelen olaya yeni bir UUID verilir.
 - **AMQP özellikleri:** `message-id` = `id`, `app-id` = `Keycloak`,
   `content-type` = `application/json`, `delivery-mode` = 2 (kalıcı),
-  `timestamp` = olay zamanı. Tüketici tekrarı bu kimlikle eler.
+  `timestamp` = olay zamanı, `headers` = yukarıdaki `cloudEvents_*`. Tüketici
+  tekrarı bu kimlikle eler.
 - Yayın Keycloak işlemi commit edildikten sonra, giden kutusu ve publisher
   confirms olmadan yapılır (SPEC §3.1 Keycloak istisnası).
 
@@ -191,7 +220,9 @@ sağlayıcı bağlantı bile açmaz.
 
 ## Testler
 
-- `rabbitmq-provider` birim testleri (imaj derlemesinde koşar): katalog,
+- `rabbitmq-provider` birim testleri (imaj derlemesinde koşar): CloudEvents
+  başlıkları ve `asyncapi.json`'daki her örneğin birebir üretilmesi
+  (`AsyncApiContractTest`, örnekler bütün kataloğu kapsar), katalog,
   daraltma, boş liste, hata olayları, gövdenin alanları, `message-id`, admin
   temsilinin ve yazarının gitmemesi, geri alınan işlemde yayın olmaması;
   `GROUP DELETE` yayımlanır, `GROUP` `CREATE`/`UPDATE`/`ACTION` ve
@@ -205,6 +236,7 @@ sağlayıcı bağlantı bile açmaz.
 - `tests/run-integration.sh` RabbitMQ sözleşmesi (her grup): realm güncellemesi
   yayımlanmaz, Admin API'siyle açılan kullanıcı tek bir `USER CREATE` mesajı
   olarak gelir; gövde yalnız kimlik, `message-id` olay deposundaki kimlik,
+  `cloudEvents_*` başlıkları (ikili kip),
   adres/ad/IP yok; alt grup açılıp adı değiştirilince kuyruk boş kalır, realm'in
   admin olay kaydı kapalıyken silinen alt grup tek bir `GROUP.DELETE`
   (`resourcePath` = `groups/<silinen id>`) olarak gelir; kanal sızıntısı yok.

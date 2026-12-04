@@ -1458,7 +1458,7 @@ rabbit_api() {
 #     the IP; no Java type header. message-id and the body's id are the id Keycloak stored for the
 #     admin event.
 # The user events (REGISTER of a sign-up by e-mail code) are measured in tests/sign-up-by-email-code.sh.
-# keycloak-to-rabbit 3.3.0 publishes from one thread on one channel, so after the group's events the
+# keycloak-to-rabbit 3.3.0 and later publish from one thread on one channel, so after the group's events the
 # broker holds next to none; a provider that leaked one per event would hold dozens.
 stage_rabbitmq_provider_contract() {
   CURRENT_STAGE='RabbitMQ provider contract'
@@ -1502,6 +1502,17 @@ stage_rabbitmq_provider_contract() {
       and $m.properties.app_id == "Keycloak" and $m.properties.delivery_mode == 2
       and (($m.properties.headers // {}) | has("__TypeId__") | not)' \
     'the USER CREATE message is not the identifiers-only body with its id as message-id' --arg user "$user_uuid"
+  # 3.4.0: a CloudEvent in the AMQP binding's binary mode (rabbitmq-provider/asyncapi.json).
+  json_assert "$messages" \
+    '.[0] as $m | ($m.payload | fromjson) as $b | $m.properties.headers as $h
+      | $m.properties.content_type == "application/json"
+      and $h.cloudEvents_specversion == "1.0" and $h.cloudEvents_id == $b.id
+      and $h.cloudEvents_source == "https://e.yildizskylab.com/realms/e-skylab-test"
+      and $h.cloudEvents_type == "com.yildizskylab.keycloak.admin.user.create"
+      and $h.cloudEvents_subject == ("users/" + $user)
+      and $h.cloudEvents_dataschema == "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"
+      and ($h.cloudEvents_time | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$"))' \
+    'the USER CREATE message is not a CloudEvent in binary mode' --arg user "$user_uuid"
   if jq -r '.[0].payload' <<<"$messages" | grep -Fq -e "$address" -e Rabbit -e Contract -e rabbitmq-contract -e 172. -e 127.0.0.1; then
     fail 'the USER CREATE message carries the address, a name, the username or an IP'
   fi

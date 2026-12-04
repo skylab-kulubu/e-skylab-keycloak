@@ -71,7 +71,39 @@ class RabbitMqEventListenerProviderTest {
         assertEquals("Keycloak", message.properties().getAppId());
         assertEquals("application/json", message.properties().getContentType());
         assertEquals(2, message.properties().getDeliveryMode());
-        assertEquals(null, message.properties().getHeaders());
+        assertEquals(Map.of(
+                "cloudEvents_specversion", "1.0",
+                "cloudEvents_id", event.getId(),
+                "cloudEvents_source", "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type", "com.yildizskylab.keycloak.register",
+                "cloudEvents_time", "2026-09-19T16:00:00Z",
+                "cloudEvents_subject", "users/user-uuid",
+                "cloudEvents_dataschema", "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"),
+                message.properties().getHeaders());
+        assertNoPersonalData(message.properties().getHeaders().toString());
+    }
+
+    @Test
+    void anAdminEventIsACloudEventInBinaryMode() {
+        RabbitMqEventListenerProvider provider = provider();
+        AdminEvent event = groupAdminEvent(OperationType.DELETE);
+
+        provider.onEvent(event, true);
+        commit();
+
+        Map<String, Object> headers = published.get(0).properties().getHeaders();
+        assertEquals("com.yildizskylab.keycloak.admin.group.delete", headers.get("cloudEvents_type"));
+        assertEquals("groups/group-uuid", headers.get("cloudEvents_subject"));
+        assertEquals("tag:yildizskylab.com,2026:schema:keycloak.admin-event:1", headers.get("cloudEvents_dataschema"));
+        assertEquals(event.getId(), headers.get("cloudEvents_id"));
+        assertFalse(headers.toString().contains("Ekip"), "the group's name");
+    }
+
+    @Test
+    void aRealmNameIsOnePathSegmentOfTheSource() {
+        assertEquals("https://e.yildizskylab.com/realms/e-skylab", CloudEvents.source("e-skylab"));
+        assertEquals("https://e.yildizskylab.com/realms/a%20b%2Fc", CloudEvents.source("a b/c"));
+        assertEquals("https://e.yildizskylab.com/realms/UNKNOWN", CloudEvents.source(null));
     }
 
     @Test

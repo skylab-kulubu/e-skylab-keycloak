@@ -60,8 +60,9 @@
 #     address (Keycloak's SMTP into Mailpit; SkyNotify is off) adds a verified personalEmail, keeps
 #     the School e-mail primary and reaches the application; five wrong codes kill the code; an
 #     address another account uses (username, email, or personalEmail stored in capitals) is
-#     refused and nothing is mailed; the own school address and any address on the university's
-#     domain (email_school_domain) are refused; the sign-in session's send budget runs out; no page for a
+#     refused and nothing is mailed; the own school address, any address on the university's
+#     domain (email_school_domain) and any on the club's (email_club_domain) are refused; the
+#     sign-in session's send budget runs out; no page for a
 #     linked account, A6, a School e-mail another account holds or a password login; off disables
 #     it and a new identity goes straight to the application (the expired code is a unit test);
 #   - "Bu cihazda oturumum açık kalsın mı?" (required action sky-stay-signed-in, the SPI's own page;
@@ -1075,6 +1076,15 @@ expect_offer_error email_school_domain 'an address on a university subdomain'
 offer_post send "address=someone.else@yildiz$(printf '\343\200\202')edu$(printf '\343\200\202')tr"
 expect_offer_error email_school_domain 'a Unicode look-alike of the university domain'
 [[ $(mail_count someone.else@ce.yildiz.edu.tr) == 0 ]] || fail 'a code was mailed to a university address'
+# ortak-kutu 29: the club's domain, its subdomains and their look-alikes are never a Personal e-mail.
+offer_post send address=Someone.Else@YildizSkyLab.COM
+expect_offer_error email_club_domain 'a club address'
+offer_post send address=someone.else@mail.yildizskylab.com
+expect_offer_error email_club_domain 'an address on a club subdomain'
+offer_post send "address=someone.else@yildizskylab$(printf '\343\200\202')com"
+expect_offer_error email_club_domain 'a Unicode look-alike of the club domain'
+[[ $(mail_count someone.else@yildizskylab.com) == 0 && $(mail_count someone.else@mail.yildizskylab.com) == 0 ]] \
+  || fail 'a code was mailed to a club address'
 offer_post send 'address=not an address'
 expect_offer_error invalid_address 'not an address'
 [[ $(mail_count offer.holder@example.org) == 0 && $(mail_count offer.held@example.org) == 0 ]] \

@@ -430,7 +430,7 @@ session_a=$LOGIN_SESSION_ID
 sky GET identity "$token_a" -
 expect 200 - 'identity must be readable with an Account Center session'
 json_assert "$SKY_BODY" \
-  '.sub == $sub and .username == "account-fixture" and .firstName == "Account" and .lastName == "Fixture" and .email == "account-fixture@example.invalid" and .emailVerified == true and .schoolEmail == "fixture@std.yildiz.edu.tr" and .personalEmail == "account-fixture@example.invalid" and .primary == "personal" and .verifiedYtu == false and .nameLocked == false and .usernameChangeAvailableAt == null and .credentials.password == true and .credentials.totp == [] and (.credentials.passkeys | type) == "array"' \
+  '.sub == $sub and .username == "account-fixture" and .firstName == "Account" and .lastName == "Fixture" and .email == "account-fixture@example.invalid" and .emailVerified == true and .schoolEmail == "fixture@std.yildiz.edu.tr" and .personalEmail == "account-fixture@example.invalid" and .clubEmail == null and .primary == "personal" and .verifiedYtu == false and .nameLocked == false and .usernameChangeAvailableAt == null and .credentials.password == true and .credentials.totp == [] and (.credentials.passkeys | type) == "array"' \
   'identity contract differs' --arg sub "$FIXTURE_USER_UUID"
 passkeys_before=$(jq '.credentials.passkeys | length' <<<"$SKY_BODY")
 grep -Eiq '^cache-control:[[:space:]]*no-store' "$SKY_HEADERS" || fail 'identity must not be cacheable'
@@ -442,6 +442,11 @@ sky PATCH identity/name "$token_a" - '{"firstName":"Ada","lastName":"Lovelace"}'
 expect 503 unmanaged_attributes_enabled 'mutations must stop while people may edit unmanaged attributes'
 sky GET identity "$token_a" -
 expect 200 - 'reads must continue while mutations are paused'
+# Ortak-kutu 29: a profile that lets the person edit clubEmail (only the SPI writes it) pauses them too.
+jq '.unmanagedAttributePolicy = "ADMIN_EDIT" | .attributes |= map(if .name == "clubEmail" then .permissions.edit = ["admin", "user"] else . end)' \
+  <<<"$user_profile_before" | kcadm update users/profile -r "$REALM" -f - >/dev/null
+sky PATCH identity/name "$token_a" - '{"firstName":"Ada","lastName":"Lovelace"}'
+expect 503 protected_attribute_editable 'mutations must stop while people may edit clubEmail'
 jq '.unmanagedAttributePolicy = "ADMIN_EDIT"' <<<"$user_profile_before" \
   | kcadm update users/profile -r "$REALM" -f - >/dev/null
 
@@ -1078,6 +1083,48 @@ sky POST email/change-request "$token_l" "$sudo_l" '{"address":"email-legacy-pri
 expect 400 invalid_request 'the proven address is now the own personal e-mail and needs no code'
 kcadm delete "users/$email_legacy_uuid" -r "$REALM" >/dev/null
 
+# ortak-kutu 29 (ADR-0100's addendum of 2026-12-03): an address on the club's domain, a subdomain
+# or a Unicode look-alike of it is never a Personal e-mail (no code is mailed) and a Personal e-mail
+# stored there before the rule is never made the Primary e-mail.
+email_person email-club email-club@std.yildiz.edu.tr email-club@example.invalid
+email_club_uuid=$EMAIL_USER_UUID
+email_club_password=$EMAIL_PASSWORD
+browser_login email-5 "$email_club_password" '' email-club
+token_c=$LOGIN_ACCESS_TOKEN
+sky POST sudo/password "$token_c" - "{\"password\":\"$email_club_password\"}"
+expect 200 - 'the club e-mail person must obtain a sudo token'
+sudo_c=$(jq -r .sudoToken <<<"$SKY_BODY")
+for club_address in 'Email-Club@YildizSkyLab.COM' 'email-club@mail.yildizskylab.com' \
+  "email-club@yildizskylab$(printf '\343\200\202')com"; do
+  sky POST email/change-request "$token_c" "$sudo_c" "$(jq -cn --arg a "$club_address" '{address: $a}')"
+  expect 400 email_club_domain "a club address must be refused as a personal e-mail ($club_address)"
+  json_assert "$SKY_BODY" '.field == "address"' 'email_club_domain must name the address field'
+done
+sky GET email/pending "$token_c" -
+expect 404 no_pending_email_change 'a refused club address must leave no pending change'
+if "${COMPOSE[@]}" ps --services 2>/dev/null | grep -qx skynotify; then
+  "${COMPOSE[@]}" logs --no-color --no-log-prefix skynotify 2>/dev/null | sed -n 's/^SKYNOTIFY_FIXTURE //p' \
+    | jq -s -e '[.[] | select(.event == "mail_task" and ((.recipient_email // "") | ascii_downcase | test("^email-club@.*yildizskylab")))] | length == 0' >/dev/null \
+    || fail 'a personal e-mail code went to a club address'
+fi
+kcadm update "users/$email_club_uuid" -r "$REALM" \
+  -s 'attributes.personalEmail=["email-club@yildizskylab.com"]' \
+  -s 'attributes.personalEmailVerifiedAt=["2026-09-01T12:00:00Z"]' >/dev/null
+sky POST email/primary "$token_c" "$sudo_c" '{"which":"personal"}'
+expect 400 email_club_domain 'a stored personal address on the club domain must never become the primary'
+json_assert "$SKY_BODY" '.field == "which"' 'email_club_domain on the primary must name the which field'
+kcadm get "users/$email_club_uuid" -r "$REALM" -c \
+  | jq -e '.email == "email-club@example.invalid"' >/dev/null \
+  || fail 'the refused primary change still moved Keycloak email'
+# A verified primary already on the club domain (ticket 36 asks the person to change it) is not
+# locked in: choosing it again stays a no-op.
+kcadm update "users/$email_club_uuid" -r "$REALM" -s email=email-club@yildizskylab.com -s emailVerified=true >/dev/null
+sky POST email/primary "$token_c" "$sudo_c" '{"which":"personal"}'
+expect 200 - 'choosing the verified club-domain primary again must stay a no-op'
+json_assert "$SKY_BODY" '.email == "email-club@yildizskylab.com" and .primary == "personal"' \
+  'the no-op primary choice changed the primary'
+kcadm delete "users/$email_club_uuid" -r "$REALM" >/dev/null
+
 CURRENT_STAGE='sky-account rate limit'
 rate_limited=''
 for attempt in $(seq 1 11); do
@@ -1096,7 +1143,7 @@ json_assert "$SKY_BODY" '.retryAfter == ($retry | tonumber)' 'retryAfter must ma
 
 CURRENT_STAGE='sky-account secrets in logs'
 keycloak_logs=$("${COMPOSE[@]}" logs --no-color keycloak 2>&1)
-for secret_value in "$totp_secret" "$sudo_a" "$sudo_totp" "$sudo_reauth" "$sudo_e" "$sudo_o" \
+for secret_value in "$totp_secret" "$sudo_a" "$sudo_totp" "$sudo_reauth" "$sudo_e" "$sudo_o" "$sudo_c" \
   "$reauth_id_token_1" "$ROTATED_PASSWORD" "$REAUTH_ROTATED_PASSWORD" "$email_password" \
   "$email_other_password" "$email_legacy_password" "$sudo_l" "$setup_handle"; do
   [[ $keycloak_logs != *"$secret_value"* ]] || fail 'a secret, sudo token, password or e-mail token leaked into Keycloak logs'

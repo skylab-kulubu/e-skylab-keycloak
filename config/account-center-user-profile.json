@@ -32,6 +32,24 @@
       }
     },
     {
+      "name": "clubEmail",
+      "displayName": "Kulüp e-postası",
+      "permissions": {
+        "view": [
+          "admin",
+          "user"
+        ],
+        "edit": []
+      },
+      "validations": {
+        "email": {},
+        "pattern": {
+          "pattern": "^[a-z0-9._+-]{1,64}@yildizskylab\\.com$",
+          "error-message": "Kulüp alan adında (yildizskylab.com) küçük harfli bir adres olmalıdır"
+        }
+      }
+    },
+    {
       "name": "skyNumber",
       "displayName": "SKY numarası"
     },

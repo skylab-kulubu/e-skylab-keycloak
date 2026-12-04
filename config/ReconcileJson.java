@@ -1288,9 +1288,13 @@ public final class ReconcileJson {
      *   "unmanagedAttributePolicy": "ADMIN_VIEW",
      *   "newAttributeGroup": "user-metadata",
      *   "userViewOnly": ["firstName", "lastName", "email"],
-     *   "attributes": [{"name": "...", "displayName": "...", "validations": {"email": {}}}]
+     *   "attributes": [{"name": "...", "displayName": "...", "validations": {"email": {}},
+     *                   "permissions": {"view": ["admin", "user"], "edit": []}}]
      * }
      * Existing attributes, groups, annotations, requirements and validator settings are kept.
+     * An attribute's permissions are its own "permissions" when the specification gives them (both
+     * view and edit, compared as sets; a missing array is an empty one), otherwise view [admin, user]
+     * and edit [admin].
      */
     private static int userProfile(JsonNode spec, JsonNode liveInput, PrintStream out) throws IOException {
         if (!liveInput.isObject()) {
@@ -1337,8 +1341,10 @@ public final class ReconcileJson {
                         ? wanted.get("validations").deepCopy() : MAPPER.createObjectNode());
                 attribute.set("annotations", MAPPER.createObjectNode());
                 ObjectNode permissions = attribute.putObject("permissions");
-                permissions.putArray("view").add(ADMIN).add(USER);
-                permissions.putArray("edit").add(ADMIN);
+                for (String field : List.of("view", "edit")) {
+                    ArrayNode roles = permissions.putArray(field);
+                    wantedRoles(wanted, field).forEach(roles::add);
+                }
                 if (!newAttributeGroup.isEmpty()) {
                     attribute.put("group", newAttributeGroup);
                 }
@@ -1346,7 +1352,19 @@ public final class ReconcileJson {
                 continue;
             }
             attribute = (ObjectNode) existing;
-            ensureUserViewOnly(attribute);
+            if (wanted.has("permissions")) {
+                ObjectNode permissions = objectField(attribute, "permissions");
+                for (String field : List.of("view", "edit")) {
+                    List<String> roles = wantedRoles(wanted, field);
+                    JsonNode current = permissions.get(field);
+                    if (roles.isEmpty() && (current == null || current.isNull())) {
+                        continue;
+                    }
+                    ensureStringSet(permissions, field, roles);
+                }
+            } else {
+                ensureUserViewOnly(attribute);
+            }
             if (wanted.hasNonNull("displayName") && attribute.path("displayName").asText("").isBlank()) {
                 attribute.put("displayName", wanted.get("displayName").asText());
             }
@@ -1361,6 +1379,28 @@ public final class ReconcileJson {
         boolean changed = !before.equals(setAwareCanonical(live));
         out.println(MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(live));
         return changed ? EXIT_CHANGED : 0;
+    }
+
+    /**
+     * The roles the specification gives an attribute in {@code field} (view or edit): its own
+     * "permissions" when present, which must hold both arrays, otherwise [admin, user] to view and
+     * [admin] to edit.
+     */
+    private static List<String> wantedRoles(JsonNode wanted, String field) {
+        JsonNode permissions = wanted.get("permissions");
+        if (permissions == null) {
+            return "view".equals(field) ? List.of(ADMIN, USER) : List.of(ADMIN);
+        }
+        JsonNode roles = permissions.get(field);
+        if (roles == null || !roles.isArray()) {
+            throw new IllegalArgumentException("the permissions of " + wanted.path("name").asText()
+                    + " in the specification need a " + field + " array");
+        }
+        List<String> values = new ArrayList<>();
+        for (JsonNode role : roles) {
+            values.add(role.asText());
+        }
+        return values;
     }
 
     private static void ensureUserViewOnly(ObjectNode attribute) {

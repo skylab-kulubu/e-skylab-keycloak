@@ -107,6 +107,8 @@ noschool_uuid=$(person a1c-noschool a1c-noschool@example.invalid true)
 unverified_uuid=$(person a1c-unverified a1c-unverified@example.invalid false schoolEmail=a1c-unverified@std.yildiz.edu.tr)
 staff_uuid=$(person a1c-staff a1c-staff@yildiz.edu.tr true schoolEmail=a1c-staff@std.yildiz.edu.tr)
 dept_uuid=$(person a1c-dept a1c-dept@ce.yildiz.edu.tr true)
+# On the club's domain (a Club e-mail is never a Personal e-mail, ADR-0100's addendum of 2026-12-03).
+club_uuid=$(person a1c-club a1c-club@yildizskylab.com true)
 person a1c-has-personal a1c-has-personal@example.invalid true \
   personalEmail=a1c-has-personal-other@example.invalid personalEmailVerifiedAt=2026-09-01T12:00:00Z >/dev/null
 person a1c-school a1c-school@std.yildiz.edu.tr true schoolEmail=a1c-school@std.yildiz.edu.tr >/dev/null
@@ -122,9 +124,9 @@ kcadm create clients -r "$REALM" -s clientId=a1c-robot -s publicClient=false \
 robot_client=$(kcadm get clients -r "$REALM" -q clientId=a1c-robot -c | jq -r '.[0].id')
 robot_uuid=$(kcadm get "clients/$robot_client/service-account-user" -r "$REALM" -c | jq -r .id)
 kcadm update "users/$robot_uuid" -r "$REALM" -s email=a1c-robot@example.invalid -s emailVerified=true >/dev/null
-all_ids=("$adopt_uuid" "$noschool_uuid" "$unverified_uuid" "$staff_uuid" "$dept_uuid" "$taken_uuid" \
+all_ids=("$adopt_uuid" "$noschool_uuid" "$unverified_uuid" "$staff_uuid" "$dept_uuid" "$club_uuid" "$taken_uuid" \
   "$twin_a_uuid" "$twin_b_uuid" "$robot_uuid")
-all_usernames=(a1c-verified a1c-noschool a1c-unverified a1c-staff a1c-dept a1c-has-personal a1c-school \
+all_usernames=(a1c-verified a1c-noschool a1c-unverified a1c-staff a1c-dept a1c-club a1c-has-personal a1c-school \
   a1c-taken a1c-holder a1c-no-email a1c-twin-a a1c-twin-b)
 
 CURRENT_STAGE='legacy personal e-mail adoption refuses an environment password outside the harness'
@@ -147,9 +149,9 @@ events_before=$(admin_event_count)
 output=$(adopt)
 printf '%s\n' "$output" >"$STATE_DIR/legacy-email-dry-run.log"
 expect_line "$output" "[adopt-legacy-personal-email] realm=$REALM mode=dry-run" 'the dry run did not name its realm and mode'
-grep -Eq '^\[adopt-legacy-personal-email\] users scanned=12 \(service accounts skipped=[01]\) legacyPrimaries=8$' <<<"$output" \
-  || { printf '%s\n' "$output" >&2; fail 'the dry run did not scan the twelve people and find the eight legacy primaries'; }
-expect_line "$output" 'legacy primaries: adopt=2 unverified=1 schoolDomain=2 duplicate=2 taken=1' 'the dry run counted wrongly'
+grep -Eq '^\[adopt-legacy-personal-email\] users scanned=13 \(service accounts skipped=[01]\) legacyPrimaries=9$' <<<"$output" \
+  || { printf '%s\n' "$output" >&2; fail 'the dry run did not scan the thirteen people and find the nine legacy primaries'; }
+expect_line "$output" 'legacy primaries: adopt=2 unverified=1 schoolDomain=2 duplicate=2 taken=1 clubDomain=1' 'the dry run counted wrongly'
 expect_line "$output" '1 unverified legacy primary address(es) stay as they are; the person proves them with the code on my./email' \
   'the dry run did not point the unverified people at the code flow'
 expect_line "$output" '3 legacy primary address(es) were skipped because another person holds the address or would get it too; they need a manual decision' \
@@ -192,13 +194,13 @@ jq -e '.["a1c-verified"].attributes | .skyNumber == ["1234"] and .department == 
 others_after=$(jq -S -c 'del(.["a1c-verified"], .["a1c-noschool"])' <<<"$after")
 others_before=$(jq -S -c 'del(.["a1c-verified"], .["a1c-noschool"])' <<<"$before")
 [[ $others_after == "$others_before" ]] \
-  || fail 'the apply touched an unverified, school-domain, taken, duplicate, service-account or already-personal person'
+  || fail 'the apply touched an unverified, school-domain, club-domain, taken, duplicate, service-account or already-personal person'
 [[ $(( $(admin_event_count) - events_before )) == 2 ]] || fail 'the apply did not write exactly two people'
 
 CURRENT_STAGE='legacy personal e-mail adoption is idempotent'
 events_before=$(admin_event_count)
 output=$(adopt)
-expect_line "$output" 'legacy primaries: adopt=0 unverified=1 schoolDomain=2 duplicate=2 taken=1' 'a second dry run still found people to adopt'
+expect_line "$output" 'legacy primaries: adopt=0 unverified=1 schoolDomain=2 duplicate=2 taken=1 clubDomain=1' 'a second dry run still found people to adopt'
 expect_line "$output" 'dry run: 0 adoption(s) pending' 'a second dry run planned a change'
 output=$(adopt --apply)
 printf '%s\n' "$output" >"$STATE_DIR/legacy-email-noop.log"

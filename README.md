@@ -40,7 +40,7 @@ realm ayarı bırakmamaktır.
   sabitlenmiştir.
 - `kc.sh build` ile PostgreSQL için optimize edilmiş bir Keycloak imajı
   üretilir.
-- `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.29.0`),
+- `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.30.0`),
   kaynaktan derlenen bir SKY LAB giriş teması (`2.0.1`) ve bir RabbitMQ olay
   sağlayıcısı (`3.3.0`; yalnız olay kataloğu, kişisel verisiz gövde, arka planda yayın:
   [`docs/keycloak-events-to-rabbitmq.md`](docs/keycloak-events-to-rabbitmq.md)) bulunur.
@@ -374,11 +374,12 @@ kimlik doğrulama notunda duran rastgele bir tutamağa bağlıdır; kod başka o
 çalışmaz. Gönderim sınırı: giriş oturumu başına 3, adres başına saatte 3, IP sınıfı (IPv4 /24,
 IPv6 /64) başına saatte 100, realm genelinde saatte 200 (saat dilimleri); anahtarlar realm'e özel,
 realm'in HS512 anahtarından türetilmiş bir alt anahtarla HMAC'tir: IP ve adres saklanmaz, sınıf yalnız
-HMAC olarak saat bitene dek bellekte durur. Başka hesabın kullanıcı adı, `email`, `schoolEmail` ya da `personalEmail`'i olan
+HMAC olarak saat bitene dek bellekte durur. Başka hesabın kullanıcı adı, `email`, `schoolEmail`, `personalEmail`'i ya da `clubEmail`'i olan
 adres Hesap Merkezi'ndeki gibi `email_taken` ile reddedilir ve bütçeler bu denemeden önce düşülür;
-kişinin kendi okul adresi ve üniversite alan adı (`yildiz.edu.tr` ve her alt alan adı, Unicode
-benzerleri dahil: alan adı IDNA `toASCII` biçiminde karşılaştırılır) bütçe harcamadan reddedilir
-(`email_school_domain`). Doğru kodda `personalEmail` + `personalEmailVerifiedAt` yazılır,
+kişinin kendi okul adresi, üniversite alan adı (`yildiz.edu.tr` ve her alt alan adı, Unicode
+benzerleri dahil: alan adı IDNA `toASCII` biçiminde karşılaştırılır) ve kulüp alan adı
+(`yildizskylab.com` ve her alt alan adı, aynı karşılaştırma) bütçe harcamadan reddedilir
+(`email_school_domain`, `email_club_domain`). Doğru kodda `personalEmail` + `personalEmailVerifiedAt` yazılır,
 birincil okul adresi kalır, giriş uygulamaya döner. "Şimdilik geç" `personalEmailOfferSkippedAt`
 yazar (User Profile'da, yalnız yönetici düzenler). Olaylar `CUSTOM_REQUIRED_ACTION`,
 `sky_personal_email_offer` ayrıntısı: `shown`, `code_sent`, `added`, `skip` (ve hatalar). Tema
@@ -953,8 +954,11 @@ belgesindedir.
 - Kişisel e-posta (ADR-0044): `POST email/change-request` adresi Keycloak'ın kendi
   e-posta doğrulayıcısıyla sınar, küçük harfe çevirir, kişinin kendi adreslerini,
   üniversite alan adını ve her alt alan adını (`400 email_school_domain`, `field: "address"`;
-  `confirm` de yeniden bakar) ve başkasında olan adresleri (kullanıcı adı, `email`, `schoolEmail`,
-  `personalEmail`; büyük/küçük harf gözetmeden) reddeder (`409 email_taken`), kişiye hiçbir şey yazmadan
+  `confirm` de yeniden bakar), kulüp alan adını (`SKY_CLUB_EMAIL_DOMAIN`, varsayılan
+  `yildizskylab.com`) ve her alt alan adını (`400 email_club_domain`, `field: "address"`; Unicode
+  benzerleri dahil, IDNA `toASCII` sonrası; `confirm` ve `primary` de bakar, birincil için
+  `field: "which"`) ve başkasında olan adresleri (kullanıcı adı, `email`, `schoolEmail`,
+  `personalEmail`, `clubEmail`; büyük/küçük harf gözetmeden) reddeder (`409 email_taken`), kişiye hiçbir şey yazmadan
   **6 haneli bir kod** üretir ve kişi başına tek bir bekleyen değişiklik olarak
   Keycloak'ın single-use deposuna 10 dakikalığına koyar (yalnız tuzlu SHA-256 özeti;
   yeni istek eskisinin yerini alır). Kodu Keycloak'ın kendi `EmailTemplateProvider`'ıyla,
@@ -1018,6 +1022,22 @@ belgesindedir.
   `detail`. Parola, kod, sır ve token günlüğe yazılmaz.
 - YTÜ Microsoft IdP alias'ı `SKY_ACCOUNT_YTU_IDP_ALIAS` ortam değişkeniyle
   (varsayılan `OBS`) ayarlanır.
+- Kulüp e-postası (ADR-0100 2026-12-03 eki, ortak-kutu 29): `clubEmail` özniteliği.
+  User Profile'da kişi ve yönetici görür, kimse düzenleyemez (`edit: []`; Admin REST
+  oluştururken düşürür, değiştirmeyi `error-user-attribute-read-only` ile reddeder, aynı
+  değeri taşıyan ya da hiç taşımayan oku-değiştir-yaz geçer ve değeri korur). Yalnız
+  eklentinin `sky-club-email` ucu yazar (ortak-kutu 30). Kulüp adresi (ASCII, küçük harfe
+  çevrilerek karşılaştırılır, tam olarak `SKY_CLUB_EMAIL_DOMAIN`, varsayılan
+  `yildizskylab.com`) giriş tanımlayıcısıdır:
+  parola formu, giriş kodu ve "Şifremi unuttum" kişiyi bulur; iki hesapta aynı değer,
+  alan adı dışındaki değer ve servis hesabı sayılmaz. Sıfırlama bağlantısı ve giriş kodu
+  Primary'ye (giriş kodunda yoksa YTÜ bağlı okul adresine) gider, kulüp adresine hiçbir
+  posta gitmez (istisna, ortak-kutu 36'ya kadar: Primary'si kural öncesinden kulüp alan
+  adında kalmış hesabın postası Primary olarak oraya gider). Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
+  sonrası) kişisel e-posta, kayıt adresi (kod gönderilmez, sayfa aynı, olay `club_domain`),
+  ilk YTÜ girişi önerisi ve yeni birincil adres olamaz (`email_club_domain`; zaten doğrulanmış
+  birincil olanı yeniden seçmek değişiklik yapmaz). `GET identity`
+  `clubEmail` alanını döner; token'a claim eklenmez.
 
 Entegrasyon testi (`tests/sky-account-contract.sh`, `tests/run-integration.sh`
 tarafından çağrılır) gerçek Keycloak üzerinde bearer korumasını, YTÜ kilidini,

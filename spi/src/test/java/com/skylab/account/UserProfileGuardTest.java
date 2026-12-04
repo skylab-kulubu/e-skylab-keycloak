@@ -44,6 +44,38 @@ class UserProfileGuardTest {
         assertEquals("unmanaged_attributes_enabled", exception.problem().code());
     }
 
+    // Ortak-kutu 29: only the sky-club-email endpoint writes clubEmail; a profile that lets the person
+    // edit it pauses mutations until reconcile closes it, an administrator-only or closed one does not.
+    @Test
+    void refusesMutationsWith503WhenThePersonCanEditTheClubEmail() {
+        for (java.util.Set<String> edit : java.util.List.<java.util.Set<String>>of(java.util.Set.of(), java.util.Set.of("admin"))) {
+            when(profiles.getConfiguration()).thenReturn(withClubEmail(edit));
+            UserProfileGuard.requireManagedAttributes(session);
+        }
+        for (java.util.Set<String> edit : java.util.List.<java.util.Set<String>>of(java.util.Set.of("user"), java.util.Set.of("admin", "user"))) {
+            when(profiles.getConfiguration()).thenReturn(withClubEmail(edit));
+            ProblemException exception = assertThrows(ProblemException.class,
+                    () -> UserProfileGuard.requireManagedAttributes(session));
+            assertEquals(503, exception.problem().status());
+            assertEquals("protected_attribute_editable", exception.problem().code());
+        }
+        UPConfig without = new UPConfig();
+        without.setUnmanagedAttributePolicy(UPConfig.UnmanagedAttributePolicy.ADMIN_VIEW);
+        when(profiles.getConfiguration()).thenReturn(without);
+        UserProfileGuard.requireManagedAttributes(session);
+    }
+
+    private static UPConfig withClubEmail(java.util.Set<String> edit) {
+        UPConfig config = new UPConfig();
+        config.setUnmanagedAttributePolicy(UPConfig.UnmanagedAttributePolicy.ADMIN_VIEW);
+        org.keycloak.representations.userprofile.config.UPAttribute club =
+                new org.keycloak.representations.userprofile.config.UPAttribute("clubEmail");
+        club.setPermissions(new org.keycloak.representations.userprofile.config.UPAttributePermissions(
+                java.util.Set.of("admin", "user"), edit));
+        config.addOrReplaceAttribute(club);
+        return config;
+    }
+
     @Test
     void failsClosedWhenTheConfigurationCannotBeRead() {
         when(profiles.getConfiguration()).thenReturn(null);

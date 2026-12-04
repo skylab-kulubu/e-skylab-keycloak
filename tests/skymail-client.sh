@@ -87,7 +87,7 @@ sm_assert_login_client() {
   uuid=$(lca_client_uuid "$SM_CLIENT")
   [[ -n $uuid ]] || fail "the client $SM_CLIENT does not exist"
   json_assert "$(kcadm get "clients/$uuid" -r "$V2_REALM" -c)" \
-    '.enabled == true and .name == "SkyMail" and .publicClient == false and .bearerOnly == false and .clientAuthenticatorType == "client-secret" and .standardFlowEnabled == true and .implicitFlowEnabled == false and .directAccessGrantsEnabled == false and .serviceAccountsEnabled == false and .fullScopeAllowed == false and .consentRequired == false and .frontchannelLogout == false and .rootUrl == $o and .baseUrl == ($o + "/") and .redirectUris == [$r] and .webOrigins == [$o] and .attributes["post.logout.redirect.uris"] == $o and .attributes["pkce.code.challenge.method"] == "S256" and .attributes["oauth2.device.authorization.grant.enabled"] == "false" and .attributes["oidc.ciba.grant.enabled"] == "false" and .attributes["standard.token.exchange.enabled"] == "false"' \
+    '.enabled == true and .name == "SkyMail" and .publicClient == false and .bearerOnly == false and .clientAuthenticatorType == "client-secret" and .standardFlowEnabled == true and .implicitFlowEnabled == false and .directAccessGrantsEnabled == false and .serviceAccountsEnabled == false and .fullScopeAllowed == false and .consentRequired == false and .frontchannelLogout == false and .rootUrl == $o and .baseUrl == ($o + "/") and .redirectUris == [$r] and .webOrigins == [$o] and .attributes["post.logout.redirect.uris"] == $o and .attributes["backchannel.logout.url"] == ($o + "/api/auth/backchannel-logout") and .attributes["backchannel.logout.session.required"] == "true" and .attributes["pkce.code.challenge.method"] == "S256" and .attributes["oauth2.device.authorization.grant.enabled"] == "false" and .attributes["oidc.ciba.grant.enabled"] == "false" and .attributes["standard.token.exchange.enabled"] == "false"' \
     "the client $SM_CLIENT is not the confidential BFF client of $SM_ORIGIN" --arg o "$SM_ORIGIN" --arg r "$SM_REDIRECT"
   json_assert "$(kcadm get "clients/$uuid/scope-mappings" -r "$V2_REALM" -c)" \
     '((.realmMappings // []) | length) == 0 and ((.clientMappings // {}) | length) == 0' \
@@ -132,6 +132,8 @@ stage_skymail_after_first_reconciliation() {
   done
   grep -Fq "[reconcile] client $SM_CLIENT addresses ($SM_ORIGIN): updated (" "$log" \
     || fail "the first reconciliation did not set the addresses of $SM_CLIENT"
+  grep -Fq "[reconcile] client $SM_CLIENT back-channel logout ($SM_ORIGIN/api/auth/backchannel-logout): updated (" "$log" \
+    || fail "the first reconciliation did not set the back-channel logout of $SM_CLIENT"
   sm_assert_login_client
   grep -Fq "[reconcile] Privileged roles of $SM_CLIENT (3): created (skymail:use, skymail:manage, skymail:read)" "$log" \
     || fail "the first reconciliation did not create SkyMail's three roles"

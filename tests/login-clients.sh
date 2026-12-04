@@ -531,6 +531,8 @@ expect_line "$output" '[reconcile] client skynotify addresses (https://notify.yi
   'skynotify'"'"'s addresses were not moved to notify.'
 expect_line "$output" 'post.logout.redirect.uris https://iletisim.yildizskylab.com##https://mail.yildizskylab.com; after: rootUrl https://notify.yildizskylab.com baseUrl https://notify.yildizskylab.com/ redirectUris ["https://notify.yildizskylab.com/api/auth/callback/keycloak"] webOrigins ["https://notify.yildizskylab.com"] post.logout.redirect.uris https://notify.yildizskylab.com)' \
   'the address change does not show the values before and after'
+expect_line "$output" '[reconcile] client skynotify back-channel logout (https://notify.yildizskylab.com/api/auth/backchannel-logout): updated (' \
+  'skynotify'"'"'s back-channel logout was not set'
 reject_line "$output" 'WARNING' 'the step warned on a realm with every client'
 
 CURRENT_STAGE='the narrowed contract'
@@ -546,6 +548,9 @@ done
 json_assert "$(kcadm get "clients/$skynotify" -r "$REALM")" \
   '.redirectUris == [$cb] and .webOrigins == [$o] and .attributes["post.logout.redirect.uris"] == $o and .rootUrl == $o and .baseUrl == ($o + "/")' \
   'skynotify does not allow notify. alone' --arg cb "$MAIL_CALLBACK" --arg o https://notify.yildizskylab.com
+json_assert "$(kcadm get "clients/$skynotify" -r "$REALM")" \
+  '(.frontchannelLogout | not) and .attributes["backchannel.logout.url"] == ($o + "/api/auth/backchannel-logout") and .attributes["backchannel.logout.session.required"] == "true"' \
+  'skynotify'"'"'s logout is not the back channel to notify.' --arg o https://notify.yildizskylab.com
 logout_allowed skynotify https://notify.yildizskylab.com || fail 'skynotify refuses the sign-out return to notify.'
 for old in https://iletisim.yildizskylab.com https://mail.yildizskylab.com; do
   logout_refused skynotify "$old" || fail "skynotify still accepts the sign-out return $old"
@@ -850,6 +855,9 @@ expect_line "$output" "$SANDBOX_AFTER" 'the sandbox address change does not show
 json_assert "$(kcadm get "clients/$sandbox_skynotify" -r "$SANDBOX_REALM")" \
   '(.redirectUris | sort) == ([$cb, "http://localhost:3000/api/auth/callback/keycloak"] | sort) and (.webOrigins | sort) == ([$o, "http://localhost:3000"] | sort) and .attributes["post.logout.redirect.uris"] == ($o + "##http://localhost:3000") and .rootUrl == $o' \
   'the sandbox skynotify does not allow sandbox-notify. and localhost:3000 alone' --arg cb "$SANDBOX_MAIL_CALLBACK" --arg o https://sandbox-notify.yildizskylab.com
+json_assert "$(kcadm get "clients/$sandbox_skynotify" -r "$SANDBOX_REALM")" \
+  '(.frontchannelLogout | not) and .attributes["backchannel.logout.url"] == ($o + "/api/auth/backchannel-logout") and .attributes["backchannel.logout.session.required"] == "true"' \
+  'the sandbox skynotify'"'"'s logout is not the back channel to sandbox-notify. (the first origin)' --arg o https://sandbox-notify.yildizskylab.com
 [[ $(authorize_status skynotify http://localhost:3000/api/auth/callback/keycloak "$SANDBOX_REALM") == 200 ]] \
   || fail 'the sandbox skynotify lost local development'"'"'s callback'
 logout_allowed skynotify http://localhost:3000 "$SANDBOX_REALM" && logout_allowed skynotify https://sandbox-notify.yildizskylab.com "$SANDBOX_REALM" \
@@ -866,6 +874,8 @@ output=$(step "$SANDBOX_REALM") || { printf '%s\n' "$output" >&2; fail 'the seco
 no_admin_event_since "$event_before" 'the second run on the sandbox skynotify wrote to the realm' "$SANDBOX_REALM"
 expect_line "$output" '[reconcile] client skynotify addresses (https://sandbox-notify.yildizskylab.com http://localhost:3000): unchanged' \
   'the second run did not report the sandbox addresses unchanged'
+expect_line "$output" '[reconcile] client skynotify back-channel logout (https://sandbox-notify.yildizskylab.com/api/auth/backchannel-logout): unchanged' \
+  'the second run did not report the sandbox back-channel logout unchanged'
 printf '    sandbox skynotify: the dry run shows the address change and writes nothing; the run leaves sandbox-notify. and localhost:3000; a login through sandbox-notify. works; the next run writes nothing\n'
 # KEYCLOAK_SKYNOTIFY_UI_ORIGINS (the rollback lever): localhost is refused outside the sandbox realm.
 if output=$(docker exec -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" \

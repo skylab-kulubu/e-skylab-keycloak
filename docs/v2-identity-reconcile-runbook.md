@@ -2257,12 +2257,22 @@ Uzlaştırıcı (`reconcile_skynotify_client_addresses`, aynı adımın sonunda)
 | `webOrigins` | `<köken>` |
 | `post.logout.redirect.uris` | `<köken>` (skynotify-frontend çıkışta kendi kökenine döner) |
 | `rootUrl` / `baseUrl` | ilk köken / ilk köken + `/` |
+| `backchannel.logout.url` | ilk köken + `/api/auth/backchannel-logout` (OIDC Back-Channel Logout 1.0) |
+| `backchannel.logout.session.required` | `true` (çıkış token'ı `sid` taşır) |
+| `frontchannelLogout` | `false` (Keycloak tarayıcı çıkışında arka kanalı yalnız ön kanalı kapalı istemcilere çağırır) |
+
+Kişinin Keycloak oturumu herhangi bir yerde bitince (başka sitede çıkış, yönetici, devre dışı ya da
+silinen hesap) Keycloak çıkış token'ını bu adrese gönderir; arayüz Auth.js oturum çerezini hemen
+düşürür (skymail-frontend ve skynotify-frontend `src/lib/auth/backchannel-logout.ts`), erişim
+token'ının bitmesini beklemez. Kendi satırı vardır: `client skynotify back-channel logout
+(https://notify.yildizskylab.com/api/auth/backchannel-logout): updated (…)`, sonraki koşularda
+`unchanged`. Aynı üç alan `skymail` istemcisine de aynı yoldan (`reconcile_ui_client_addresses`) gelir.
 
 Eski adlar yönlendirme olarak da tutulmaz: ilk koşudan sonra eski adla başlayan giriş ve eski ada
 çıkış dönüşü 400 alır. Satır öncesini ve sonrasını basar: `client skynotify addresses
 (https://notify.yildizskylab.com): updated (…; before: …; after: …)`; sonraki koşularda `unchanged`.
 Kuru koşu aynı satırı ve `would kcadm update clients/<id>` satırını basar, hiçbir şey yazmaz.
-`adminUrl` ve ön/arka kanal çıkış adresleri yönetilmez; başka bir ada işaret eden mutlak bir değer
+`adminUrl` ve ön kanal çıkış adresi yönetilmez; başka bir ada işaret eden mutlak bir değer
 `WARNING` basar (`/` ile başlayan göreli değer basmaz).
 
 **Yayın sırası:** bu adımı içeren sürüm `notify.` geçiş penceresinde canlıya çıkar. DNS, Dokploy alan
@@ -4793,7 +4803,7 @@ kurar ve her koşuda geri koyar.
 | akışlar | yalnız authorization code (`standardFlowEnabled=true`), `pkce.code.challenge.method=S256`; `implicitFlowEnabled`, `directAccessGrantsEnabled`, `serviceAccountsEnabled` `false`; device grant, CIBA, token exchange kapalı; `frontchannelLogout=false` (Auth.js'te yok); onay ekranı yok |
 | kapsam | `fullScopeAllowed=false`, rol kapsamı eşlemesi yok: token yalnız SkyMail'in kendi rollerini taşır (istemcinin kendi rolleri Keycloak'ın süzgecinden her zaman geçer); `realm_access` ve başka istemcinin rolü yok |
 | varsayılan kapsamlar | `skymail-api-audience` (tek Audience mapper `skymail-audience`, `included.client.audience=skymail`, yalnız access token ve introspection; `config/skymail-api-audience-mappers.json`); `basic` (`sub`), `roles` (`resource_access`), `profile` (userinfo'daki ad). `groups` yazan her kapsam yalnız `skymail`'den sökülür, `skymail`'in `groups` yazan mapper'ı silinir (arka uç grup okumaz; YK üyelerini core'dan alır) |
-| adresler | `KEYCLOAK_SKYMAIL_UI_ORIGINS` (boşlukla ayrılmış kökenler; varsayılan production `https://mail.yildizskylab.com`, sandbox `https://sandbox-mail.yildizskylab.com http://localhost:3000`): her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü (`post.logout.redirect.uris`); `rootUrl` ilk köken, `baseUrl` onun kök sayfası. Başka giriş silinir. `http://localhost` yalnız sandbox realm'inde kabul edilir, yoksa koşu hiçbir şey okumadan durur (çıkış 2) |
+| adresler | `KEYCLOAK_SKYMAIL_UI_ORIGINS` (boşlukla ayrılmış kökenler; varsayılan production `https://mail.yildizskylab.com`, sandbox `https://sandbox-mail.yildizskylab.com http://localhost:3000`): her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü (`post.logout.redirect.uris`); `rootUrl` ilk köken, `baseUrl` onun kök sayfası; arka kanal çıkışı ilk köken + `/api/auth/backchannel-logout`, `backchannel.logout.session.required=true`. Başka giriş silinir. `http://localhost` yalnız sandbox realm'inde kabul edilir, yoksa koşu hiçbir şey okumadan durur (çıkış 2) |
 
 Beklenen token (YK üyesi): `azp` = `skymail`, `aud` ∋ `skymail`, `resource_access` yalnız
 `{"skymail":{"roles":["skymail:manage","skymail:use"]}}`, `realm_access` ve `groups` yok. Rolü

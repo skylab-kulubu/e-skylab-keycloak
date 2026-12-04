@@ -32,8 +32,9 @@
 #   - a person without TOTP signs in with the code typed after their username: the code went to the
 #     Primary e-mail through SkyNotify's keycloak.login-code (code, purpose=login, no link), no TOTP page, the token carries the same audience and claims as after a password
 #     login, the LOGIN event says sky_method=email_code;
-#   - the School e-mail of a Verified YTÜ account and a proven Personal e-mail as the identifier: the
-#     code goes to the Primary e-mail; without a Primary e-mail it goes to the School e-mail;
+#   - the School e-mail of a Verified YTÜ account, a proven Personal e-mail and the Club e-mail as the
+#     identifier: the code goes to the Primary e-mail; without a Primary e-mail it goes to the School
+#     e-mail; never to the Club e-mail;
 #   - an address that names nobody: the same page and no mail;
 #   - a person core's disable_identity closed (the erasure header): marked, the same page, one
 #     account.deletion-in-progress notice through SkyNotify (no name; erase_after_send is a unit test) and no second
@@ -84,6 +85,8 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_DIR/kcadm-jvm.sh"
 # shellcheck source=kcadm-rest.sh
 source "$SCRIPT_DIR/kcadm-rest.sh"
+# shellcheck source=club-email-write.sh
+source "$SCRIPT_DIR/club-email-write.sh"
 REPOSITORY_ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 IMAGE=$(sed -n 's/^ARG KEYCLOAK_IMAGE=//p' "$REPOSITORY_ROOT/Dockerfile")
 MAVEN_IMAGE=$(sed -n 's/^FROM \(maven:[^ ]*\) AS providers$/\1/p' "$REPOSITORY_ROOT/Dockerfile")
@@ -723,7 +726,31 @@ CODES+=("$code")
 type_code "$code"
 finish
 [[ $LANDED == app ]] || fail "the School e-mail code did not sign in ($(page_summary))"
-printf '    School and Personal e-mail as identifiers -> the Primary e-mail; no Primary -> the School e-mail\n'
+# The Club e-mail (ortak-kutu 29) is an identifier too, and never where a code goes: the Primary
+# e-mail, or without one the School e-mail of a Verified YTÜ account.
+club_email_write "$REALM" "$ytu" kod.kulup@yildizskylab.com
+club_email_write "$REALM" "$school_only" kod.okullu@yildizskylab.com
+open_code_page club-primary
+before=$(code_count ytu.personal@example.invalid)
+ask_code Kod.Kulup@YildizSkyLab.com
+code=$(await_code ytu.personal@example.invalid "$before")
+CODES+=("$code")
+type_code "$code"
+finish
+[[ $LANDED == app ]] || fail "the Club e-mail code did not sign in ($(page_summary))"
+open_code_page club-school
+before=$(code_count only.okul@std.yildiz.edu.tr)
+ask_code kod.okullu@yildizskylab.com
+code=$(await_code only.okul@std.yildiz.edu.tr "$before")
+CODES+=("$code")
+type_code "$code"
+finish
+[[ $LANDED == app ]] || fail "the Club e-mail code without a Primary e-mail did not sign in ($(page_summary))"
+skynotify_records | jq -s -e '[.[] | select(.event == "mail_task" and ((.recipient_email // "") | ascii_downcase | endswith("@yildizskylab.com")))] | length == 0' >/dev/null \
+  || fail 'a code went to a Club e-mail'
+(($(mail_count kod.kulup@yildizskylab.com) == 0 && $(mail_count kod.okullu@yildizskylab.com) == 0)) \
+  || fail 'a code reached a Club e-mail through the SMTP fallback'
+printf '    School and Personal e-mail as identifiers -> the Primary e-mail; no Primary -> the School e-mail; the Club e-mail the same, never to itself\n'
 
 # ---------------------------------------------------------------------------------------------------
 stage 'an address that names nobody'
@@ -1079,7 +1106,7 @@ done
 for address in ada@example.invalid ytu.personal@example.invalid ytu.okul@std.yildiz.edu.tr only.okul@std.yildiz.edu.tr \
   nobody@example.invalid bea@example.invalid cem@example.invalid dila@example.invalid eda@example.invalid fikret@example.invalid \
   skynotify-fallback@example.invalid hakan@example.invalid gul@example.invalid ilker@example.invalid \
-  erased@example.invalid closed@example.invalid; do
+  erased@example.invalid closed@example.invalid kod.kulup@yildizskylab.com kod.okullu@yildizskylab.com; do
   ! grep -Fiq "$address" "$STATE_DIR/server.log" || fail 'an address of the run reached the server log'
 done
 [[ -n $remote ]] || fail 'no client IP in the LOGIN event to look for'

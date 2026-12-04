@@ -30,8 +30,8 @@ ADMIN_CONFIG=/tmp/integration-kcadm.config
 #   login-rollback  (core-erasure fixture, operator state, the K4 person) OIDC/PAR basics, the K4
 #                   and K4b reconciler rollback, forward again and no-op
 #   spi             (core-erasure fixture, operator state) OIDC/PAR basics, web handoff, browser
-#                   login and token contracts, Chromium, passkey cleanup, K5, K4b, sky-account SPI,
-#                   passkey ceremonies
+#                   login and token contracts, Chromium, passkey cleanup, K5, K4b, Club e-mail,
+#                   the sky-club-email provider, sky-account SPI, passkey ceremonies
 # Every group ends with the RabbitMQ provider contract. tests/check-fresh-runner.sh keeps this
 # list and the CI matrix equal; release.yml reads its matrix from this line, and its package job
 # requires a passed run of every group listed here.
@@ -171,6 +171,13 @@ source "$SCRIPT_DIR/login-by-either-email.sh"
 # K4b: reset password by the same identifiers and the choose-user step swap; stages called below.
 # shellcheck source=reset-by-either-email.sh
 source "$SCRIPT_DIR/reset-by-either-email.sh"
+# The Club e-mail (ortak-kutu 29): nobody edits it, it signs in, reset and identity; stage called below.
+# shellcheck source=club-email-write.sh
+source "$SCRIPT_DIR/club-email-write.sh"
+# shellcheck source=club-email.sh
+source "$SCRIPT_DIR/club-email.sh"
+# shellcheck source=sky-club-email-contract.sh
+source "$SCRIPT_DIR/sky-club-email-contract.sh"
 
 # ---------------------------------------------------------------------------
 # v2 identity reconcile stages (passkey relying party id, realm login and brute
@@ -444,6 +451,7 @@ stage_v2_inject_drift() {
           if .name == "email" then .permissions.edit = ["admin", "user"]
           elif .name == "schoolEmail" then .displayName = "Okul e-postası (özel)"
           elif .name == "lastName" then .permissions.edit = ["admin", "user"]
+          elif .name == "clubEmail" then .permissions.edit = ["admin", "user"]
           else . end)
       | .attributes |= map(select(.name != "personalEmail"))
       | .attributes += [{"name": "legacyExtra", "displayName": "Legacy extra", "permissions": {"view": ["admin"], "edit": ["admin"]}, "multivalued": false}]' \
@@ -560,6 +568,11 @@ stage_v2_assert_user_profile() {
   json_assert "$profile" \
     '([.attributes[] | select((.name == "schoolEmail" or .name == "personalEmail") and (.validations | has("email")))] | length) == 2 and ([.attributes[] | select((.name == "usernameChangedAt" or .name == "personalEmailVerifiedAt" or .name == "personalEmailOfferSkippedAt") and (.validations.pattern.pattern | length) > 0)] | length) == 3' \
     'e-mail or timestamp validators are missing'
+  # The Club e-mail: the person and administrators see it, nobody edits it (only the SPI writes it,
+  # ADR-0100's addendum of 2026-12-03); the drift opened it to both and the reconciler closed it.
+  json_assert "$profile" \
+    '[.attributes[] | select(.name == "clubEmail" and (.permissions.view | sort) == ["admin", "user"] and (.permissions.edit // []) == [] and .displayName == "Kulüp e-postası" and .group == "user-metadata" and (.validations | has("email")) and (.validations.pattern.pattern == "^[a-z0-9._+-]{1,64}@yildizskylab\\.com$"))] | length == 1' \
+    'clubEmail is missing, editable or without its e-mail and club domain validators'
   json_assert "$profile" \
     '[.attributes[] | select(.name == "schoolEmail" and .displayName == "Okul e-postası (özel)")] | length == 1' \
     'an existing display name was overwritten instead of preserved'
@@ -1447,7 +1460,7 @@ rabbit_api() {
 #     the IP; no Java type header. message-id and the body's id are the id Keycloak stored for the
 #     admin event.
 # The user events (REGISTER of a sign-up by e-mail code) are measured in tests/sign-up-by-email-code.sh.
-# keycloak-to-rabbit 3.3.0 publishes from one thread on one channel, so after the group's events the
+# keycloak-to-rabbit 3.3.0 and later publish from one thread on one channel, so after the group's events the
 # broker holds next to none; a provider that leaked one per event would hold dozens.
 stage_rabbitmq_provider_contract() {
   CURRENT_STAGE='RabbitMQ provider contract'
@@ -1491,6 +1504,17 @@ stage_rabbitmq_provider_contract() {
       and $m.properties.app_id == "Keycloak" and $m.properties.delivery_mode == 2
       and (($m.properties.headers // {}) | has("__TypeId__") | not)' \
     'the USER CREATE message is not the identifiers-only body with its id as message-id' --arg user "$user_uuid"
+  # 3.4.0: a CloudEvent in the AMQP binding's binary mode (rabbitmq-provider/asyncapi.json).
+  json_assert "$messages" \
+    '.[0] as $m | ($m.payload | fromjson) as $b | $m.properties.headers as $h
+      | $m.properties.content_type == "application/json"
+      and $h.cloudEvents_specversion == "1.0" and $h.cloudEvents_id == $b.id
+      and $h.cloudEvents_source == "https://e.yildizskylab.com/realms/e-skylab-test"
+      and $h.cloudEvents_type == "com.yildizskylab.keycloak.admin.user.create"
+      and $h.cloudEvents_subject == ("users/" + $user)
+      and $h.cloudEvents_dataschema == "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"
+      and ($h.cloudEvents_time | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$"))' \
+    'the USER CREATE message is not a CloudEvent in binary mode' --arg user "$user_uuid"
   if jq -r '.[0].payload' <<<"$messages" | grep -Fq -e "$address" -e Rabbit -e Contract -e rabbitmq-contract -e 172. -e 127.0.0.1; then
     fail 'the USER CREATE message carries the address, a name, the username or an IP'
   fi
@@ -1638,6 +1662,15 @@ stage_rabbitmq_unavailable_broker() {
   done
   [[ -n $found ]] || fail 'the provider did not report the blocked connection and a dropped event during the memory alarm'
   printf '    memory alarm on; the provider reported the blocked connection and dropped events without waiting\n'
+  # ... and counted them where the watchdog reads (RabbitMQ audit 2026-12-04, S6): Keycloak's metrics
+  # on the management port, not only the WARN line.
+  # (read whole first: grep -q leaving early would end curl with SIGPIPE under pipefail)
+  local metrics
+  metrics=$(curl --fail --silent --show-error http://localhost:19000/metrics) \
+    || fail 'Keycloak metrics (management port, /metrics) did not answer'
+  grep -Eq '^keycloak_to_rabbitmq_events_dropped_total\{([^}]*,)?reason="blocked"(,[^}]*)?\} [1-9]' <<<"$metrics" \
+    || fail 'Keycloak metrics do not count the events dropped while the broker was blocked (keycloak_to_rabbitmq_events_dropped_total)'
+  printf '    /metrics counted them: keycloak_to_rabbitmq_events_dropped_total{reason="blocked"} > 0\n'
   "${COMPOSE[@]}" exec -T rabbitmq rabbitmqctl -q set_vm_memory_high_watermark 0.4 >/dev/null
 
   # Back to normal: a later update reaches the queue again (after the publisher's retry pause).
@@ -2731,6 +2764,11 @@ stage_reset_by_either_email "$client_secret"
 # eskylab-login-ux 23: the reset asks a person with OTP for the code, never for a new authenticator.
 stage_reset_verifies_otp "$client_secret"
 stage_reset_otp_guard
+# The Club e-mail after K4b: its reset mails leave through SkyNotify too.
+stage_club_email "$client_secret"
+# SkyMail's writer of the Club e-mail (ortak-kutu 30): skymail-service's club-email:write comes from
+# the service-roles operator step (setup_operator_state, or the roles-noop stages of a full run).
+stage_sky_club_email_contract "$client_secret"
 
 # The sky-account SPI contract runs against the same realm: bearer guard, Verified
 # YTÜ lock, brute force, sudo binding, password/TOTP/username flows and events.

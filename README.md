@@ -40,9 +40,9 @@ realm ayarı bırakmamaktır.
   sabitlenmiştir.
 - `kc.sh build` ile PostgreSQL için optimize edilmiş bir Keycloak imajı
   üretilir.
-- `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.29.0`),
+- `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.30.0`),
   kaynaktan derlenen bir SKY LAB giriş teması (`2.0.1`) ve bir RabbitMQ olay
-  sağlayıcısı (`3.3.0`; yalnız olay kataloğu, kişisel verisiz gövde, arka planda yayın:
+  sağlayıcısı (`3.4.0`; yalnız olay kataloğu, kişisel verisiz gövde, CloudEvents ikili kip, arka planda yayın, düşen olay sayacı `/metrics`'te:
   [`docs/keycloak-events-to-rabbitmq.md`](docs/keycloak-events-to-rabbitmq.md)) bulunur.
 - `account-api:v1`, PAR, geçiş anahtarları ve WebAuthn imaj derlenirken açıkça
   etkinleştirilir.
@@ -374,11 +374,12 @@ kimlik doğrulama notunda duran rastgele bir tutamağa bağlıdır; kod başka o
 çalışmaz. Gönderim sınırı: giriş oturumu başına 3, adres başına saatte 3, IP sınıfı (IPv4 /24,
 IPv6 /64) başına saatte 100, realm genelinde saatte 200 (saat dilimleri); anahtarlar realm'e özel,
 realm'in HS512 anahtarından türetilmiş bir alt anahtarla HMAC'tir: IP ve adres saklanmaz, sınıf yalnız
-HMAC olarak saat bitene dek bellekte durur. Başka hesabın kullanıcı adı, `email`, `schoolEmail` ya da `personalEmail`'i olan
+HMAC olarak saat bitene dek bellekte durur. Başka hesabın kullanıcı adı, `email`, `schoolEmail`, `personalEmail`'i ya da `clubEmail`'i olan
 adres Hesap Merkezi'ndeki gibi `email_taken` ile reddedilir ve bütçeler bu denemeden önce düşülür;
-kişinin kendi okul adresi ve üniversite alan adı (`yildiz.edu.tr` ve her alt alan adı, Unicode
-benzerleri dahil: alan adı IDNA `toASCII` biçiminde karşılaştırılır) bütçe harcamadan reddedilir
-(`email_school_domain`). Doğru kodda `personalEmail` + `personalEmailVerifiedAt` yazılır,
+kişinin kendi okul adresi, üniversite alan adı (`yildiz.edu.tr` ve her alt alan adı, Unicode
+benzerleri dahil: alan adı IDNA `toASCII` biçiminde karşılaştırılır) ve kulüp alan adı
+(`yildizskylab.com` ve her alt alan adı, aynı karşılaştırma) bütçe harcamadan reddedilir
+(`email_school_domain`, `email_club_domain`). Doğru kodda `personalEmail` + `personalEmailVerifiedAt` yazılır,
 birincil okul adresi kalır, giriş uygulamaya döner. "Şimdilik geç" `personalEmailOfferSkippedAt`
 yazar (User Profile'da, yalnız yönetici düzenler). Olaylar `CUSTOM_REQUIRED_ACTION`,
 `sky_personal_email_offer` ayrıntısı: `shown`, `code_sent`, `added`, `skip` (ve hatalar). Tema
@@ -721,7 +722,7 @@ operatör adımı açık olanları kapatır (kuru koşuda `would set …`). `med
 core'un `MEDIA_SERVICE_CLIENTS`'ıyla aynı tutulur (runbook §20).
 Aynı adım SkyNotify'ın servis hesabına (`skynotify-backend`) core'un `audience:read` rolünü (core #242,
 haber ve duyuru kitlesi), `communication-preferences:read` rolünü (core #256, kimin takip
-edilebileceği) ve `consent:audience:read` rolünü (rıza kaydının davet ve tanıtım kitlesi, runbook §20.2) ile `realm-management`'ın `view-users` ve `view-clients` rollerini (Admin REST'ten kişi okuma; production'da 2026-09-23'ten beri elle verilmişti), core'un servis hesabına SkyNotify'ın `skynotify:access`, `skynotify:mails:send`,
+edilebileceği) ve `consent:audience:read` rolünü (rıza kaydının davet ve tanıtım kitlesi, runbook §20.2) ile `realm-management`'ın `view-users` ve `view-clients` rollerini (Admin REST'ten kişi okuma; production'da 2026-09-23'ten beri elle verilmişti), core'un servis hesabına SkyNotify'ın `skynotify:access` (`protectedAPI` altındaki `/v1` uçlarının kapısı; SkyMail'in `service-account-skymail-service`'ine de), `skynotify:mails:send`,
 `skynotify:lists:read`, `skynotify:lists:write`, `skynotify:notifications:send` (skynotify-backend #79, `POST /v1/notifications`;
 yalnız `service-account-core` ve SkyMail'in `service-account-skymail-service`'i, ADR 0100) ve `skynotify:tracking:withdraw` (skynotify-backend #75, takibi
 geri alma; yalnız `service-account-core`) rollerini ve Forms'un `skyforms:responses:read-service`
@@ -953,8 +954,11 @@ belgesindedir.
 - Kişisel e-posta (ADR-0044): `POST email/change-request` adresi Keycloak'ın kendi
   e-posta doğrulayıcısıyla sınar, küçük harfe çevirir, kişinin kendi adreslerini,
   üniversite alan adını ve her alt alan adını (`400 email_school_domain`, `field: "address"`;
-  `confirm` de yeniden bakar) ve başkasında olan adresleri (kullanıcı adı, `email`, `schoolEmail`,
-  `personalEmail`; büyük/küçük harf gözetmeden) reddeder (`409 email_taken`), kişiye hiçbir şey yazmadan
+  `confirm` de yeniden bakar), kulüp alan adını (`SKY_CLUB_EMAIL_DOMAIN`, varsayılan
+  `yildizskylab.com`) ve her alt alan adını (`400 email_club_domain`, `field: "address"`; Unicode
+  benzerleri dahil, IDNA `toASCII` sonrası; `confirm` ve `primary` de bakar, birincil için
+  `field: "which"`) ve başkasında olan adresleri (kullanıcı adı, `email`, `schoolEmail`,
+  `personalEmail`, `clubEmail`; büyük/küçük harf gözetmeden) reddeder (`409 email_taken`), kişiye hiçbir şey yazmadan
   **6 haneli bir kod** üretir ve kişi başına tek bir bekleyen değişiklik olarak
   Keycloak'ın single-use deposuna 10 dakikalığına koyar (yalnız tuzlu SHA-256 özeti;
   yeni istek eskisinin yerini alır). Kodu Keycloak'ın kendi `EmailTemplateProvider`'ıyla,
@@ -1018,6 +1022,22 @@ belgesindedir.
   `detail`. Parola, kod, sır ve token günlüğe yazılmaz.
 - YTÜ Microsoft IdP alias'ı `SKY_ACCOUNT_YTU_IDP_ALIAS` ortam değişkeniyle
   (varsayılan `OBS`) ayarlanır.
+- Kulüp e-postası (ADR-0100 2026-12-03 eki, ortak-kutu 29): `clubEmail` özniteliği.
+  User Profile'da kişi ve yönetici görür, kimse düzenleyemez (`edit: []`; Admin REST
+  oluştururken düşürür, değiştirmeyi `error-user-attribute-read-only` ile reddeder, aynı
+  değeri taşıyan ya da hiç taşımayan oku-değiştir-yaz geçer ve değeri korur). Yalnız
+  eklentinin `sky-club-email` ucu yazar (ortak-kutu 30, aşağıda "sky-club-email API"). Kulüp adresi (ASCII, küçük harfe
+  çevrilerek karşılaştırılır, tam olarak `SKY_CLUB_EMAIL_DOMAIN`, varsayılan
+  `yildizskylab.com`) giriş tanımlayıcısıdır:
+  parola formu, giriş kodu ve "Şifremi unuttum" kişiyi bulur; iki hesapta aynı değer,
+  alan adı dışındaki değer ve servis hesabı sayılmaz. Sıfırlama bağlantısı ve giriş kodu
+  Primary'ye (giriş kodunda yoksa YTÜ bağlı okul adresine) gider, kulüp adresine hiçbir
+  posta gitmez (istisna, ortak-kutu 36'ya kadar: Primary'si kural öncesinden kulüp alan
+  adında kalmış hesabın postası Primary olarak oraya gider). Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
+  sonrası) kişisel e-posta, kayıt adresi (kod gönderilmez, sayfa aynı, olay `club_domain`),
+  ilk YTÜ girişi önerisi ve yeni birincil adres olamaz (`email_club_domain`; zaten doğrulanmış
+  birincil olanı yeniden seçmek değişiklik yapmaz). `GET identity`
+  `clubEmail` alanını döner; token'a claim eklenmez.
 
 Entegrasyon testi (`tests/sky-account-contract.sh`, `tests/run-integration.sh`
 tarafından çağrılır) gerçek Keycloak üzerinde bearer korumasını, YTÜ kilidini,
@@ -1142,7 +1162,7 @@ kurar (runbook §37):
 | --- | --- |
 | `skymail` | Giriş istemcisi; gizli BFF (Auth.js sunucuda kod değişimini ve yenilemeyi istemci sırrıyla yapar, token tarayıcıya gitmez). Yalnız authorization code, PKCE `S256` zorunlu; implicit, parola, servis hesabı, device, CIBA, token exchange ve front-channel çıkış kapalı. `fullScopeAllowed=false`, rol kapsamı eşlemesi yok: token yalnız SkyMail'in kendi rollerini `resource_access.skymail`'de taşır; `realm_access` ve `groups` yok. Adresler: her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü; `rootUrl` ilk köken (`KEYCLOAK_SKYMAIL_UI_ORIGINS` değiştirir; `http://localhost:3000` yalnız sandbox'ta). |
 | `skymail-api-audience` | `skymail`'in varsayılan kapsamı: tek Audience mapper, `aud` += `skymail` (yalnız access token ve introspection). skymail-backend `aud`'u `skymail`'i adlandırmayan token'ı reddeder. `basic`, `roles`, `profile` de varsayılan kapsamdır (userinfo'daki ad). |
-| `skymail-service` | SkyMail'in servis hesabı: gizli, yalnız client credentials, `fullScopeAllowed=false`. Rol kapsamında ve servis hesabında yalnız SkyNotify'ın `skynotify:notifications:send`'i (yeni posta bildirimi; `aud skynotify` varsayılan `roles` kapsamından). core'dan YK üye okuma ortak-kutu bilet 11'in işidir. |
+| `skymail-service` | SkyMail'in servis hesabı: gizli, yalnız client credentials, `fullScopeAllowed=false`. Rol kapsamında ve servis hesabında SkyNotify'ın `skynotify:notifications:send`'i (yeni posta bildirimi; `aud skynotify` varsayılan `roles` kapsamından), `skynotify:access`'i (SkyNotify'ın `protectedAPI` altındaki `/v1` uçlarının kapısı; yoksa `POST /v1/notifications` 403, ortak-kutu 19 ve 35) ve core'un `members:read`'i (YK üye okuma, ortak-kutu 11); servis hesabında ayrıca kendi `club-email:write`'ı (Kulüp e-postası yazımı, `sky-club-email`, ortak-kutu 30; kendi rolü olduğu için rol kapsamı eşlemesi gerekmez). Keycloak yönetim rolü (`realm-management`) yok. |
 
 | Rol (`skymail` istemcisinde) | Kime (bir kez tohum) | Ne açar |
 | --- | --- | --- |
@@ -1154,8 +1174,8 @@ ADMIN'e SkyMail rolü verilmez; `/ROLLER` yaprağı da yoktur (rolleri YK ve DK 
 K4). Roller Privileged rollerdir: tam uzlaştırma oluşturur, operatörün `core-roles` adımı bir kez
 tohumlar (`skylab.seeded-group-mappings`), sonrasını panel yönetir. Uygulama ataması sapma alarmı
 (`app-assignments`) bu tohumları kod alanı sayar; `config/dk-read-only.sh` `skymail:use` ve
-`skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar. `skynotify:notifications:send`'i
-`skymail-service`'e `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
+`skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar. `skynotify:notifications:send`'i, `skynotify:access`'i,
+core'un `members:read`'ini ve kendi `club-email:write`'ını `skymail-service`'e `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
 `KEYCLOAK_RECONCILE_ONLY=skymail` operatör adımı yapar (önce `KEYCLOAK_RECONCILE_CHECK=true`).
 
 Eski adlar korunur: realm'de SkyNotify'ın eski istemcisi (`skymail-backend`, `skymail-seed`) ya da
@@ -1163,6 +1183,39 @@ Eski adlar korunur: realm'de SkyNotify'ın eski istemcisi (`skymail-backend`, `s
 adımları hiçbir şeye dokunmaz ve uyarır. SkyMail kurulduktan sonra `config/skynotify-rename.sh` iki
 yönde de durur (yeni ad başka nesnede): eski adlara geri dönüş artık bu betikle yapılamaz. İki
 istemcinin sırrını Keycloak üretir, uzlaştırıcı okumaz; OpenBao'ya taşıma operatör adımıdır (runbook §37).
+
+## sky-club-email API (SkyMail'in Kulüp e-postası yazımı)
+
+`sky-club-email` uzantısı (`/realms/{realm}/sky-club-email/v1`, ortak-kutu 30, ADR-0100'ün
+2026-12-03 eki) SkyMail'in verdiği etkin kulüp adresini kişinin hesabına `clubEmail` olarak
+yazar; tam sözleşme [`docs/sky-club-email-api.md`](docs/sky-club-email-api.md).
+
+- **Uygulama izni** (e-skylab ADR 0101): yalnız `skymail-service`'in client credentials token'ı
+  (`azp` = `client_id`, kullanıcısı istemcinin kendi servis hesabı) ve `skymail-service`'in kendi
+  rolü `club-email:write` (`resource_access.skymail-service`; servis hesabı hâlâ tutmalı). Kişinin
+  token'ı rolü taşısa da, başka servis hesabının token'ı da `403`; token yoksa `401`. İstemci
+  `KC_SPI_REALM_RESTAPI_EXTENSION__SKY_CLUB_EMAIL__CLIENT_ID` ya da `SKY_CLUB_EMAIL_CLIENT_ID` ile
+  değişir; çağıran istemci başına dakikada 600 istek.
+- `PUT users/{sub}` `{"address": …}`: `204` (yazıldı ya da aynı; eski farklı değerin üstüne yazar),
+  `?check=true` yazmaz. `404 user_not_found` (yok ya da servis hesabı), `422 invalid_address`,
+  `409 address_taken` (başka hesabın kullanıcı adı, birincil, okul, kişisel ya da kulüp e-postası),
+  `409 address_is_primary` / `address_is_personal` (kişinin kendi birincil ya da kişisel e-postası),
+  `503 ownership_unavailable` (sahiplik kilidi alınamadı, `Retry-After`). Gövde bekçiden sonra ve en
+  çok 1 KiB okunur: token'sız her istek `401`.
+- `DELETE users/{sub}?address=…`: koşullu; `204` (silindi, yok ya da kişi yok),
+  `409 club_email_changed` (değer başka, dokunulmaz).
+- `GET users?after=&max=`: `[{"sub", "address"}]`, `after`'dan sonraki en çok `max` hesap, `sub`
+  sırasıyla (keyset), servis hesapları hariç; boş sayfa son.
+- Yazım ve silme `UserModel` ile tek öznitelik, e-posta sahipliği realm kilidi altında; hesap kilitten
+  sonra önbellek atlanarak veritabanından okunur; değer küçük harf ASCII. sky-account'un User Profile bekçisinden geçmez: kayma anında da SkyMail'in
+  yazımları sürer (bırakılan adres hesaptan kalkar). Günlükte `sub` ve sonuç var, adres yok.
+- `skymail-service`'e Keycloak yönetim rolü verilmez.
+
+Entegrasyon testi (`tests/sky-club-email-contract.sh`, `tests/run-integration.sh` `spi` grubu)
+izni (401/403, rol geri alınınca eski token'ın reddi), her hata kodunu, `check`'in yazmamasını,
+iki kişiye eşzamanlı iki yazımda tek kazananı, bir kişiye eşzamanlı silme ve yazımın yazımla
+bitmesini, koşullu silmeyi, keyset sayfalı listeyi ve günlükte adres olmamasını gerçek Keycloak
+üzerinde doğrular.
 
 ## sky-handoff API (SkyApp'ten web'e geçiş)
 

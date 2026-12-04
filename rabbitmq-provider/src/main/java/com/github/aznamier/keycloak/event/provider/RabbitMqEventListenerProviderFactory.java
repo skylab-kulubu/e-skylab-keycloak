@@ -25,6 +25,7 @@ public final class RabbitMqEventListenerProviderFactory implements EventListener
 
     private RabbitMqConfig config;
     private RabbitMqPublisher publisher;
+    private RabbitMqMetrics metrics;
 
     @Override
     public EventListenerProvider create(KeycloakSession session) {
@@ -57,6 +58,7 @@ public final class RabbitMqEventListenerProviderFactory implements EventListener
         }
         publisher = new RabbitMqPublisher(config.exchange(),
                 () -> connectionFactory.newConnection("keycloak-event-listener"));
+        metrics = RabbitMqMetrics.bindGlobal(publisher);
     }
 
     private static void configureTls(ConnectionFactory factory, RabbitMqConfig config) {
@@ -105,6 +107,9 @@ public final class RabbitMqEventListenerProviderFactory implements EventListener
     public void close() {
         if (publisher != null) {
             publisher.close();
+        }
+        if (metrics != null) {
+            metrics.close();
         }
     }
 

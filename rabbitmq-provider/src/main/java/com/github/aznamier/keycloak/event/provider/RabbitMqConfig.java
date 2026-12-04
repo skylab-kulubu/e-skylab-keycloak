@@ -174,16 +174,28 @@ final class RabbitMqConfig {
         return operations;
     }
 
-    static String routingKey(AdminEvent event, KeycloakSession session) {
+    /** The realm's name: the event's, else the session's realm, else the realm's id. */
+    static String realmName(AdminEvent event, KeycloakSession session) {
         String realm = event.getRealmName();
         if (realm == null) {
             realm = session.getContext().getRealm() == null
                     ? event.getRealmId()
                     : session.getContext().getRealm().getName();
         }
+        return realm;
+    }
+
+    /** The realm's name: the event's, else the name of the realm with the event's realm id. */
+    static String realmName(Event event, KeycloakSession session) {
+        return event.getRealmName() != null
+                ? event.getRealmName()
+                : session.realms().getRealm(event.getRealmId()).getName();
+    }
+
+    static String routingKey(AdminEvent event, KeycloakSession session) {
         return normalize(ROUTING_KEY_PREFIX
                 + ".ADMIN."
-                + withoutDots(realm)
+                + withoutDots(realmName(event, session))
                 + "."
                 + (event.getError() == null ? "SUCCESS" : "ERROR")
                 + "."
@@ -193,12 +205,9 @@ final class RabbitMqConfig {
     }
 
     static String routingKey(Event event, KeycloakSession session) {
-        String realmName = event.getRealmName() != null
-                ? event.getRealmName()
-                : session.realms().getRealm(event.getRealmId()).getName();
         return normalize(ROUTING_KEY_PREFIX
                 + ".CLIENT."
-                + withoutDots(realmName)
+                + withoutDots(realmName(event, session))
                 + "."
                 + (event.getError() == null ? "SUCCESS" : "ERROR")
                 + "."

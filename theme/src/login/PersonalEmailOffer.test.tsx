@@ -99,6 +99,15 @@ describe("the first-login personal e-mail offer (sky-personal-email-offer.ftl)",
     );
   });
 
+  it("refuses a club address with the decided sentence, in both languages", async () => {
+    const turkish = await renderOffer({ skyOfferStage: "address", skyOfferAddress: "ada@yildizskylab.com", skyOfferError: "email_club_domain" });
+    expect(turkish.container.querySelector("#sky-offer-error")).toHaveTextContent("Kulüp adresleri kişisel e-posta olamaz.");
+    expect(turkish.container.querySelector("#sky-offer-error")).toHaveAttribute("data-sky-offer-error", "email_club_domain");
+    turkish.unmount();
+    const english = await renderOffer({ skyOfferStage: "address", skyOfferError: "email_club_domain" }, "en");
+    expect(english.container.querySelector("#sky-offer-error")).toHaveTextContent("Club addresses cannot be personal e-mails.");
+  });
+
   it("shows no error for a code it does not know", async () => {
     expect(toPersonalEmailOfferError("something_else")).toBeUndefined();
     expect(toPersonalEmailOfferError(undefined)).toBeUndefined();

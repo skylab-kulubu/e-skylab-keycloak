@@ -53,7 +53,7 @@ class LoginIdentifiersTest {
                     searches.add(params);
                     assertEquals("true", params.get(UserModel.EXACT));
                     assertEquals("false", params.get(UserModel.INCLUDE_SERVICE_ACCOUNT));
-                    for (String attribute : List.of("schoolEmail", "personalEmail")) {
+                    for (String attribute : List.of("schoolEmail", "personalEmail", "clubEmail")) {
                         if (params.containsKey(attribute)) {
                             return directory.getOrDefault(attribute, Map.of())
                                     .getOrDefault(params.get(attribute).toLowerCase(), List.of())
@@ -224,6 +224,90 @@ class LoginIdentifiersTest {
         assertTrue(searches.isEmpty());
     }
 
+    // Ortak-kutu 29: the Club e-mail SkyMail wrote signs in like the School and Personal e-mail.
+    @Test
+    void theClubEmailSignsInIgnoringCase() {
+        UserModel ada = person("ada");
+        club(ada, "ada.kaya@yildizskylab.com");
+
+        LoginIdentifiers.Person match = assertPerson(resolve("  Ada.Kaya@YildizSkyLab.COM "));
+
+        assertSame(ada, match.user());
+        assertFalse(match.byKeycloakLookup());
+        assertEquals("ada.kaya@yildizskylab.com", searches.stream()
+                .filter(search -> search.containsKey("clubEmail")).findFirst().orElseThrow().get("clubEmail"));
+    }
+
+    @Test
+    void aClubEmailOffTheClubDomainIsNotAnIdentifier() {
+        // Written by hand (an operator, an import): the value is not a Club e-mail, so it names nobody.
+        UserModel ada = person("ada");
+        club(ada, "ada@example.com");
+        UserModel bob = person("bob");
+        club(bob, "bob@mail.yildizskylab.com");
+
+        assertInstanceOf(LoginIdentifiers.Nobody.class, resolve("ada@example.com"));
+        assertInstanceOf(LoginIdentifiers.Nobody.class, resolve("bob@mail.yildizskylab.com"));
+        assertTrue(searches.stream().noneMatch(search -> search.containsKey("clubEmail")),
+                "an input off the club's domain is never looked up as a Club e-mail");
+    }
+
+    @Test
+    void aClubEmailWhoseStoredValueIsNotOneIsNotAnIdentifier() {
+        UserModel ada = person("ada");
+        when(ada.getFirstAttribute("clubEmail")).thenReturn("ada@yildizskylab.com\u200B");
+        directory.computeIfAbsent("clubEmail", key -> new HashMap<>())
+                .computeIfAbsent("ada@yildizskylab.com", key -> new ArrayList<>()).add(ada);
+
+        assertInstanceOf(LoginIdentifiers.Nobody.class, resolve("ada@yildizskylab.com"));
+    }
+
+    @Test
+    void aUnicodeLookAlikeOfTheClubDomainIsNotSearched() {
+        UserModel ada = person("ada");
+        club(ada, "ada@yildizskylab.com");
+
+        assertInstanceOf(LoginIdentifiers.Nobody.class, resolve("ada@\uFF59ildizskylab.com"));
+        assertInstanceOf(LoginIdentifiers.Nobody.class, resolve("ada@yildizskylab\u3002com"));
+        assertTrue(searches.stream().noneMatch(search -> search.containsKey("clubEmail")));
+    }
+
+    @Test
+    void aServiceAccountIsNeverNamedByAClubEmail() {
+        UserModel robot = person("service-account-robot");
+        when(robot.getServiceAccountClientLink()).thenReturn("robot-client");
+        club(robot, "robot@yildizskylab.com");
+
+        assertInstanceOf(LoginIdentifiers.Nobody.class, resolve("robot@yildizskylab.com"));
+    }
+
+    @Test
+    void oneClubEmailOfTwoPeopleIsAmbiguous() {
+        UserModel ada = person("ada");
+        club(ada, "shared@yildizskylab.com");
+        UserModel bob = person("bob");
+        club(bob, "Shared@YildizSkyLab.com");
+
+        assertInstanceOf(LoginIdentifiers.Ambiguous.class, resolve("shared@yildizskylab.com"));
+    }
+
+    @Test
+    void aClubEmailThatIsAnotherPersonsPersonalEmailIsAmbiguous() {
+        UserModel ada = person("ada");
+        club(ada, "x@yildizskylab.com");
+        UserModel bob = person("bob");
+        personal(bob, "x@yildizskylab.com", STAMP);
+
+        assertInstanceOf(LoginIdentifiers.Ambiguous.class, resolve("x@yildizskylab.com"));
+    }
+
+    @Test
+    void reachingTheCandidateBoundOfClubEmailsIsAmbiguous() {
+        IntStream.range(0, LoginIdentifiers.CANDIDATE_LIMIT).forEach(i -> club(person("holder" + i), "crowd@yildizskylab.com"));
+
+        assertInstanceOf(LoginIdentifiers.Ambiguous.class, resolve("crowd@yildizskylab.com"));
+    }
+
     @Test
     void blankInputNamesNobody() {
         assertInstanceOf(LoginIdentifiers.Nobody.class, resolve("   "));
@@ -256,6 +340,12 @@ class LoginIdentifiersTest {
         when(user.getFirstAttribute("personalEmail")).thenReturn(address);
         when(user.getFirstAttribute("personalEmailVerifiedAt")).thenReturn(verifiedAt);
         directory.computeIfAbsent("personalEmail", key -> new HashMap<>())
+                .computeIfAbsent(address.toLowerCase(), key -> new ArrayList<>()).add(user);
+    }
+
+    private void club(UserModel user, String address) {
+        when(user.getFirstAttribute("clubEmail")).thenReturn(address);
+        directory.computeIfAbsent("clubEmail", key -> new HashMap<>())
                 .computeIfAbsent(address.toLowerCase(), key -> new ArrayList<>()).add(user);
     }
 

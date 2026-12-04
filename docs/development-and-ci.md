@@ -62,8 +62,9 @@ olmalı. Tek zorunlu kontrol `gate`: bir iş düşer ya da iptal olursa kırmız
 iş de kırmızı; `mode`'un seçimini olayla karşılaştırır, terfi eden bir production koşusunda
 bulucuyu yeniden koşar. Aynı PR'a yeni push eskisini iptal eder; `main`'e yeni push da `main`'in eski push koşusunu
 iptal eder (yalnız en yeni ağaç yayınlanır, eskisi ara ağaçtır). Grup anahtarında olay adı var:
-push koşusu gece/elle/PR koşusunu iptal etmez; `production` push'u, gece ve elle koşular hiç
-iptal edilmez.
+push koşusu gece/elle/PR koşusunu iptal etmez. Bir dalın yeni elle koşusu (`full-ci` etiketininki
+dahil) o dalın eski elle koşusunu iptal eder (dalın en yeni başını test eder). `production` push'u
+ve gece koşusu hiç iptal edilmez.
 
 **Test edilen baytlar terfi eder.** Tam koşuda `candidate` imajı bir kez derler, `docker save`
 ile kaydeder ve `keycloak-ci-candidate` artifact'i olarak 14 gün saklar (SHA-256'sı ve imaj

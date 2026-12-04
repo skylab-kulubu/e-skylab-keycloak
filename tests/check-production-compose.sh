@@ -8,7 +8,7 @@ VALIDATOR="$KEYCLOAK_DIR/config/validate-production-inputs.sh"
 FIXTURE_REPOSITORY=ghcr.io/skylab-kulubu/e-skylab-keycloak
 FIXTURE_DIGEST=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 FIXTURE_IMAGE="$FIXTURE_REPOSITORY@sha256:$FIXTURE_DIGEST"
-FIXTURE_DB_HOST=sky-lab-production-postgres-ik33fe
+FIXTURE_DB_HOST=shared-postgres
 
 fail() {
   printf 'production compose validation failure: %s\n' "$1" >&2

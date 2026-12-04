@@ -35,6 +35,9 @@ final class RabbitMqConfig {
      * (ACTION, an action e-mail or a credential reset, is not one). GROUP: only DELETE, core's wake-up
      * for its group preferences (RabbitMQ events ticket 05); a GROUP CREATE or UPDATE (core writes
      * group attributes, roles and names itself) has no binding and would only fill unrouted.
+     * GROUP_MEMBERSHIP: CREATE (a user joined a group) and DELETE (left it), the only two Keycloak
+     * makes; the wake-up for a membership change (audit S3), its path users/<id>/groups/<id> the
+     * only data. The group's representation (its name and path) stays in Keycloak.
      */
     static final Map<String, Set<OperationType>> CATALOG_ADMIN_OPERATIONS = adminCatalog();
 
@@ -46,6 +49,8 @@ final class RabbitMqConfig {
         catalog.put("USER", Collections.unmodifiableSet(new LinkedHashSet<>(List.of(
                 OperationType.CREATE, OperationType.UPDATE, OperationType.DELETE))));
         catalog.put("GROUP", Set.of(OperationType.DELETE));
+        catalog.put("GROUP_MEMBERSHIP", Collections.unmodifiableSet(new LinkedHashSet<>(List.of(
+                OperationType.CREATE, OperationType.DELETE))));
         return Collections.unmodifiableMap(catalog);
     }
 

@@ -9,10 +9,12 @@ import org.keycloak.models.KeycloakSession;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.Map;
 
 /**
  * Hands the catalog events of one Keycloak session, without personal data ({@link RabbitMqConfig#publishes},
- * {@link EventMessages}), to the factory's {@link RabbitMqPublisher} after the session's transaction.
+ * {@link EventMessages}), as CloudEvents in binary mode ({@link CloudEvents}) to the factory's
+ * {@link RabbitMqPublisher} after the session's transaction.
  * Nothing here touches the network: the request that made the event never waits for the broker.
  * Keycloak's admin event builder creates its listeners with {@code factory.create(session)} and
  * never closes them, so the provider holds nothing.
@@ -59,28 +61,34 @@ final class RabbitMqEventListenerProvider implements EventListenerProvider {
 
     private void publishEvent(Event event) {
         String id = EventMessages.id(event.getId());
-        offer(RabbitMqConfig.routingKey(event, session), id, event.getTime(), EventMessages.user(event, id));
+        offer(RabbitMqConfig.routingKey(event, session), id, event.getTime(),
+                CloudEvents.user(event, id, RabbitMqConfig.realmName(event, session)), EventMessages.user(event, id));
     }
 
     private void publishAdminEvent(AdminEvent event, boolean includeRepresentation) {
         String id = EventMessages.id(event.getId());
-        offer(RabbitMqConfig.routingKey(event, session), id, event.getTime(), EventMessages.admin(event, id));
+        offer(RabbitMqConfig.routingKey(event, session), id, event.getTime(),
+                CloudEvents.admin(event, id, RabbitMqConfig.realmName(event, session)), EventMessages.admin(event, id));
     }
 
-    private void offer(String routingKey, String id, long time, Object body) {
-        outbox.offer(new RabbitMqPublisher.Message(routingKey, properties(id, time),
+    private void offer(String routingKey, String id, long time, Map<String, Object> headers, Object body) {
+        outbox.offer(new RabbitMqPublisher.Message(routingKey, properties(id, time, headers),
                 RabbitMqConfig.json(body).getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** message-id is the event's id: a consumer drops a repeat of it. */
-    private static AMQP.BasicProperties properties(String id, long time) {
+    /**
+     * A CloudEvent in the AMQP binding's binary mode: the CloudEvents attributes are the headers,
+     * the content-type is the data's (datacontenttype). message-id is the event's id as well: a
+     * consumer drops a repeat of it.
+     */
+    private static AMQP.BasicProperties properties(String id, long time, Map<String, Object> headers) {
         return new AMQP.BasicProperties.Builder()
                 .appId("Keycloak")
                 .messageId(id)
                 .timestamp(time > 0 ? new Date(time) : null)
                 .contentType("application/json")
-                .contentEncoding(StandardCharsets.UTF_8.name())
                 .deliveryMode(2)
+                .headers(headers)
                 .build();
     }
 

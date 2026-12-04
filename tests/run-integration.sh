@@ -1525,7 +1525,7 @@ stage_rabbitmq_provider_contract() {
     || fail 'the message-id is not the id Keycloak stored for the admin event'
 
   stage_rabbitmq_group_delete_contract
-  stage_rabbitmq_group_membership_contract "$user_uuid"
+  stage_rabbitmq_group_membership_contract "$user_uuid" "$address"
 
   channel_count=$(rabbit_api http://localhost:15673/api/channels | jq 'length')
   [[ $channel_count -le 10 ]] \
@@ -1603,10 +1603,11 @@ stage_rabbitmq_group_delete_contract() {
 # KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.<operation>, with the identifiers-only body,
 # resourcePath and cloudEvents_subject users/<user>/groups/<group>, and message-id the id Keycloak
 # stored for the admin event. The group's name, the representation (Keycloak hands the listener the
-# whole group) and the IP stay in Keycloak. The group's delete is drained.
+# whole group), the user's username and address (the event's details) and the IP stay in Keycloak.
+# The group's delete must arrive and is drained.
 stage_rabbitmq_group_membership_contract() {
   CURRENT_STAGE='RabbitMQ provider contract: GROUP_MEMBERSHIP join and leave'
-  local user_uuid=$1 group_uuid operation messages attempt message_count stored_id
+  local user_uuid=$1 address=$2 group_uuid operation messages attempt message_count stored_id deleted=no
   group_uuid=$(kcadm create groups -r e-skylab-test -i -s name=rabbitmq-contract-members)
   [[ -n $group_uuid ]] || fail 'the RabbitMQ membership contract group was not created'
   for operation in CREATE DELETE; do
@@ -1642,8 +1643,8 @@ stage_rabbitmq_group_membership_contract() {
       "the GROUP_MEMBERSHIP $operation message is not the identifiers-only CloudEvent of the user and the group" \
       --arg op "$operation" --arg user "$user_uuid" --arg group "$group_uuid"
     if jq -c '.[0] | [.payload, .properties.headers]' <<<"$messages" \
-      | grep -Fq -e rabbitmq-contract -e representation -e 172. -e 127.0.0.1; then
-      fail "the GROUP_MEMBERSHIP $operation message carries the group's or the user's name, the representation or an IP"
+      | grep -Fq -e "$address" -e rabbitmq-contract -e representation -e 172. -e 127.0.0.1; then
+      fail "the GROUP_MEMBERSHIP $operation message carries the user's address, the group's or the user's name, the representation or an IP"
     fi
     stored_id=$(kcadm get admin-events -r e-skylab-test -q "operationTypes=$operation" -q resourceTypes=GROUP_MEMBERSHIP \
       -q "resourcePath=users/$user_uuid/groups/$group_uuid" -c | jq -r 'if length == 1 then .[0].id else empty end')
@@ -1655,9 +1656,13 @@ stage_rabbitmq_group_membership_contract() {
   kcadm delete "groups/$group_uuid" -r e-skylab-test
   for attempt in $(seq 1 30); do
     messages=$(rabbit_queue_get)
-    jq -e 'any(.[]; .routing_key == "KK.EVENT.ADMIN.e-skylab-test.SUCCESS.GROUP.DELETE")' <<<"$messages" >/dev/null && break
+    if jq -e 'any(.[]; .routing_key == "KK.EVENT.ADMIN.e-skylab-test.SUCCESS.GROUP.DELETE")' <<<"$messages" >/dev/null; then
+      deleted=yes
+      break
+    fi
     sleep 1
   done
+  [[ $deleted == yes ]] || fail 'the provider did not publish the GROUP DELETE of the membership contract group'
 }
 
 # rabbit_timed_user_update USER_UUID NAME: one Admin API USER UPDATE (a catalog event, published after

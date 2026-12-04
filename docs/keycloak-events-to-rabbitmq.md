@@ -39,8 +39,14 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   e-postası gitmez: Keycloak dinleyiciye bütün grubu temsil, kullanıcı adını ve
   e-postayı ayrıntı olarak verir, sağlayıcı ikisini de yayımlamaz. Keycloak
   26.7.4 üyelik olayını yalnız `PUT`/`DELETE users/<id>/groups/<id>` uçlarında
-  üretir (konsol da onları çağırır; zaten üyeyse ya da üye değilse olay yok);
-  gruplarıyla açılan kullanıcı yalnız `USER.CREATE`, IdP eşleyicisinin
+  üretir (konsol da onları çağırır). `PUT` kişi grubun doğrudan üyesiyse olay
+  üretmez (`isDirectMember`); yalnız alt grubundaysa doğrudan üyelik ekler ve
+  `CREATE` üretir. `DELETE` kişi gruba ne doğrudan ne alt grup yoluyla bağlıysa
+  olay üretmez (`isMemberOf`); kişi yalnız bir alt gruptaysa üst gruptan silme
+  hiçbir üyeliği değiştirmez (`leaveGroup` doğrudan satır bulamaz) ama yine de
+  `DELETE` üretir. Bu boş `DELETE` tüketici için zararsızdır: olay yalnız
+  uyandırır, tüketici kişinin üyeliklerini yeniden okur ve aynısını bulur.
+  Gruplarıyla açılan kullanıcı yalnız `USER.CREATE`, IdP eşleyicisinin
   girişte verdiği üyelik hiç admin olayı üretmez, grup silinince üyeler için
   ayrıca olay çıkmaz (onu `GROUP.DELETE` söyler); bunları periyodik tur kapatır. Bağ:
   `KK.EVENT.ADMIN.{keycloak_realm}.SUCCESS.GROUP_MEMBERSHIP.*` → `core.keycloak`
@@ -111,10 +117,11 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
 {"id":"7d02…","realmId":"5b0e…","resourceType":"GROUP","operationType":"DELETE","resourcePath":"groups/9e3c…","time":1792656000000}
 ```
 
-Grup üyeliği de aynı biçimdedir; yalnız kullanıcının ve grubun kimliği gider:
+Grup üyeliği de aynı biçimdedir; yalnız kullanıcının ve grubun kimliği gider
+(`asyncapi.json`'daki `group-membership-create` örneği):
 
 ```json
-{"id":"a3e1…","realmId":"5b0e…","resourceType":"GROUP_MEMBERSHIP","operationType":"CREATE","resourcePath":"users/0d4a…/groups/9e3c…","time":1792656000000}
+{"id":"a3e1f7c9-2d4b-4e8a-b6c0-1f5d9e3a7b28","realmId":"5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45","resourceType":"GROUP_MEMBERSHIP","operationType":"CREATE","resourcePath":"users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30/groups/9e3c1d7a-5b2f-4a6e-8c0d-3f1b7e9a2c54","time":1796385600000}
 ```
 
 - **Yayımlanmayanlar:** IP adresi, `sessionId`, `details` (kayıtta kullanıcı

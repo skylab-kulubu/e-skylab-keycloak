@@ -68,8 +68,8 @@
 # core, the forms, SkyNotify and core-erasure tokens do not, and it is held by no other user, no group,
 # no composite role and not the default role.
 # SkyMail's notification through SkyNotify's /v1 (ortak-kutu tickets 19 and 35): skynotify:access, the
-# gate of every /v1 route, mapped into skymail-service's role scope by the reconciler and granted by the
-# operator step next to core's; the grant record names both service accounts.
+# gate of SkyNotify's /v1 routes under protectedAPI, mapped into skymail-service's role scope by the
+# reconciler and granted by the operator step next to core's; the grant record names both accounts.
 
 CSR_ROLES=(consent:record media:attach ticket:forms url:forms users:read)
 CSR_NEW_ROLE=ticket:forms

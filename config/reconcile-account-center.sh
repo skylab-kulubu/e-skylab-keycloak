@@ -3789,8 +3789,8 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # the step like tracking:withdraw (its line has a description): core's, and SkyMail's skymail-service
 # (e-skylab ADR 0100 decision 8: SkyMail's new mail notification goes through SkyNotify; ortak-kutu
 # ticket 19). Forms and keycloak-mailer keep /v1/mail_tasks/single and do not get it.
-# skymail-service also holds skynotify:access: every SkyNotify /v1 route sits behind it
-# (skynotify-backend main.go protectedAPI), POST /v1/notifications included, so without it SkyMail's
+# skymail-service also holds skynotify:access: the gate of SkyNotify's /v1 routes under protectedAPI
+# (skynotify-backend main.go), POST /v1/notifications included, so without it SkyMail's
 # notification (ortak-kutu tickets 19 and 35) is refused with 403 before the route's own role is read.
 # People hold it too (shared); skymail-service gets no other SkyNotify role.
 # skynotify:templates:system: the Template seed (skynotify-frontend seed-templates.yml, client

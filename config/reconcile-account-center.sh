@@ -2884,9 +2884,10 @@ ensure_default_audience_scope() {
 #     full-path groups, the teams collection among them) and core POST /v1/media for images (aud
 #     core, no core role); the sites' editor gate looks for cms:access in any client of
 #     resource_access, so with full scope another site's cms:access opened this site's editor;
-#   skynotify (the SkyNotify UI) calls SkyNotify only, which reads the client's own roles
-#     (resource_access.skynotify) and sub, name and e-mail from Keycloak's userinfo, and no groups
-#     (mailing lists read groups with SkyNotify's own service account).
+#   skynotify (the SkyNotify UI) calls SkyNotify only, which verifies the access token locally
+#     against the realm's keys (no userinfo) and reads from it the client's own roles
+#     (resource_access.skynotify), sub, name and e-mail, and no groups (mailing lists read groups
+#     with SkyNotify's own service account).
 # The contract per client: the API audiences come from hardcoded Audience mappers in default scopes
 # (a person without a role of the API keeps them; audience-resolve adds nothing once the full scope
 # is off, and production's skycms reached the sites' tokens only through it), no realm role and no
@@ -2930,9 +2931,19 @@ reconcile_skynotify_client_addresses() {
 # as a redirect URI, the origin as a web origin and as a post-logout redirect URI (the UI signs out to
 # its own origin); rootUrl is the first origin, baseUrl that origin's root page. Every other entry is
 # taken out; old names are not redirects either, so a login started there is refused. The run logs the
-# values before and after, which the dry run shows too. adminUrl and the front- and back-channel
-# logout URLs are not managed: an absolute one on another host is reported with a warning (a relative
-# one, "/..." under rootUrl, is not).
+# values before and after, which the dry run shows too. adminUrl and the front-channel logout URL are
+# not managed: an absolute one on another host is reported with a warning (a relative one, "/..."
+# under rootUrl, is not).
+#
+# Logout (OpenID Connect Back-Channel Logout 1.0, as account-center's client): Keycloak POSTs a logout
+# token to the UI's <rootUrl>/api/auth/backchannel-logout when the person's session ends anywhere
+# (sign-out on another club site, an administrator, a disabled or deleted account), and the UI drops
+# its Auth.js session cookie at once (skymail-frontend and skynotify-frontend
+# src/lib/auth/backchannel-logout.ts) instead of keeping it until the access token runs out.
+# backchannel.logout.session.required puts sid in the token, which names the session to end.
+# frontchannelLogout=false: Keycloak's browser sign-out calls the back channel only for clients
+# without front-channel logout (Auth.js has none). Its own line in the log ("back-channel logout"), so
+# the address line keeps its shape.
 reconcile_ui_client_addresses() {
   local client_id=$1 client_uuid=$2
   local -n ui_origins=$3
@@ -2976,12 +2987,21 @@ EOF
   if [[ -n $value && $value != /* && $value != "$root" && $value != "$root/"* ]]; then
     warn "client $client_id: adminUrl is $value, not on $root (not managed here)"
   fi
-  for field in frontchannel.logout.url backchannel.logout.url; do
-    value=$(json_tool field "$field" <<<"$attributes")
-    if [[ -n $value && $value != /* && $value != "$root/"* ]]; then
-      warn "client $client_id: $field is $value, not on $root (not managed here)"
-    fi
-  done
+  value=$(json_tool field frontchannel.logout.url <<<"$attributes")
+  if [[ -n $value && $value != /* && $value != "$root/"* ]]; then
+    warn "client $client_id: frontchannel.logout.url is $value, not on $root (not managed here)"
+  fi
+  cat >"$WORK_DIR/logout-$client_id.json" <<EOF
+{
+  "frontchannelLogout": false,
+  "attributes": {
+    "backchannel.logout.url": "$root/api/auth/backchannel-logout",
+    "backchannel.logout.session.required": "true"
+  }
+}
+EOF
+  apply_fields_if_changed "client $client_id back-channel logout ($root/api/auth/backchannel-logout)" \
+    "$WORK_DIR/logout-$client_id.json" "clients/$client_uuid" -r "$TARGET_REALM"
 }
 
 # reconcile_narrowed_login_client CLIENT keep-groups|drop-groups SCOPE=MAPPERS_FILE...
@@ -5153,7 +5173,8 @@ skymail_name_free() {
 #   - no groups claim (skymail-backend reads none; YK's members come from core): every scope writing
 #     it is detached from skymail alone and a mapper of skymail writing it is deleted;
 #   - the default scopes SKYMAIL_LOGIN_SCOPES kept: basic (sub), roles (resource_access) and profile
-#     (the name in Keycloak's userinfo, which skymail-backend asks for every token);
+#     (the name, which skymail-backend reads from the access token it verifies locally against the
+#     realm's keys; it asks no userinfo);
 #   - the addresses of SKYMAIL_UI_ORIGINS (reconcile_ui_client_addresses).
 # Made by the reconciler identity (manage-clients) in every realm it runs in, and by the operator's
 # skymail step (the sandbox realm has no reconciler identity); every run puts the contract back.

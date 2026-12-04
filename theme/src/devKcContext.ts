@@ -87,6 +87,13 @@ const { getKcContextMock } = createGetKcContextMock({
     "sky-after-sign-up-school.ftl": { skyYtuLinkAvailable: true },
     "sky-after-sign-up-credentials.ftl": {},
     "sky-personal-email-offer.ftl": { skyOfferStage: "address", skyOfferCodeMinutes: "10" },
+    // A Verified YTÜ account with a proven Personal e-mail, whose Primary e-mail is on the club's domain.
+    "sky-club-primary.ftl": {
+      skyClubPrimaryStage: "choose",
+      skyClubPrimarySchool: "ada.lovelace@std.yildiz.edu.tr",
+      skyClubPrimaryPersonal: "ada.lovelace@example.org",
+      skyClubPrimaryCodeMinutes: "10"
+    },
     // The YTÜ stage of the sign-up page links to the YTÜ sign-in, as Keycloak's own pages do.
     "sky-email-code-sign-up.ftl": {
       skySignUpStage: "form",
@@ -453,6 +460,13 @@ export function getDevKcContext(): KcContext {
     Object.assign(kcContext, getPersonalEmailOfferPreview(offer));
   }
 
+  // `?page=sky-club-primary.ftl&club=code` previews the code stage after a wrong code; `&club=none` the
+  // choose stage of a person with no address to offer; `&club=taken` after a chosen address was taken.
+  const club = searchParams.get("club");
+  if (kcContext.pageId === "sky-club-primary.ftl" && club !== null) {
+    Object.assign(kcContext, getClubPrimaryPreview(club));
+  }
+
   // `?page=sky-email-code-sign-up.ftl&signup=ytu` previews another stage of the sign-up page (ytu,
   // existing, unavailable); `&signup=error` the form after a refused name.
   const signUp = searchParams.get("signup");
@@ -536,6 +550,26 @@ export function getEmailCodePreview(code: string): Record<string, string> {
 }
 
 /** The SPI's page attributes for one preview of the personal e-mail offer (see getDevKcContext). */
+export function getClubPrimaryPreview(club: string): Record<string, string | undefined> {
+  if (club === "code") {
+    return {
+      skyClubPrimaryStage: "code",
+      skyClubPrimaryAddress: "ada.yeni@example.org",
+      skyClubPrimaryError: "wrong_code",
+      skyClubPrimaryAttemptsLeft: "4",
+      skyClubPrimarySchool: undefined,
+      skyClubPrimaryPersonal: undefined
+    };
+  }
+  if (club === "none") {
+    return { skyClubPrimaryStage: "choose", skyClubPrimarySchool: undefined, skyClubPrimaryPersonal: undefined };
+  }
+  if (club === "taken") {
+    return { skyClubPrimaryStage: "choose", skyClubPrimaryError: "email_taken" };
+  }
+  return { skyClubPrimaryStage: "choose" };
+}
+
 export function getPersonalEmailOfferPreview(offer: string): Record<string, string> {
   if (offer === "code") {
     return {

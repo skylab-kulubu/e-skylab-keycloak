@@ -855,18 +855,21 @@ jobs:
   # The SPI's microsoft identity provider: Keycloak's re-authentication (max_age exceeded,
   # prompt=login) goes to Microsoft as prompt=login; an ordinary first login and SSO unchanged;
   # SKY_FORWARD_REAUTHENTICATION=false gives Keycloak's own behaviour back; only Keycloak's redirect
-  # is read, Microsoft is never called. Then self-registration on "E-postayla devam et"
-  # (eskylab-login-ux 09): the sign-up branch of the SPI's sky-email-code step and the reconciler's
-  # sign-up setting (KEYCLOAK_EMAIL_CODE_SIGN_UP), with production's browser flow shape and User
-  # Profile, the SkyNotify fixture and Mailpit; real sign-ups, a YTÜ address, "Hesap aç" with an
-  # account and two sign-ups of one address at once. The jars from spi/ and rabbitmq-provider/ (the
-  # job's Maven step).
-  sign-up-and-reauthentication:
+  # is read, Microsoft is never called. Then a Primary e-mail on the club's domain: the SPI's
+  # required action sky-club-primary before every other page, no skip, the School, Personal or a new
+  # code-proven e-mail as the Primary e-mail, and the reconciler's KEYCLOAK_CLUB_PRIMARY_CHANGE (keep,
+  # on, off) under the scoped reconciler identity, with the SPI's fallback page and Mailpit. Then
+  # self-registration on "E-postayla devam et" (eskylab-login-ux 09): the sign-up branch of the SPI's
+  # sky-email-code step and the reconciler's sign-up setting (KEYCLOAK_EMAIL_CODE_SIGN_UP), with
+  # production's browser flow shape and User Profile, the SkyNotify fixture and Mailpit; real
+  # sign-ups, a YTÜ address, "Hesap aç" with an account and two sign-ups of one address at once. The
+  # jars from spi/ and rabbitmq-provider/ (the job's Maven step).
+  sign-up-and-login-steps:
     needs: scope
-    if: needs.scope.outputs.spi == 'true' || needs.scope.outputs.other == 'true' || contains(format(' {0} ', needs.scope.outputs.affected), ' sign-up-and-reauthentication ')
+    if: needs.scope.outputs.spi == 'true' || needs.scope.outputs.other == 'true' || contains(format(' {0} ', needs.scope.outputs.affected), ' sign-up-and-login-steps ')
     runs-on: ubuntu-latest
-    # About 2 and 4 minutes.
-    timeout-minutes: 35
+    # About 2, 3 and 4 minutes.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
@@ -892,6 +895,12 @@ jobs:
           MICROSOFT_REAUTH_SPI_JAR=$(find "$PWD/spi/target" -maxdepth 1 -name 'e-skylab-spi-*.jar' -print -quit)
           export MICROSOFT_REAUTH_SPI_JAR
           bash tests/microsoft-reauthentication.sh
+
+      - name: Club-domain Primary e-mail step against a throwaway Keycloak
+        run: |
+          CLUB_PRIMARY_SPI_JAR=$(find "$PWD/spi/target" -maxdepth 1 -name 'e-skylab-spi-*.jar' -print -quit)
+          export CLUB_PRIMARY_SPI_JAR
+          bash tests/club-primary-change.sh
 
       - name: Sign-up with an e-mail code against a throwaway Keycloak
         run: |
@@ -923,7 +932,7 @@ jobs:
       - skynotify-rename
       - email-code-login-and-welcome-page
       - email-code-and-account-link
-      - sign-up-and-reauthentication
+      - sign-up-and-login-steps
       - candidate
       - integration-group
       - integration

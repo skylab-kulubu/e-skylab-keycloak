@@ -8,7 +8,12 @@ import com.rabbitmq.client.UnblockedCallback;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import javax.net.ssl.SSLHandshakeException;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.security.cert.CertPathValidatorException;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateExpiredException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -22,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RabbitMqPublisherTest {
@@ -114,6 +120,69 @@ class RabbitMqPublisherTest {
         publisher.offer(message("three"));
         await(() -> published.size() == 1);
         assertEquals(2, connections.get());
+    }
+
+    /** Asked at start-up, the thread connects before any event: no connection shows without a drop. */
+    @Test
+    void theStartUpAttemptConnectsBeforeAnyEvent() {
+        publisher = publisher(10);
+        assertFalse(publisher.connected());
+
+        publisher.connectInBackground();
+
+        await(publisher::connected);
+        assertEquals(1, connections.get());
+        assertEquals(0, publisher.connectFailures());
+        publisher.offer(message("first"));
+        await(() -> published.size() == 1);
+        assertEquals(1, connections.get(), "the first event opened another connection");
+    }
+
+    @Test
+    void aBrokerUnreachableAtStartUpIsCountedWithoutAnEvent() {
+        refuseConnections = true;
+        publisher = publisher(10);
+
+        publisher.connectInBackground();
+
+        await(() -> publisher.connectFailures() == 1);
+        assertFalse(publisher.connected());
+        assertEquals(0, publisher.dropped());
+
+        refuseConnections = false;
+        now.addAndGet(RabbitMqPublisher.RETRY_MILLIS);
+        publisher.offer(message("after"));
+        await(() -> published.size() == 1);
+        assertTrue(publisher.connected());
+        assertEquals(1, publisher.connectFailures());
+    }
+
+    /** The WARN line's reason: each cause once, the root always, no repeated message. */
+    @Test
+    void theReasonOfAFailedConnectionNamesItsCauses() {
+        CertPathValidatorException validator = new CertPathValidatorException("validity check failed",
+                new CertificateExpiredException("NotAfter: Mon Dec 01 06:20:00 TRT 2026"));
+        SSLHandshakeException expired = new SSLHandshakeException(
+                "PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check failed");
+        expired.initCause(validator);
+        assertEquals("SSLHandshakeException: PKIX path validation failed: java.security.cert.CertPathValidatorException: "
+                        + "validity check failed <- CertificateExpiredException: NotAfter: Mon Dec 01 06:20:00 TRT 2026",
+                RabbitMqPublisher.causes(expired));
+
+        SSLHandshakeException name = new SSLHandshakeException("No subject alternative DNS name matching rabbitmq found.");
+        name.initCause(new CertificateException("No subject alternative DNS name matching rabbitmq found."));
+        assertEquals("SSLHandshakeException: No subject alternative DNS name matching rabbitmq found. <- CertificateException",
+                RabbitMqPublisher.causes(name));
+
+        assertEquals("ConnectException: Connection refused", RabbitMqPublisher.causes(new ConnectException("Connection refused")));
+
+        Exception deep = new IOException("level 0", new IOException("level 1", new IOException("level 2",
+                new IOException("level 3", new IOException("level 4", new IOException("x".repeat(300)))))));
+        String causes = RabbitMqPublisher.causes(deep);
+        assertEquals(RabbitMqPublisher.MAX_CAUSES, causes.split(" <- ").length, causes);
+        assertTrue(causes.startsWith("IOException: level 0 <- IOException: level 1 <- IOException: level 2 <- IOException: xxx"), causes);
+        assertTrue(causes.endsWith("x…"), causes);
+        assertEquals(RabbitMqPublisher.MESSAGE_CHARS, causes.substring(causes.lastIndexOf(": ") + 2).length() - 1);
     }
 
     @Test

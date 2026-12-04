@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RabbitMqConfigTest {
 
@@ -29,14 +31,15 @@ class RabbitMqConfigTest {
 
         assertEquals(List.of(EventType.REGISTER, EventType.UPDATE_EMAIL, EventType.UPDATE_PROFILE, EventType.DELETE_ACCOUNT),
                 List.copyOf(config.eventTypes()));
-        assertEquals(List.of("USER", "GROUP"), List.copyOf(config.adminResources()));
+        assertEquals(List.of("USER", "GROUP", "GROUP_MEMBERSHIP"), List.copyOf(config.adminResources()));
     }
 
     @Test
     void eachAdminResourceHasItsOwnOperations() {
         assertEquals(Map.of(
                         "USER", Set.of(OperationType.CREATE, OperationType.UPDATE, OperationType.DELETE),
-                        "GROUP", Set.of(OperationType.DELETE)),
+                        "GROUP", Set.of(OperationType.DELETE),
+                        "GROUP_MEMBERSHIP", Set.of(OperationType.CREATE, OperationType.DELETE)),
                 RabbitMqConfig.CATALOG_ADMIN_OPERATIONS);
         assertEquals(Map.of("USER", Set.of(OperationType.CREATE, OperationType.UPDATE, OperationType.DELETE)),
                 RabbitMqConfig.from(Map.of("admin_resources", "USER")::get).adminOperations());
@@ -47,7 +50,9 @@ class RabbitMqConfigTest {
         assertEquals(Set.of(EventType.REGISTER, EventType.UPDATE_EMAIL),
                 RabbitMqConfig.eventTypes(" register , UPDATE_EMAIL,LOGIN,REGISTER_ERROR,,NOT_A_TYPE "));
         assertEquals(Set.of("USER"), RabbitMqConfig.adminResources("user, REALM, CLIENT"));
-        assertEquals(Set.of("GROUP"), RabbitMqConfig.adminResources(" group ,GROUP_MEMBERSHIP"));
+        assertEquals(Set.of("GROUP"), RabbitMqConfig.adminResources(" group ,CLIENT_ROLE_MAPPING"));
+        assertEquals(Set.of("USER", "GROUP", "GROUP_MEMBERSHIP"),
+                RabbitMqConfig.adminResources("USER,GROUP, group_membership"));
     }
 
     @Test
@@ -72,6 +77,61 @@ class RabbitMqConfigTest {
         assertEquals("keycloak.events", config.exchange());
         assertEquals(Set.of(EventType.UPDATE_PROFILE), config.eventTypes());
         assertEquals(Set.of(), config.adminResources());
+    }
+
+    @Test
+    void tlsIsOffAndPlainAmqpOn5672ByDefault() {
+        RabbitMqConfig config = RabbitMqConfig.from(name -> null);
+
+        assertEquals(false, config.useTls());
+        assertEquals(5672, config.port());
+        assertEquals("", config.caCertFile());
+    }
+
+    @Test
+    void withTlsAnUnsetPortIs5671() {
+        assertEquals(5671, RabbitMqConfig.from(Map.of("use_tls", "true")::get).port());
+        assertEquals(5671, RabbitMqConfig.from(Map.of("use_tls", "true", "port", " ")::get).port());
+        assertEquals(5672, RabbitMqConfig.from(Map.of("use_tls", "false")::get).port());
+    }
+
+    @Test
+    void aConfiguredPortIsKeptWithAndWithoutTls() {
+        assertEquals(5673, RabbitMqConfig.from(Map.of("use_tls", "true", "port", "5673")::get).port());
+        assertEquals(5671, RabbitMqConfig.from(Map.of("use_tls", "false", "port", "5671")::get).port());
+    }
+
+    /** TLS to plain AMQP's port could never connect: Keycloak does not start with it. */
+    @Test
+    void withTlsThePlainPortStopsStartUp() {
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                () -> RabbitMqConfig.from(Map.of("use_tls", "true", "port", "5672")::get));
+
+        assertTrue(failure.getMessage().contains("KK_TO_RMQ_PORT"), failure.getMessage());
+    }
+
+    /** use_tls is true or false: a typo would have read as false and sent events in the clear. */
+    @Test
+    void useTlsIsTrueOrFalseAndNothingElse() {
+        assertEquals(true, RabbitMqConfig.from(Map.of("use_tls", " true ")::get).useTls());
+        assertEquals(false, RabbitMqConfig.from(Map.of("use_tls", "false")::get).useTls());
+        assertEquals(false, RabbitMqConfig.from(Map.of("use_tls", "")::get).useTls());
+        for (String value : List.of("yes", "1", "on", "TRUE", "True", "ture")) {
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                    () -> RabbitMqConfig.from(Map.of("use_tls", value)::get), value);
+            assertTrue(failure.getMessage().contains("use_tls (KK_TO_RMQ_USE_TLS) must be true or false"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void theCaCertFileIsReadFromItsName() {
+        RabbitMqConfig config = RabbitMqConfig.from(Map.of(
+                "use_tls", "true", "ca_cert_file", "/etc/skylab/rabbitmq/ca.crt", "trust_store", "/old/trust.jks")::get);
+
+        assertEquals(true, config.useTls());
+        assertEquals("/etc/skylab/rabbitmq/ca.crt", config.caCertFile());
+        assertEquals("/old/trust.jks", config.trustStore());
+        assertEquals("CA file /etc/skylab/rabbitmq/ca.crt", RabbitMqTls.trustSource(config));
     }
 
     @Test

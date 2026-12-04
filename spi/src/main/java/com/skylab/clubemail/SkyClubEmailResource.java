@@ -2,7 +2,6 @@ package com.skylab.clubemail;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.skylab.account.RateLimiter;
-import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotAuthorizedException;
@@ -22,6 +21,7 @@ import org.keycloak.services.managers.AppAuthManager;
 import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.util.JsonSerialization;
 
+import java.io.InputStream;
 import java.util.Locale;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -31,17 +31,19 @@ import java.util.regex.Pattern;
  * the active Club address it gave (e-skylab ADR-0100's addendum of 2026-12-03). An Application
  * permission (ADR 0101): only the configured client's service account with its client role
  * {@value ClubEmailGuard#ROLE} ({@link ClubEmailGuard}); every other verified caller gets the same
- * 403, and a request without a verifiable token gets 401 before its body is read.
+ * 403, and every request without a verifiable token gets 401, whatever its Content-Type and body:
+ * a {@code PUT} body is read only after the caller is authorized, and at most 1 KiB of it.
  * <ul>
  *   <li>{@code PUT v1/users/{sub}} {@code {"address": "<club e-mail>"}}: 204 when written or already
  *   equal, over a different earlier value; {@code ?check=true} runs the same checks and writes
  *   nothing. 404 {@code user_not_found} (nobody, or a service account), 422 {@code invalid_address},
  *   409 {@code address_taken} (another account holds it in one of the five ownership slots), 409
  *   {@code address_is_primary} / {@code address_is_personal} (the person's own Primary or Personal
- *   e-mail).</li>
+ *   e-mail), 503 {@code ownership_unavailable} (the ownership lock could not be taken; Retry-After).</li>
  *   <li>{@code DELETE v1/users/{sub}?address=…}: 204 when removed, already absent, or nobody; 409
  *   {@code club_email_changed} when the account holds another value, which stays.</li>
- *   <li>{@code GET v1/users?first=&max=}: {@code [{"sub", "address"}]}, the holders by {@code sub}.</li>
+ *   <li>{@code GET v1/users?after=&max=}: {@code [{"sub", "address"}]}, the holders of the next
+ *   {@code max} accounts after {@code after} by {@code sub} (keyset); an empty page is the end.</li>
  * </ul>
  *
  * <p>It does not go through sky-account's User Profile guard ({@code UserProfileGuard}): a realm
@@ -70,12 +72,11 @@ public final class SkyClubEmailResource {
 
     @PUT
     @Path("v1/users/{sub}")
-    @Consumes(MediaType.APPLICATION_JSON)
-    public Response put(@PathParam("sub") String sub, @QueryParam("check") String check, String body) {
+    public Response put(@PathParam("sub") String sub, @QueryParam("check") String check, InputStream body) {
         return execute("put", sub, () -> {
             authorize();
             boolean dryRun = ClubEmailRequest.check(check);
-            String address = ClubEmailRequest.putAddress(body);
+            String address = ClubEmailRequest.putAddress(ClubEmailRequest.readBody(body));
             ClubEmailAccounts.Written written = accounts().put(sub, address, dryRun);
             LOG.infof("sky-club-email: put %s %s", loggable(sub), written.name().toLowerCase(Locale.ROOT));
             return noContent();
@@ -97,13 +98,13 @@ public final class SkyClubEmailResource {
     @GET
     @Path("v1/users")
     @Produces({MediaType.APPLICATION_JSON, ClubEmailProblem.MEDIA_TYPE})
-    public Response list(@QueryParam("first") String first, @QueryParam("max") String max) {
+    public Response list(@QueryParam("after") String after, @QueryParam("max") String max) {
         return execute("list", null, () -> {
             authorize();
-            int offset = ClubEmailRequest.first(first);
+            String start = ClubEmailRequest.after(after);
             int size = ClubEmailRequest.max(max);
             ArrayNode holders = JsonSerialization.mapper.createArrayNode();
-            for (ClubEmailAccounts.Holder holder : accounts().list(offset, size)) {
+            for (ClubEmailAccounts.Holder holder : accounts().list(start, size)) {
                 holders.addObject().put("sub", holder.sub()).put("address", holder.address());
             }
             return Response.ok(holders.toString(), MediaType.APPLICATION_JSON_TYPE)

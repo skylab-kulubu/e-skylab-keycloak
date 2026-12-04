@@ -23,7 +23,8 @@ Bekçi sırası:
 
 1. Keycloak'ın kendi bearer doğrulaması (`AppAuthManager.BearerTokenAuthenticator`): imza,
    süre, iptal listesi, etkin istemci ve etkin kullanıcı. Token yoksa ya da doğrulanamazsa
-   gövde okunmadan `401 invalid_token`. İstemci kapatılırsa token alınamaz ve var olanlar da
+   `401 invalid_token`; Content-Type ve gövde ne olursa olsun (gövde bekçiden sonra okunur, `415`
+   ya da `400` token'sız çağırana dönmez). İstemci kapatılırsa token alınamaz ve var olanlar da
    `401` alır.
 2. Uygulama izni: `azp` yapılandırılmış istemcidir (varsayılan `skymail-service`), `client_id`
    claim'i `azp`'ye eşittir (client credentials token'ı), token'ın kullanıcısı o istemcinin kendi
@@ -55,16 +56,21 @@ Content-Type: application/json
 Kulüp e-postasını yazar; farklı bir eski değer varsa üstüne yazar. `?check=true` aynı
 denetimleri yapar, hiçbir şey yazmaz (SkyMail'in `dry-run` kipi).
 
-- Gövde tam olarak `{"address": "<adres>"}`; başka alan, metin olmayan değer, bozuk JSON ya da
-  1 KiB'tan uzun gövde `400 invalid_request`. `check` yalnız `true` ya da `false` olabilir.
+- Gövde tam olarak `{"address": "<adres>"}`, UTF-8 JSON (Content-Type'a bakılmaz). Bekçiden sonra
+  ve en çok 1 KiB okunur; başka alan, metin olmayan değer, bozuk JSON ya da 1 KiB'tan uzun gövde
+  `400 invalid_request`. `check` yalnız `true` ya da `false` olabilir.
 - Adres bir Kulüp e-postası olmalıdır: ASCII, tek `@`, yerel kısım `a-z 0-9 . _ + -` (en çok 64),
   alan adı tam olarak `SKY_CLUB_EMAIL_DOMAIN` (varsayılan `yildizskylab.com`; alt alan adı değil).
   Büyük/küçük harf ve baştaki/sondaki boşluk önemsizdir; değer küçük harfle yazılır. Unicode
   benzeri (tam genişlik harf, ideografik nokta, sıfır genişlikte boşluk) ya da başka alan adı
   `422 invalid_address`.
 - Yazım `UserModel` ile tek öznitelik, isteğin işleminde; önce e-posta sahipliği yazımlarının
-  ortak realm kilidi alınır (`EmailAddressOwnership`), hesap ondan sonra okunur. Böylece aynı
-  adresin iki hesaba eşzamanlı iki yazımından ikincisi birincinin değerini görür.
+  ortak realm kilidi alınır (`EmailAddressOwnership`, en çok 5 sn bekler), hesap ondan sonra
+  okunur ve Keycloak'ın kullanıcı önbelleğinden değil: önbellekteki kayıt atılır, hesap
+  veritabanından yeniden okunur. Bir düğümün yerel önbelleği başka düğümün yazımından önceki
+  hâli tutabilir (yayın başlarken yan yana iki kopya, her biri kendi yerel önbelleğiyle); karar hep
+  taze kopyadan verilir. Böylece aynı adresin iki hesaba eşzamanlı iki yazımından ikincisi
+  birincinin değerini, aynı hesaba eşzamanlı silme ve yazımdan sonra gelen öncekinin sonucunu görür.
 
 | Cevap | Ne zaman |
 | --- | --- |
@@ -75,6 +81,7 @@ denetimleri yapar, hiçbir şey yazmaz (SkyMail'in `dry-run` kipi).
 | `409 address_is_primary` | adres kişinin kendi birincil e-postası (kuraldan önceki veri; bilet 36) |
 | `409 address_is_personal` | adres kişinin kendi kişisel e-postası (kuraldan önceki veri; ADR-0100 eki: kulüp alan adında kişisel ya da birincil duran adres Kulüp e-postası olarak yazılamaz) |
 | `422 invalid_address` | Kulüp e-postası değil |
+| `503 ownership_unavailable` | sahiplik kilidi alınamadı ya da sahiplik denetimi koşamadı; hiçbir şey yazılmadı, `Retry-After: 5` |
 
 ## `DELETE users/{sub}?address=…`
 
@@ -88,17 +95,23 @@ kontrol karakteri içermez. Silme de aynı realm kilidini alır.
 | `204` | silindi, zaten yoktu ya da `{sub}` bir kişi değil |
 | `400 invalid_request` | `address` yok ya da geçersiz |
 | `409 club_email_changed` | hesaptaki değer başka; dokunulmadı (SkyMail uzlaştırır) |
+| `503 ownership_unavailable` | sahiplik kilidi alınamadı; hiçbir şey silinmedi, `Retry-After: 5` |
 
-## `GET users?first=&max=`
+## `GET users?after=&max=`
 
-Kulüp e-postası olan hesaplar, `sub` sırasıyla (eşitse değere göre), servis hesapları hariç:
+Kulüp e-postası olan hesaplar, servis hesapları hariç, `sub` sırasıyla anahtar kümesi (keyset)
+sayfalarıyla: `after` verilen `sub`'dan sonraki en çok `max` hesap (yoksa ilk sayfa); her hesabın
+bütün değerleri, değere göre sıralı:
 
 ```json
 [{"sub": "0b5a…", "address": "ad.soyad@yildizskylab.com"}]
 ```
 
-`first` varsayılan 0, `max` varsayılan 100, en çok 500; aralık dışı ya da sayı olmayan değer
-`400 invalid_request`. Değer hesapta durduğu gibi döner. Boş sayfa listenin sonudur.
+Sonraki sayfa: `after=<son girdinin sub'ı>`. Boş sayfa listenin sonudur. Sayfa sırası kayıt eklenip
+silinse de kaymaz (ofset yok). `max` varsayılan 100, en çok 500; `after` en çok 255 karakter,
+kontrol karakteri içermez; aykırısı `400 invalid_request`. Değer hesapta durduğu gibi döner. Bir
+hesap elle birden çok değer taşıyorsa hepsi o hesabın sayfasında gelir; sayfa o zaman `max`'tan
+çok girdi taşıyabilir (hesap sayısı `max`'ı aşmaz).
 
 ## Hatalar
 

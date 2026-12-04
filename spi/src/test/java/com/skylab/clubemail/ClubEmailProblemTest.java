@@ -36,7 +36,7 @@ class ClubEmailProblemTest {
                 ClubEmailProblem.addressIsPrimary(), 409,
                 ClubEmailProblem.addressIsPersonal(), 409,
                 ClubEmailProblem.clubEmailChanged(), 409,
-                ClubEmailProblem.internalError(), 500);
+                ClubEmailProblem.ownershipUnavailable(), 503);
         expected.forEach((problem, status) -> assertEquals(status, problem.status(), problem.code()));
         assertEquals(List.of("forbidden", "invalid_request", "user_not_found", "invalid_address", "address_taken",
                         "address_is_primary", "address_is_personal", "club_email_changed", "internal_error"),
@@ -51,6 +51,11 @@ class ClubEmailProblemTest {
         assertEquals("invalid_token", unauthorized.code());
         assertEquals("Bearer realm=\"e-skylab\", error=\"invalid_token\"", unauthorized.headers().get("WWW-Authenticate"));
 
+        ClubEmailProblem busy = ClubEmailProblem.ownershipUnavailable();
+        assertEquals("ownership_unavailable", busy.code());
+        assertEquals("5", busy.headers().get("Retry-After"));
+        assertEquals(500, ClubEmailProblem.internalError().status());
+
         ClubEmailProblem limited = ClubEmailProblem.rateLimited(42);
         assertEquals(429, limited.status());
         assertEquals("rate_limited", limited.code());
@@ -63,7 +68,8 @@ class ClubEmailProblemTest {
                 ClubEmailProblem.invalidToken("r"), ClubEmailProblem.forbidden(), ClubEmailProblem.invalidRequest(),
                 ClubEmailProblem.userNotFound(), ClubEmailProblem.invalidAddress(), ClubEmailProblem.addressTaken(),
                 ClubEmailProblem.addressIsPrimary(), ClubEmailProblem.addressIsPersonal(),
-                ClubEmailProblem.clubEmailChanged(), ClubEmailProblem.rateLimited(1), ClubEmailProblem.internalError())) {
+                ClubEmailProblem.clubEmailChanged(), ClubEmailProblem.rateLimited(1),
+                ClubEmailProblem.ownershipUnavailable(), ClubEmailProblem.internalError())) {
             assertTrue(problem.code().matches("^[a-z_]+$"), problem.code());
             assertFalse(problem.title().isBlank(), problem.code());
             assertFalse(problem.detail().isBlank(), problem.code());

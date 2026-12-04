@@ -9,7 +9,8 @@
 # the Club e-mail, an Application permission (e-skylab ADR 0101). On real Keycloak with the reconciled
 # User Profile, after the service-roles operator step gave skymail-service its own club-email:write
 # (setup_operator_state; in a full run the roles-noop stages), the stage proves:
-#   - without a token, or with one Keycloak cannot verify, the answer is 401; a person's token
+#   - without a token, or with one Keycloak cannot verify, the answer is 401, whatever the Content-Type
+#     (the body is read only after the guard); a person's token
 #     (Account Center's), another service account's (forms, even holding club-email:write; core) and
 #     skymail-service's own without the role get the same 403; a token issued while the role was held
 #     is refused once the role is taken away;
@@ -19,11 +20,13 @@
 #     a service account), 409 address_taken (another account's username, Primary, School, Personal or
 #     Club e-mail), 409 address_is_primary and address_is_personal (the person's own);
 #   - of two concurrent PUTs of one address to two people exactly one wins (the e-mail ownership lock),
-#     in every round;
+#     in every round; a concurrent removal of the old value and write of a new one on one person end
+#     with the new value, whichever came first;
+#   - a body over 1 KiB is 400 invalid_request;
 #   - DELETE removes the named value ignoring case, answers 204 when it is already absent and for
 #     nobody, refuses (409 club_email_changed) to remove a value written after the one it names, and
 #     needs the address;
-#   - GET lists the holders by sub, page by page, without service accounts;
+#   - GET lists the holders by sub, page by page after the last sub (keyset), without service accounts;
 #   - the Keycloak log names the sub and the result, never an address;
 #   - skymail-service holds no realm-management role (no Keycloak administration right).
 
@@ -47,13 +50,13 @@ SCE_NOBODY=00000000-0000-4000-8000-000000000000
 SCE_STATUS=''
 SCE_BODY=''
 
-# sce_request METHOD PATH TOKEN [BODY]: one request to the provider; leaves the HTTP status in
-# SCE_STATUS and the body in SCE_BODY. TOKEN may be empty (no Authorization header).
+# sce_request METHOD PATH TOKEN [BODY [CONTENT_TYPE]]: one request to the provider; leaves the HTTP
+# status in SCE_STATUS and the body in SCE_BODY. TOKEN may be empty (no Authorization header).
 sce_request() {
-  local method=$1 path=$2 token=$3 body=${4:-} response
+  local method=$1 path=$2 token=$3 body=${4:-} type=${5:-application/json} response
   local arguments=(--silent --show-error -X "$method" --write-out '\n%{http_code}')
   [[ -z $token ]] || arguments+=(-H "Authorization: Bearer $token")
-  [[ -z $body ]] || arguments+=(-H 'Content-Type: application/json' --data-binary "$body")
+  [[ -z $body ]] || arguments+=(-H "Content-Type: $type" --data-binary "$body")
   response=$(curl "${arguments[@]}" "http://localhost:18080/realms/$V2_REALM/sky-club-email/v1/$path")
   SCE_STATUS=${response##*$'\n'}
   SCE_BODY=${response%$'\n'*}
@@ -85,16 +88,19 @@ sce_stored() {
   kcadm get "users/$1" -r "$V2_REALM" -c | jq -c '.attributes.clubEmail // []'
 }
 
-# Every holder the provider lists, page by page (PAGE per request), as one JSON array.
+# Every holder the provider lists, page by page (PAGE accounts per request, each page after the last
+# sub of the one before), as one JSON array.
 sce_list_all() {
-  local token=$1 page=$2 first=0 all='[]'
+  local token=$1 page=$2 after='' all='[]' query
   while :; do
-    sce_expect "list from $first" 200 '' GET "users?first=$first&max=$page" "$token"
-    json_assert "$SCE_BODY" 'type == "array" and length <= ($m | tonumber) and all(.[]; (keys == ["address", "sub"]))' \
-      "sky-club-email: a page is not an array of {sub, address} of at most $page ($SCE_BODY)" --arg m "$page"
+    query="users?max=$page"
+    [[ -z $after ]] || query+="&after=$(sce_uri "$after")"
+    sce_expect "list after '$after'" 200 '' GET "$query" "$token"
+    json_assert "$SCE_BODY" 'type == "array" and ([.[].sub] | unique | length) <= ($m | tonumber) and all(.[]; (keys == ["address", "sub"]) and .sub > $a)' \
+      "sky-club-email: a page is not {sub, address} of at most $page accounts after '$after' ($SCE_BODY)" --arg m "$page" --arg a "$after"
     [[ $(jq length <<<"$SCE_BODY") -gt 0 ]] || break
     all=$(jq -c --argjson page "$SCE_BODY" '. + $page' <<<"$all")
-    first=$((first + page))
+    after=$(jq -r '.[-1].sub' <<<"$SCE_BODY")
   done
   printf '%s\n' "$all"
 }
@@ -117,6 +123,9 @@ stage_sky_club_email_contract() {
   person=$(lbe_create_person sce-kisi sce.kisi-birincil@example.invalid "$LBE_PASSWORD")
   sce_expect 'without a token' 401 invalid_token PUT "users/$person" '' "$(sce_body "$SCE_ADDRESS")"
   sce_expect 'with a token Keycloak cannot verify' 401 invalid_token PUT "users/$person" 'bm90LWEtdG9rZW4' "$(sce_body "$SCE_ADDRESS")"
+  # The guard comes before the body: no 415, no 400 without a token.
+  sce_expect 'without a token, as text/plain' 401 invalid_token PUT "users/$person" '' "$(sce_body "$SCE_ADDRESS")" text/plain
+  sce_expect 'without a token, a body that is no JSON' 401 invalid_token PUT "users/$person" '' 'not json' application/xml
   sce_expect 'a list without a token' 401 invalid_token GET users ''
   sce_expect 'a removal without a token' 401 invalid_token DELETE "users/$person?address=$(sce_uri "$SCE_ADDRESS")" ''
 
@@ -151,6 +160,8 @@ stage_sky_club_email_contract() {
   sce_expect 'a body outside the contract' 400 invalid_request PUT "users/$person" "$token" \
     "$(jq -cn --arg a "$SCE_ADDRESS" '{address: $a, sub: "x"}')"
   sce_expect 'an address that is not a string' 400 invalid_request PUT "users/$person" "$token" '{"address":42}'
+  sce_expect 'a body over 1 KiB' 400 invalid_request PUT "users/$person" "$token" \
+    "$(jq -cn --arg a "$(printf 'a%.0s' $(seq 1 1100))@yildizskylab.com" '{address: $a}')"
   sce_expect 'a check that is neither true nor false' 400 invalid_request PUT "users/$person?check=yes" "$token" \
     "$(sce_body "$SCE_ADDRESS")"
   for address in sce.kisi@example.com sce.kisi@mail.yildizskylab.com "sce.kisi@$(printf '\357\275\231')ildizskylab.com" \
@@ -233,11 +244,34 @@ stage_sky_club_email_contract() {
     [[ $winners == 1 ]] || fail "sky-club-email race $round: $winners accounts hold the address"
   done
 
+  CURRENT_STAGE='sky-club-email: a removal and a write on one person, at once, end with the write'
+  # Without the lock (or with a stale read) the removal of the old value could take the new one.
+  for round in 1 2 3 4 5; do
+    address="sce.ayni$round@yildizskylab.com"
+    sce_expect "the old value of round $round" 204 '' PUT "users/$racer_a" "$token" "$(sce_body "sce.eski$round@yildizskylab.com")"
+    (sce_request DELETE "users/$racer_a?address=$(sce_uri "sce.eski$round@yildizskylab.com")" "$token"; printf '%s\n%s\n' "$SCE_STATUS" "$SCE_BODY") \
+      >"$TEST_STATE_DIR/sce-race-a" &
+    pid_a=$!
+    (sce_request PUT "users/$racer_a" "$token" "$(sce_body "$address")"; printf '%s\n%s\n' "$SCE_STATUS" "$SCE_BODY") \
+      >"$TEST_STATE_DIR/sce-race-b" &
+    pid_b=$!
+    wait "$pid_a"
+    wait "$pid_b"
+    status_a=$(head -n 1 "$TEST_STATE_DIR/sce-race-a")
+    status_b=$(head -n 1 "$TEST_STATE_DIR/sce-race-b")
+    [[ $status_b == 204 && ( $status_a == 204 || $status_a == 409 ) ]] \
+      || fail "sky-club-email same-person race $round: the removal answered $status_a and the write $status_b"
+    [[ $status_a == 204 ]] || tail -n +2 "$TEST_STATE_DIR/sce-race-a" | jq -e '.code == "club_email_changed"' >/dev/null \
+      || fail "sky-club-email same-person race $round: the refused removal is not club_email_changed"
+    [[ $(sce_stored "$racer_a") == "[\"$address\"]" ]] \
+      || fail "sky-club-email same-person race $round: the person holds $(sce_stored "$racer_a"), not the new value"
+  done
+
   CURRENT_STAGE='sky-club-email: the holders, page by page, by sub'
   sce_expect 'a Club e-mail for the person again' 204 '' PUT "users/$person" "$token" "$(sce_body "$SCE_ADDRESS")"
   # A service account's value (only by hand) is no holder here.
   club_email_write "$V2_REALM" "$service_sub" "$SCE_SERVICE_VALUE"
-  for value in 'first=-1' 'max=0' 'max=501' 'max=ten'; do
+  for value in 'after=a%0Ab' "after=$(printf 's%.0s' $(seq 1 256))" 'max=0' 'max=501' 'max=ten'; do
     sce_expect "a list with $value" 400 invalid_request GET "users?$value" "$token"
   done
   listed=$(sce_list_all "$token" 500)

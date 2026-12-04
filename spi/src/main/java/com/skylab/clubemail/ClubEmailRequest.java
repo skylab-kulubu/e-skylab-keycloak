@@ -5,6 +5,8 @@ import com.skylab.account.ClubEmail;
 import org.keycloak.util.JsonSerialization;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.regex.Pattern;
 
@@ -20,12 +22,34 @@ final class ClubEmailRequest {
     static final int MAX_ADDRESS_LENGTH = 320;
     static final int DEFAULT_PAGE_SIZE = 100;
     static final int MAX_PAGE_SIZE = 500;
-    static final int MAX_FIRST = 1_000_000;
+    /** The longest {@code sub} a list may start after (Keycloak's user id column). */
+    static final int MAX_AFTER_LENGTH = 255;
     private static final String ADDRESS_FIELD = "address";
     private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
     private static final Pattern NUMBER = Pattern.compile("^[0-9]{1,7}$");
 
     private ClubEmailRequest() {
+    }
+
+    /**
+     * A {@code PUT} body, read only after the caller is authorized and at most
+     * {@value #MAX_BODY_BYTES} bytes of it (UTF-8): a longer one is {@code invalid_request} and the
+     * rest is never read. The Content-Type is not looked at; the body must parse as the JSON object.
+     */
+    static String readBody(InputStream body) {
+        if (body == null) {
+            throw ClubEmailProblem.invalidRequest().exception();
+        }
+        final byte[] bytes;
+        try {
+            bytes = body.readNBytes(MAX_BODY_BYTES + 1);
+        } catch (IOException exception) {
+            throw ClubEmailProblem.invalidRequest().exception();
+        }
+        if (bytes.length > MAX_BODY_BYTES) {
+            throw ClubEmailProblem.invalidRequest().exception();
+        }
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     /** The Club e-mail of a {@code PUT} body, exactly {@code {"address": "<club e-mail>"}}, in its stored form. */
@@ -77,8 +101,15 @@ final class ClubEmailRequest {
         return value.trim();
     }
 
-    static int first(String value) {
-        return number(value, 0, 0, MAX_FIRST);
+    /** The {@code sub} a list page starts after (exclusive); absent, the first page. */
+    static String after(String value) {
+        if (value == null) {
+            return "";
+        }
+        if (value.length() > MAX_AFTER_LENGTH || CONTROL.matcher(value).find()) {
+            throw ClubEmailProblem.invalidRequest().exception();
+        }
+        return value;
     }
 
     static int max(String value) {

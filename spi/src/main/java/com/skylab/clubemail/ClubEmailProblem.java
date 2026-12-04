@@ -17,6 +17,8 @@ record ClubEmailProblem(int status, String code, String title, String detail, Ma
 
     static final String MEDIA_TYPE = "application/problem+json";
     static final String TYPE_PREFIX = "tag:yildizskylab.com,2026:sky-club-email:";
+    /** The ownership lock waits at most 5 seconds; a retry after as long finds it free or fails the same way. */
+    static final int OWNERSHIP_RETRY_AFTER_SECONDS = 5;
 
     ClubEmailProblem {
         headers = Map.copyOf(headers);
@@ -106,6 +108,13 @@ record ClubEmailProblem(int status, String code, String title, String detail, Ma
         return new ClubEmailProblem(429, "rate_limited", "Too many requests",
                 "Çok fazla istek yapıldı. Lütfen daha sonra tekrar dene.")
                 .withHeader("Retry-After", String.valueOf(retryAfterSeconds));
+    }
+
+    /** The e-mail ownership lock or check could not run (a lock wait timed out, the database failed). */
+    static ClubEmailProblem ownershipUnavailable() {
+        return new ClubEmailProblem(503, "ownership_unavailable", "Ownership check unavailable",
+                "E-posta sahipliği şu an denetlenemiyor; hiçbir şey yazılmadı. Biraz sonra yeniden dene.")
+                .withHeader("Retry-After", String.valueOf(OWNERSHIP_RETRY_AFTER_SECONDS));
     }
 
     static ClubEmailProblem internalError() {

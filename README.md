@@ -1199,19 +1199,23 @@ yazar; tam sözleşme [`docs/sky-club-email-api.md`](docs/sky-club-email-api.md)
 - `PUT users/{sub}` `{"address": …}`: `204` (yazıldı ya da aynı; eski farklı değerin üstüne yazar),
   `?check=true` yazmaz. `404 user_not_found` (yok ya da servis hesabı), `422 invalid_address`,
   `409 address_taken` (başka hesabın kullanıcı adı, birincil, okul, kişisel ya da kulüp e-postası),
-  `409 address_is_primary` / `address_is_personal` (kişinin kendi birincil ya da kişisel e-postası).
+  `409 address_is_primary` / `address_is_personal` (kişinin kendi birincil ya da kişisel e-postası),
+  `503 ownership_unavailable` (sahiplik kilidi alınamadı, `Retry-After`). Gövde bekçiden sonra ve en
+  çok 1 KiB okunur: token'sız her istek `401`.
 - `DELETE users/{sub}?address=…`: koşullu; `204` (silindi, yok ya da kişi yok),
   `409 club_email_changed` (değer başka, dokunulmaz).
-- `GET users?first=&max=`: `[{"sub", "address"}]`, `sub` sırasıyla, servis hesapları hariç.
-- Yazım ve silme `UserModel` ile tek öznitelik, e-posta sahipliği realm kilidi altında; değer
-  küçük harf ASCII. sky-account'un User Profile bekçisinden geçmez: kayma anında da SkyMail'in
+- `GET users?after=&max=`: `[{"sub", "address"}]`, `after`'dan sonraki en çok `max` hesap, `sub`
+  sırasıyla (keyset), servis hesapları hariç; boş sayfa son.
+- Yazım ve silme `UserModel` ile tek öznitelik, e-posta sahipliği realm kilidi altında; hesap kilitten
+  sonra önbellek atlanarak veritabanından okunur; değer küçük harf ASCII. sky-account'un User Profile bekçisinden geçmez: kayma anında da SkyMail'in
   yazımları sürer (bırakılan adres hesaptan kalkar). Günlükte `sub` ve sonuç var, adres yok.
 - `skymail-service`'e Keycloak yönetim rolü verilmez.
 
 Entegrasyon testi (`tests/sky-club-email-contract.sh`, `tests/run-integration.sh` `spi` grubu)
 izni (401/403, rol geri alınınca eski token'ın reddi), her hata kodunu, `check`'in yazmamasını,
-eşzamanlı iki yazımda tek kazananı, koşullu silmeyi, sayfalı listeyi ve günlükte adres
-olmamasını gerçek Keycloak üzerinde doğrular.
+iki kişiye eşzamanlı iki yazımda tek kazananı, bir kişiye eşzamanlı silme ve yazımın yazımla
+bitmesini, koşullu silmeyi, keyset sayfalı listeyi ve günlükte adres olmamasını gerçek Keycloak
+üzerinde doğrular.
 
 ## sky-handoff API (SkyApp'ten web'e geçiş)
 

@@ -2,6 +2,10 @@ package com.skylab.clubemail;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,17 +88,45 @@ class ClubEmailRequestTest {
                 () -> ClubEmailRequest.removalAddress(null)).problem().code());
     }
 
+    // Reviewer P3: the body is read after the guard, and at most 1 KiB of it.
     @Test
-    void aPageStartsAtFirstAndHoldsAtMostFiveHundred() {
-        assertEquals(0, ClubEmailRequest.first(null));
-        assertEquals(200, ClubEmailRequest.first("200"));
+    void aBodyIsReadUpToOneKibibyte() {
+        String body = "{\"address\":\"ada@yildizskylab.com\"}";
+        assertEquals(body, ClubEmailRequest.readBody(stream(body)));
+        String exact = "{\"address\":\"" + "a".repeat(ClubEmailRequest.MAX_BODY_BYTES - 14) + "\"}";
+        assertEquals(ClubEmailRequest.MAX_BODY_BYTES, exact.length());
+        assertEquals(exact, ClubEmailRequest.readBody(stream(exact)));
+        assertEquals("", ClubEmailRequest.readBody(stream("")));
+        assertEquals("invalid_request", assertThrows(ClubEmailProblem.Raised.class,
+                () -> ClubEmailRequest.readBody(stream(exact + " "))).problem().code());
+        assertEquals("invalid_request", assertThrows(ClubEmailProblem.Raised.class,
+                () -> ClubEmailRequest.readBody(null)).problem().code());
+        InputStream broken = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("reset by peer");
+            }
+        };
+        assertEquals("invalid_request", assertThrows(ClubEmailProblem.Raised.class,
+                () -> ClubEmailRequest.readBody(broken)).problem().code());
+    }
+
+    private static InputStream stream(String body) {
+        return new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aPageStartsAfterASubAndHoldsAtMostFiveHundredAccounts() {
+        assertEquals("", ClubEmailRequest.after(null));
+        assertEquals("0b5a5d0e-1111-4111-8111-111111111111",
+                ClubEmailRequest.after("0b5a5d0e-1111-4111-8111-111111111111"));
+        for (String value : List.of("a\nb", "s".repeat(256))) {
+            assertEquals("invalid_request", assertThrows(ClubEmailProblem.Raised.class,
+                    () -> ClubEmailRequest.after(value), value).problem().code());
+        }
         assertEquals(100, ClubEmailRequest.max(null));
         assertEquals(1, ClubEmailRequest.max("1"));
         assertEquals(500, ClubEmailRequest.max("500"));
-        for (String value : List.of("-1", "x", "", "1.5", "99999999")) {
-            assertEquals("invalid_request", assertThrows(ClubEmailProblem.Raised.class,
-                    () -> ClubEmailRequest.first(value), value).problem().code());
-        }
         for (String value : List.of("0", "501", "-5", "ten")) {
             assertEquals("invalid_request", assertThrows(ClubEmailProblem.Raised.class,
                     () -> ClubEmailRequest.max(value), value).problem().code());

@@ -24,8 +24,8 @@
 #     writes exactly that, every admin event of the run is on place (profile is detached from place
 #     only: the realm scope keeps its mapper, the realm's default scopes and core keep profile) and
 #     grants no role to anyone; the client is confidential, standard flow only, PKCE S256,
-#     fullScopeAllowed off, front-channel logout off, redirect URI exactly Place's callback, no web
-#     origin; the secret is never printed; a second --check plans nothing and a second --apply
+#     fullScopeAllowed off, front-channel logout off, redirect URI exactly Place's callback, post
+#     logout redirect URIs exactly Place's frontend, no web origin; the secret is never printed; a second --check plans nothing and a second --apply
 #     writes nothing;
 #   - with place:moderator granted to ayse and place:admin to /UYELER/ETKINLIK the way the SKY LAB
 #     admin panel does it, a real authorization code flow with PKCE S256 and a nonce through the
@@ -37,9 +37,12 @@
 #     groups, no realm_access and no other client's roles; zeynep's come through her group; mehmet
 #     gets no school_email and no Place role; asking for the groups, microprofile-jwt or profile
 #     scope is refused; core's token (Evaluate) still has profile's claims and its school_email;
+#   - Place's logout (RP-initiated: the end-session endpoint with the login's ID token as
+#     id_token_hint) ends the person's session without asking and sends the browser back to Place's
+#     frontend; a post logout redirect URI elsewhere is refused;
 #   - an authorization request without PKCE, with the plain method, with response_type=token or
 #     with a foreign redirect URI is refused; so are the password and client_credentials grants;
-#   - drift (flags, PKCE, the redirect URIs, a web origin, both mappers, the two groups scopes,
+#   - drift (flags, PKCE, the redirect URIs, the post logout redirect URIs, a web origin, both mappers, the two groups scopes,
 #     profile attached back as an optional scope) is repaired; a groups mapper and a second
 #     school_email mapper on the client are PROBLEMs (exit 1) and are left as is; a User Profile
 #     without schoolEmail is a WARNING.
@@ -66,6 +69,7 @@ BASE_URL="http://127.0.0.1:$PORT"
 REALM=e-skylab
 CLIENT=place
 CALLBACK=https://place-api.yildizskylab.com/api/auth/eskylab/callback
+FRONTEND=https://place.yildizskylab.com
 CONTAINER=${PLACE_CLIENT_TEST_CONTAINER:-place-client-test-$$}
 ADMIN_PASSWORD=harness-admin-password
 PERSON_PASSWORD=harness-person-password
@@ -351,6 +355,7 @@ json_assert "$live" '.attributes["pkce.code.challenge.method"] == "S256"
   and .attributes["oauth2.device.authorization.grant.enabled"] == "false" and .attributes["oidc.ciba.grant.enabled"] == "false"
   and .attributes["standard.token.exchange.enabled"] == "false"' 'PKCE or the other grants are not the contract'
 json_assert "$live" '.redirectUris == [$c] and .webOrigins == []' 'the client URIs are not Place'"'"'s callback only' --arg c "$CALLBACK"
+json_assert "$live" '.attributes["post.logout.redirect.uris"] == ($f + "/*")' 'the post logout redirect URIs are not Place'"'"'s frontend' --arg f "$FRONTEND"
 json_assert "$live" '(.defaultClientScopes | index("groups") == null and index("profile") == null)
   and (.optionalClientScopes | index("microprofile-jwt") == null and index("profile") == null)
   and (.defaultClientScopes | index("basic") != null and index("roles") != null and index("email") != null)' 'the client scopes are not the contract'
@@ -388,6 +393,7 @@ sleep 1
 again=$(run_script --check) || { printf '%s\n' "$again" >&2; fail 'second --check failed'; }
 expect_line "$again" 'check: 0 change(s) pending, 0 warning(s), 0 problem(s)' 'second --check plans changes'
 expect_line "$again" "place: redirect URI exactly $CALLBACK" 'the redirect URI not recognised'
+expect_line "$again" "place: post logout redirect URI exactly $FRONTEND/*" 'the post logout redirect URI not recognised'
 expect_line "$again" 'place: mapper school-email unchanged' 'own school-email mapper not recognised'
 expect_line "$again" 'place: no default or optional scope writes group data or school_email' 'scopes not recognised'
 expect_line "$again" 'place: role place:admin held directly by 0 person(s); groups: none' 'role holders not reported'
@@ -448,6 +454,30 @@ for token in id_token access_token; do
 done
 printf '    mehmet id+access: no school_email, no Place role (Place refuses this login)\n'
 
+CURRENT_STAGE='logout back to Place (RP-initiated, id_token_hint)'
+response=$(code_flow_response zeynep)
+hint=$(jq -r .id_token <<<"$response")
+refresh=$(jq -r .refresh_token <<<"$response")
+# Elsewhere than Place's frontend: refused, and the session lives on.
+location=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -G "$BASE_URL/realms/$REALM/protocol/openid-connect/logout" \
+  --data-urlencode "id_token_hint=$hint" --data-urlencode "client_id=$CLIENT" \
+  --data-urlencode 'post_logout_redirect_uri=https://evil.example/')
+[[ $location != 302* ]] || fail "a foreign post logout redirect URI was accepted ($location)"
+location=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -G "$BASE_URL/realms/$REALM/protocol/openid-connect/logout" \
+  --data-urlencode "id_token_hint=$hint" --data-urlencode "client_id=$CLIENT" \
+  --data-urlencode "post_logout_redirect_uri=$FRONTEND/play")
+[[ $location == "302 $FRONTEND/play" ]] || fail "the logout did not go back to Place's frontend without asking ($location)"
+# The session is over: its refresh token is refused (the token goes to curl from a file, not argv).
+refresh_file=$(mktemp "${TMPDIR:-/tmp}/place-client-refresh.XXXXXX")
+printf '%s' "$refresh" >"$refresh_file"
+error=$(client_secret | curl -sS "$BASE_URL/realms/$REALM/protocol/openid-connect/token" \
+  --data-urlencode grant_type=refresh_token --data-urlencode "refresh_token@$refresh_file" \
+  --data-urlencode "client_id=$CLIENT" --data-urlencode 'client_secret@-' | jq -r '.error // "none"')
+rm -f "$refresh_file"
+[[ $error == invalid_grant ]] || fail "the session lived on after the logout (refresh: $error)"
+hint='' refresh=''
+printf '    logout: id_token_hint -> 302 %s/play without asking, the session ended (refresh invalid_grant); a foreign post logout URI refused\n' "$FRONTEND"
+
 CURRENT_STAGE='refused requests'
 for scope in 'openid groups' 'openid microprofile-jwt' 'openid profile'; do
   location=$(authorize_location response_type=code "scope=$scope" state=s nonce=n code_challenge=abcdefghijabcdefghijabcdefghijabcdefghij123 code_challenge_method=S256)
@@ -478,7 +508,7 @@ secret=''
 # ---------------------------------------------------------------------------------------------
 CURRENT_STAGE='drift repair'
 kcadm update "clients/$place" -r "$REALM" -s directAccessGrantsEnabled=true -s 'attributes."pkce.code.challenge.method"=' \
-  -s "redirectUris=[\"$CALLBACK\",\"http://localhost:8080/*\"]" -s 'webOrigins=["+"]' >/dev/null
+  -s "redirectUris=[\"$CALLBACK\",\"http://localhost:8080/*\"]" -s 'webOrigins=["+"]' -s 'attributes."post.logout.redirect.uris"=+' >/dev/null
 school_mapper=$(kcadm get "clients/$place/protocol-mappers/models" -r "$REALM" | jq -r '.[] | select(.name == "school-email") | .id')
 kcadm delete "clients/$place/protocol-mappers/models/$school_mapper" -r "$REALM" >/dev/null
 roles_mapper=$(kcadm get "clients/$place/protocol-mappers/models" -r "$REALM" | jq -r '.[] | select(.name == "place-roles") | .id')
@@ -493,19 +523,20 @@ grep -E 'would|check:' <<<"$drift" | sed 's/^/    /'
 expect_line "$drift" 'would update place flags' 'flag drift not found'
 expect_line "$drift" "would set the redirect URIs of place to exactly $CALLBACK (removing http://localhost:8080/*)" 'redirect drift not found'
 expect_line "$drift" 'would remove the web origins of place (+)' 'web origin drift not found'
+expect_line "$drift" "would set the post logout redirect URIs of place to exactly $FRONTEND/* (was +)" 'post logout redirect drift not found'
 expect_line "$drift" 'would add mapper school-email to place' 'the missing school-email mapper not found'
 expect_line "$drift" 'would repair mapper place-roles on place' 'place-roles drift not found'
 expect_line "$drift" 'would detach the default scope groups from place' 'the groups scope not found'
 expect_line "$drift" 'would detach the optional scope microprofile-jwt from place' 'microprofile-jwt not found'
 expect_line "$drift" 'would detach the optional scope profile from place (it writes school_email (oidc-usermodel-attribute-mapper)' 'profile as an optional scope not found'
-expect_line "$drift" 'check: 8 change(s) pending, 0 warning(s), 0 problem(s)' 'unexpected drift plan'
+expect_line "$drift" 'check: 9 change(s) pending, 0 warning(s), 0 problem(s)' 'unexpected drift plan'
 repair=$(run_script --apply) || { printf '%s\n' "$repair" >&2; fail 'drift --apply failed'; }
-expect_line "$repair" 'applied 8 change(s)' 'drift not repaired'
+expect_line "$repair" 'applied 9 change(s)' 'drift not repaired'
 again=$(run_script --check) || { printf '%s\n' "$again" >&2; fail 'post-repair --check failed'; }
 expect_line "$again" 'check: 0 change(s) pending' 'a repair did not hold'
 live=$(kcadm get "clients/$place" -r "$REALM")
 json_assert "$live" '(.directAccessGrantsEnabled | not) and .attributes["pkce.code.challenge.method"] == "S256" and .redirectUris == [$c]
-  and .webOrigins == [] and (.defaultClientScopes | index("groups") == null)
+  and .attributes["post.logout.redirect.uris"] == "https://place.yildizskylab.com/*" and .webOrigins == [] and (.defaultClientScopes | index("groups") == null)
   and (.optionalClientScopes | index("microprofile-jwt") == null and index("profile") == null)' \
   'the repair did not restore the contract' --arg c "$CALLBACK"
 payload=$(jwt_payload "$(code_flow_response ayse | jq -r .id_token)")

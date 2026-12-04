@@ -186,10 +186,10 @@ yayımlayacağını bir satırda söyler.
 
 | Değişken | Varsayılan | Production | Not |
 | --- | --- | --- | --- |
-| `KK_TO_RMQ_URL` | `localhost` | RabbitMQ'nun `sky-lab-production-events` ağındaki servis adı (Dokploy appName) | Ad "URL" ama değer yalnız ana makine adıdır; TLS'te sertifikanın SAN'ı bu addır ve her zaman doğrulanır |
+| `KK_TO_RMQ_URL` | `localhost` | RabbitMQ'nun olay ağındaki (`<events-network>`) servis adı (`<rabbitmq-service>`) | Ad "URL" ama değer yalnız ana makine adıdır; TLS'te sertifikanın SAN'ı bu addır ve her zaman doğrulanır |
 | `KK_TO_RMQ_PORT` | TLS kapalıyken `5672`, açıkken `5671` | Geçişten sonra `5671` (düz değer; KV'deki `5672` referansının yerine) | Boş değer ayarlanmamış sayılır; TLS açıkken `5672` (düz AMQP'nin portu) Keycloak'ı açmaz |
-| `KK_TO_RMQ_USERNAME` | `guest` | OpenBao'daki Keycloak ağacından referans (`kv/prod/keycloak/…`, SPEC §4.2): `keycloak_a` ya da `keycloak_b` | `_a`/`_b` dönüşümlü, pazar gecesi (SPEC §4.3) |
-| `KK_TO_RMQ_PASSWORD` | `guest` | Aynı ağaçtan referans | Kayda yazılmaz |
+| `KK_TO_RMQ_USERNAME` | `guest` | Sır deposu referansı (`<secret-store-reference>`) | Kullanıcı dönüşümlü olabilir; değer her zaman referanstan gelir |
+| `KK_TO_RMQ_PASSWORD` | `guest` | Sır deposu referansı (`<secret-store-reference>`) | Kayda yazılmaz |
 | `KK_TO_RMQ_VHOST` | `/` | `skylab` | |
 | `KK_TO_RMQ_EXCHANGE` | `amq.topic` | `keycloak.events` | Topolojiyi ops kurar; Keycloak kullanıcısında `configure` izni yok |
 | `KK_TO_RMQ_USE_TLS` | `false` | Geçişten sonra `true` | Yalnız `true` ya da `false` (boş: `false`); başka değer Keycloak'ı açmaz. Aşağıda "TLS (3.5.0)" |

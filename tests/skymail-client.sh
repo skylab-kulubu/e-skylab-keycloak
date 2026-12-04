@@ -17,7 +17,10 @@
 #     full scope, with skynotify:notifications:send, skynotify:access (the gate of SkyNotify's /v1,
 #     ortak-kutu tickets 19 and 35) and core's members:read (ortak-kutu ticket 11) in its role scope and
 #     its own club-email:write (ortak-kutu ticket 30, the sky-club-email provider), none granted yet;
-#     neither secret appears in the output;
+#     and skymail-exchange-worker (SkyMail's Exchange worker, e-skylab ADR 0104), client credentials
+#     only and without full scope, with skymail's skymail:exchange (created by the run, a service
+#     accounts' role, not a Privileged one) in its role scope and nothing else, not granted yet; no
+#     secret appears in the output;
 #   - the core-roles operator step seeds skymail:use and skymail:manage to /UYELER/YK and skymail:read
 #     to /UYELER/DK alone, never to /ADMIN; a real login of the YK member through skymail then carries
 #     aud skymail, resource_access with skymail's two roles alone, no realm_access and no groups, and
@@ -27,10 +30,14 @@
 #     skymail-service, aud skynotify and core, skynotify:access, skynotify:notifications:send,
 #     members:read of core and its own club-email:write alone (tests/core-service-roles.sh checks
 #     members:read and club-email:write are held by nobody else; tests/sky-club-email-contract.sh uses
-#     the token), and its service account holds no realm-management role;
+#     the token), and its service account holds no realm-management role; skymail-exchange-worker's
+#     token carries azp and client_id skymail-exchange-worker, aud skymail, resource_access exactly
+#     skymail's skymail:exchange and no realm_access (what skymail-backend's Application permission on
+#     GET /v1/exchange-commands/{id} reads), its service account holds that role alone and no
+#     realm-management role, and nobody else holds it;
 #   - SkyNotify's old names (a client skymail-seed, a role of skymail that is not SkyMail's) make the
 #     skymail step leave everything alone with a WARNING and write nothing;
-#   - the skymail operator step (the sandbox path) makes both clients from nothing: its dry run writes
+#   - the skymail operator step (the sandbox path) makes the three clients from nothing: its dry run writes
 #     nothing, its real run makes, seeds and grants everything without a WARNING, a second run changes
 #     nothing (no admin event) and its dry run plans nothing.
 # tests/check-app-assignments-drift.sh covers the drift alarm's view of the three roles (seeded on YK
@@ -53,6 +60,11 @@ SM_SKYNOTIFY_ROLES='["skynotify:access","skynotify:notifications:send"]'
 SM_MEMBERS_ROLE=members:read
 # Its own Application permission for the sky-club-email provider (ortak-kutu ticket 30).
 SM_CLUB_ROLE=club-email:write
+# SkyMail's Exchange worker (e-skylab ADR 0104): skymail's skymail:exchange, its service account's only
+# (skymail-backend's GET /v1/exchange-commands/{id}).
+SM_WORKER_CLIENT=skymail-exchange-worker
+SM_WORKER_ACCOUNT=service-account-skymail-exchange-worker
+SM_EXCHANGE_ROLE=skymail:exchange
 
 # The skymail roles a group holds directly, sorted JSON array.
 sm_group_roles() {
@@ -122,12 +134,55 @@ sm_assert_service_client() {
     "the role scope of $SM_SERVICE_CLIENT is not exactly skynotify/$SM_ACCESS_ROLE, skynotify/$SM_NOTIFY_ROLE and core/$SM_MEMBERS_ROLE" --argjson n "$SM_SKYNOTIFY_ROLES" --arg m "$SM_MEMBERS_ROLE"
 }
 
+# The Exchange worker's contract: the skymail-service shape, and skymail/skymail:exchange alone in its
+# role scope.
+sm_assert_worker_client() {
+  local uuid
+  uuid=$(lca_client_uuid "$SM_WORKER_CLIENT")
+  [[ -n $uuid ]] || fail "the client $SM_WORKER_CLIENT does not exist"
+  json_assert "$(kcadm get "clients/$uuid" -r "$V2_REALM" -c)" \
+    '.enabled == true and .publicClient == false and .bearerOnly == false and .clientAuthenticatorType == "client-secret" and .serviceAccountsEnabled == true and .standardFlowEnabled == false and .implicitFlowEnabled == false and .directAccessGrantsEnabled == false and .fullScopeAllowed == false and .consentRequired == false and ((.redirectUris // []) | length == 0) and ((.webOrigins // []) | length == 0) and ((.attributes // {})["oauth2.device.authorization.grant.enabled"] == "false") and ((.attributes // {})["oidc.ciba.grant.enabled"] == "false") and ((.attributes // {})["standard.token.exchange.enabled"] == "false")' \
+    "the client $SM_WORKER_CLIENT is not a confidential client-credentials-only client without full scope"
+  json_assert "$(kcadm get "clients/$uuid/service-account-user" -r "$V2_REALM" -c)" '.username == $a' \
+    "the client $SM_WORKER_CLIENT has no service account $SM_WORKER_ACCOUNT" --arg a "$SM_WORKER_ACCOUNT"
+  json_assert "$(kcadm get "clients/$uuid/scope-mappings" -r "$V2_REALM" -c)" \
+    '((.realmMappings // []) | length) == 0 and ((.clientMappings // {}) | keys) == ["skymail"] and ([.clientMappings.skymail.mappings[].name] == [$r])' \
+    "the role scope of $SM_WORKER_CLIENT is not exactly skymail/$SM_EXCHANGE_ROLE" --arg r "$SM_EXCHANGE_ROLE"
+  json_assert "$(kcadm get "clients/$uuid/default-client-scopes" -r "$V2_REALM" -c)" '[.[].name] | index("roles") != null' \
+    "the client $SM_WORKER_CLIENT lacks the default client scope roles (no resource_access, no aud skymail)"
+}
+
+# skymail:exchange on skymail: its description, not a composite.
+sm_assert_exchange_role() {
+  json_assert "$(kcadm get "clients/$(lca_client_uuid "$SM_CLIENT")/roles/$SM_EXCHANGE_ROLE" -r "$V2_REALM" -c)" \
+    '.composite == false and (.description | startswith("SkyMail: Exchange işçisi")) and (.description | test("ADR 0104"))' \
+    "$SM_EXCHANGE_ROLE was created without its description or as a composite"
+}
+
+# The Exchange worker's client-credentials token is what skymail-backend's Application permission
+# reads; its service account holds skymail:exchange alone, no realm-management role, and nobody else
+# holds the role (csr_held_by_service_account_only: no other user, group, composite or default role).
+sm_assert_worker_token() {
+  local account_id
+  csr_service_token "$SM_WORKER_CLIENT"
+  json_assert "$CSR_PAYLOAD" \
+    '.azp == $c and .client_id == $c and ((.aud // []) | if type == "array" then . else [.] end | index("skymail")) != null and ((.resource_access // {}) | keys) == ["skymail"] and .resource_access.skymail.roles == [$r] and (has("realm_access") | not)' \
+    "the $SM_WORKER_CLIENT token is not azp and client_id $SM_WORKER_CLIENT, aud skymail with $SM_EXCHANGE_ROLE of skymail alone" --arg c "$SM_WORKER_CLIENT" --arg r "$SM_EXCHANGE_ROLE"
+  account_id=$(kcadm get "clients/$(lca_client_uuid "$SM_WORKER_CLIENT")/service-account-user" -r "$V2_REALM" -c | jq -r .id)
+  json_assert "$(kcadm get "users/$account_id/role-mappings" -r "$V2_REALM" -c)" \
+    '((.clientMappings // {}) | keys) == ["skymail"] and ([(.clientMappings.skymail.mappings // [])[].name] == [$r])' \
+    "$SM_WORKER_ACCOUNT holds another client role than skymail/$SM_EXCHANGE_ROLE" --arg r "$SM_EXCHANGE_ROLE"
+  json_assert "$(kcadm get "users/$account_id/role-mappings/clients/$(lca_client_uuid realm-management)/composite" -r "$V2_REALM" -c)" \
+    'length == 0' "$SM_WORKER_ACCOUNT holds a realm-management role"
+  csr_held_by_service_account_only "$SM_EXCHANGE_ROLE" "$SM_CLIENT" "$SM_WORKER_ACCOUNT"
+}
+
 stage_skymail_after_first_reconciliation() {
   CURRENT_STAGE='SkyMail: the login client, its roles and its service client made by the first reconciliation'
   local log="$TEST_STATE_DIR/reconcile-first.log" roles path secret client
   grep -Fq "[reconcile] SkyNotify's old client names in realm $V2_REALM: none (verified)" "$log" \
     || fail 'the first reconciliation did not check the old SkyNotify names'
-  for client in "$SM_CLIENT" "$SM_SERVICE_CLIENT"; do
+  for client in "$SM_CLIENT" "$SM_SERVICE_CLIENT" "$SM_WORKER_CLIENT"; do
     grep -Fq "[reconcile] client $client: created" "$log" || fail "the first reconciliation did not create the client $client"
   done
   grep -Fq "[reconcile] client $SM_CLIENT addresses ($SM_ORIGIN): updated (" "$log" \
@@ -138,8 +193,11 @@ stage_skymail_after_first_reconciliation() {
   grep -Fq "[reconcile] WARNING: skymail roles not yet granted to the Privileged groups: skymail:use skymail:manage skymail:read" "$log" \
     || fail 'the first reconciliation did not report the unseeded skymail roles'
   roles=$(kcadm get "clients/$(lca_client_uuid "$SM_CLIENT")/roles" -r "$V2_REALM" -q briefRepresentation=false -c)
-  json_assert "$roles" '([.[].name] | sort) == $want and all(.[]; .composite == false and (.description | startswith("SkyMail: ")) and (.description | test("ADR 0100")))' \
-    "the roles of $SM_CLIENT are not exactly its three with their descriptions" --argjson want "$SM_ROLES"
+  # Its three Privileged roles and the Exchange worker's service role skymail:exchange.
+  json_assert "$roles" '([.[] | select(.name != $x) | .name] | sort) == $want and all(.[] | select(.name != $x); .composite == false and (.description | startswith("SkyMail: ")) and (.description | test("ADR 0100")))' \
+    "the roles of $SM_CLIENT are not exactly its three with their descriptions" --argjson want "$SM_ROLES" --arg x "$SM_EXCHANGE_ROLE"
+  json_assert "$roles" '[.[].name] | index($x) != null' "the first reconciliation did not create $SM_EXCHANGE_ROLE on $SM_CLIENT" --arg x "$SM_EXCHANGE_ROLE"
+  sm_assert_exchange_role
   for path in /ADMIN /UYELER/YK; do
     [[ $(sm_group_roles "$path") == '[]' ]] || fail "the reconciler identity granted a skymail role to $path"
   done
@@ -161,7 +219,19 @@ stage_skymail_after_first_reconciliation() {
     || fail "the first reconciliation did not create $SM_CLUB_ROLE on $SM_SERVICE_CLIENT"
   grep -Fq "[reconcile] WARNING: $SM_CLUB_ROLE is not yet granted to service account $SM_SERVICE_ACCOUNT by the operator step" "$log" \
     || fail "the first reconciliation did not report $SM_CLUB_ROLE for $SM_SERVICE_ACCOUNT"
-  for client in "$SM_CLIENT" "$SM_SERVICE_CLIENT"; do
+  # The Exchange worker: skymail:exchange made on skymail, mapped into its role scope, held by nobody.
+  sm_assert_worker_client
+  grep -Fq "[reconcile] client role $SM_EXCHANGE_ROLE of $SM_CLIENT: created" "$log" \
+    || fail "the first reconciliation did not create $SM_EXCHANGE_ROLE on $SM_CLIENT"
+  grep -Fq "[reconcile] role scope of $SM_WORKER_CLIENT: updated (+$SM_CLIENT/$SM_EXCHANGE_ROLE; fullScopeAllowed is false)" "$log" \
+    || fail "the first reconciliation did not map $SM_EXCHANGE_ROLE into the role scope of $SM_WORKER_CLIENT"
+  grep -Fq "[reconcile] WARNING: $SM_EXCHANGE_ROLE is not yet granted to service account $SM_WORKER_ACCOUNT by the operator step" "$log" \
+    || fail "the first reconciliation did not report $SM_EXCHANGE_ROLE for $SM_WORKER_ACCOUNT"
+  json_assert "$(kcadm get "clients/$(lca_client_uuid "$SM_CLIENT")/roles/$SM_EXCHANGE_ROLE/users" -r "$V2_REALM" -c)" 'length == 0' \
+    "a user holds $SM_EXCHANGE_ROLE after the first reconciliation"
+  json_assert "$(kcadm get "clients/$(lca_client_uuid "$SM_CLIENT")/roles/$SM_EXCHANGE_ROLE/groups" -r "$V2_REALM" -c)" 'length == 0' \
+    "a group holds $SM_EXCHANGE_ROLE after the first reconciliation"
+  for client in "$SM_CLIENT" "$SM_SERVICE_CLIENT" "$SM_WORKER_CLIENT"; do
     secret=$(sm_secret "$client")
     [[ -n $secret ]] || fail "Keycloak generated no client secret for $client"
     ! grep -Fq -- "$secret" "$log" || fail "the first reconciliation printed the client secret of $client"
@@ -221,6 +291,9 @@ stage_skymail_after_operator_steps() {
   json_assert "$(kcadm get "users/$account_id/role-mappings/clients/$(lca_client_uuid realm-management)/composite" -r "$V2_REALM" -c)" \
     'length == 0' "$SM_SERVICE_ACCOUNT holds a realm-management role"
 
+  CURRENT_STAGE='SkyMail: the Exchange worker token carries skymail:exchange of skymail alone'
+  sm_assert_worker_token
+
   CURRENT_STAGE='SkyMail: SkyNotify'"'"'s old names stop the skymail step'
   seed_uuid=$(kcadm create clients -r "$V2_REALM" -s clientId=skymail-seed -s publicClient=false -i)
   before=$(csr_newest_event)
@@ -251,6 +324,7 @@ stage_skymail_after_operator_steps() {
   service_uuid=$(lca_client_uuid "$SM_SERVICE_CLIENT")
   kcadm delete "clients/$skymail_uuid" -r "$V2_REALM" >/dev/null
   kcadm delete "clients/$service_uuid" -r "$V2_REALM" >/dev/null
+  kcadm delete "clients/$(lca_client_uuid "$SM_WORKER_CLIENT")" -r "$V2_REALM" >/dev/null
   # DK as production has it, for the seeding of skymail:read (DK alone).
   dk_id=$(kcadm create "groups/$(cr_group_id /UYELER)/children" -r "$V2_REALM" -s name=DK -i)
   before=$(csr_newest_event)
@@ -258,11 +332,13 @@ stage_skymail_after_operator_steps() {
   csr_expect_lines "$output" 'the dry run of the skymail step' \
     '[reconcile] would kcadm create clients (-s clientId=skymail ' \
     '[reconcile] would kcadm create clients (-s clientId=skymail-service ' \
+    '[reconcile] would kcadm create clients (-s clientId=skymail-exchange-worker ' \
     "[reconcile] client $SM_CLIENT: created" \
     "[reconcile] client $SM_SERVICE_CLIENT: created" \
+    "[reconcile] client $SM_WORKER_CLIENT: created" \
     'SkyMail clients and roles are checked; nothing was written ('
   [[ $(csr_events_since "$before") == 0 ]] || fail 'the dry run of the skymail step wrote something'
-  [[ -z $(lca_client_uuid "$SM_CLIENT") && -z $(lca_client_uuid "$SM_SERVICE_CLIENT") ]] \
+  [[ -z $(lca_client_uuid "$SM_CLIENT") && -z $(lca_client_uuid "$SM_SERVICE_CLIENT") && -z $(lca_client_uuid "$SM_WORKER_CLIENT") ]] \
     || fail 'the dry run of the skymail step made a client'
   output=$(sm_operator) || { printf '%s\n' "$output" >&2; fail 'the skymail step failed'; }
   csr_expect_lines "$output" 'the skymail step' \
@@ -282,25 +358,36 @@ stage_skymail_after_operator_steps() {
     "[reconcile] client role $SM_CLUB_ROLE of $SM_SERVICE_CLIENT: created" \
     "[reconcile] service account $SM_SERVICE_ACCOUNT: $SM_CLUB_ROLE granted" \
     "[reconcile] client role $SM_CLUB_ROLE of $SM_SERVICE_CLIENT: grant recorded (skylab.granted-service-accounts=" \
-    '[reconcile] applied 9 grant change(s)'
+    "[reconcile] client $SM_WORKER_CLIENT: created" \
+    "[reconcile] client role $SM_EXCHANGE_ROLE of $SM_CLIENT: created" \
+    "[reconcile] role scope of $SM_WORKER_CLIENT: updated (+$SM_CLIENT/$SM_EXCHANGE_ROLE; fullScopeAllowed is false)" \
+    "[reconcile] service account $SM_WORKER_ACCOUNT: $SM_EXCHANGE_ROLE granted" \
+    "[reconcile] client role $SM_EXCHANGE_ROLE of $SM_CLIENT: grant recorded (skylab.granted-service-accounts=" \
+    '[reconcile] applied 13 grant change(s)'
   ! grep -Fq WARNING <<<"$output" || { printf '%s\n' "$output" >&2; fail 'the skymail step warned'; }
-  for role in "$(sm_secret "$SM_CLIENT")" "$(sm_secret "$SM_SERVICE_CLIENT")"; do
+  for role in "$(sm_secret "$SM_CLIENT")" "$(sm_secret "$SM_SERVICE_CLIENT")" "$(sm_secret "$SM_WORKER_CLIENT")"; do
     [[ -n $role ]] || fail 'a SkyMail client has no secret after the skymail step'
     ! grep -Fq -- "$role" <<<"$output" || fail 'the skymail step printed a client secret'
   done
   sm_assert_login_client
   sm_assert_service_client
+  sm_assert_worker_client
+  sm_assert_exchange_role
   [[ $(sm_group_roles /UYELER/YK) == "$SM_YK_ROLES" ]] || fail "the skymail step did not give /UYELER/YK skymail:use and skymail:manage"
   [[ $(sm_group_roles /UYELER/DK) == '["skymail:read"]' ]] || fail "the skymail step did not give /UYELER/DK skymail:read alone"
   csr_service_token "$SM_SERVICE_CLIENT"
   json_assert "$CSR_PAYLOAD" '(.resource_access.skynotify.roles | sort) == $n and .resource_access.core.roles == [$m] and .resource_access[$c].roles == [$w]' \
     "the $SM_SERVICE_CLIENT token made by the skymail step lacks $SM_ACCESS_ROLE, $SM_NOTIFY_ROLE, $SM_MEMBERS_ROLE or $SM_CLUB_ROLE" --argjson n "$SM_SKYNOTIFY_ROLES" --arg m "$SM_MEMBERS_ROLE" --arg c "$SM_SERVICE_CLIENT" --arg w "$SM_CLUB_ROLE"
+  sm_assert_worker_token
   kcadm delete "groups/$dk_id" -r "$V2_REALM" >/dev/null
   before=$(csr_newest_event)
   output=$(sm_operator) || { printf '%s\n' "$output" >&2; fail 'the second skymail step failed'; }
   csr_expect_lines "$output" 'the second skymail step' '[reconcile] applied 0 grant change(s)' \
     "[reconcile] client $SM_CLIENT: unchanged" "[reconcile] client $SM_SERVICE_CLIENT: unchanged" \
-    "[reconcile] Privileged roles of $SM_CLIENT (3): unchanged"
+    "[reconcile] client $SM_WORKER_CLIENT: unchanged" \
+    "[reconcile] Privileged roles of $SM_CLIENT (3): unchanged" \
+    "[reconcile] role scope of $SM_WORKER_CLIENT: unchanged ($SM_CLIENT/$SM_EXCHANGE_ROLE is mapped)" \
+    "[reconcile] service account $SM_WORKER_ACCOUNT: $SM_EXCHANGE_ROLE unchanged (held)"
   # (A NOTE names the other SkyNotify roles core's service account holds: the step manages only the
   # lines that name skymail-service, core's among them.)
   ! grep -Eq 'granted$|grant recorded|WARNING|updated|created|seeded once to' <<<"$output" \

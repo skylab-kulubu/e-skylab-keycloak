@@ -95,6 +95,7 @@ class RabbitMqPublisherTest {
         assertTrue(tookMillis < 200, "ten offers to a stuck broker took " + tookMillis + " ms");
         assertEquals(3, publisher.queued());
         assertEquals(7, publisher.dropped());
+        assertEquals(7, publisher.dropped(RabbitMqPublisher.Drop.QUEUE_FULL));
     }
 
     @Test
@@ -125,6 +126,7 @@ class RabbitMqPublisherTest {
         publisher.offer(message("while-blocked"));
         await(() -> publisher.dropped() == 1);
         assertEquals(1, published.size());
+        assertEquals(1, publisher.dropped(RabbitMqPublisher.Drop.BLOCKED));
 
         unblockedCallback.get().handle();
         publisher.offer(message("after"));
@@ -174,6 +176,7 @@ class RabbitMqPublisherTest {
         publisher.offer(message("fails"));
         await(() -> publisher.dropped() == 1);
         assertTrue(calls.contains("close"));
+        assertEquals(1, publisher.dropped(RabbitMqPublisher.Drop.PUBLISH_FAILED));
 
         failPublish = false;
         now.addAndGet(RabbitMqPublisher.RETRY_MILLIS);
@@ -195,6 +198,7 @@ class RabbitMqPublisherTest {
         assertEquals(0, publisher.dropped());
         publisher.offer(message("after-stop"));
         assertEquals(1, publisher.dropped());
+        assertEquals(1, publisher.dropped(RabbitMqPublisher.Drop.STOPPING));
     }
 
     @Test

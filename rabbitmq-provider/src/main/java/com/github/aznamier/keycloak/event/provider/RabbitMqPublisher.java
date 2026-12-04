@@ -9,14 +9,16 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.LongSupplier;
 
 /**
  * The one thread that talks to the broker. A Keycloak request only hands its events to a bounded
  * queue ({@link #offer}) and never waits for RabbitMQ: a broker that is down, unreachable, slow or
  * blocked by a resource alarm costs the person signing up or signing in nothing. When the queue is
- * full, the broker blocked or the connection gone, the event is dropped with a WARN line and counted;
- * core's periodic user sync (every 5 minutes) closes the gap (ADR-0071, deviations 4 and 12). The
+ * full, the broker blocked or the connection gone, the event is dropped with a WARN line and counted
+ * by reason ({@link Drop}; Keycloak's metrics carry the counts, {@link RabbitMqMetrics}); core's
+ * periodic user sync (every 5 minutes) closes the gap (ADR-0071, deviations 4 and 12). The
  * thread holds one connection and one channel, opens them again after a failure (not sooner than
  * {@link #RETRY_MILLIS}) and, when Keycloak stops, publishes what is queued for at most
  * {@link #DRAIN_MILLIS}.
@@ -33,6 +35,26 @@ final class RabbitMqPublisher implements AutoCloseable {
         Connection open() throws Exception;
     }
 
+    /** Why an event was dropped: the metric's reason, a fixed word (never an event or a person). */
+    enum Drop {
+        /** The bounded queue was full. */
+        QUEUE_FULL("queue_full"),
+        /** The broker blocks publishing (a resource alarm, connection.blocked). */
+        BLOCKED("blocked"),
+        /** No connection to the broker (down, unreachable, or inside the retry pause). */
+        NO_CONNECTION("no_connection"),
+        /** basicPublish failed. */
+        PUBLISH_FAILED("publish_failed"),
+        /** Keycloak was stopping: offered after the stop, or still queued when the drain ended. */
+        STOPPING("stopping");
+
+        final String tag;
+
+        Drop(String tag) {
+            this.tag = tag;
+        }
+    }
+
     static final int CAPACITY = 1000;
     static final long RETRY_MILLIS = 5_000;
     static final long DRAIN_MILLIS = 2_000;
@@ -46,6 +68,7 @@ final class RabbitMqPublisher implements AutoCloseable {
     private final BlockingQueue<Message> queue;
     private final Thread thread;
     private final AtomicLong dropped = new AtomicLong();
+    private final AtomicLongArray droppedBy = new AtomicLongArray(Drop.values().length);
     private final AtomicLong published = new AtomicLong();
     private volatile boolean blocked;
     private volatile boolean closing;
@@ -74,14 +97,18 @@ final class RabbitMqPublisher implements AutoCloseable {
     /** Never blocks: the message is queued, or dropped and counted. */
     void offer(Message message) {
         if (closing) {
-            drop(message, "Keycloak is stopping");
+            drop(message, Drop.STOPPING, "Keycloak is stopping");
         } else if (!queue.offer(message)) {
-            drop(message, "the queue of " + (queue.size() + queue.remainingCapacity()) + " events is full");
+            drop(message, Drop.QUEUE_FULL, "the queue of " + (queue.size() + queue.remainingCapacity()) + " events is full");
         }
     }
 
     long dropped() {
         return dropped.get();
+    }
+
+    long dropped(Drop reason) {
+        return droppedBy.get(reason.ordinal());
     }
 
     long published() {
@@ -109,7 +136,7 @@ final class RabbitMqPublisher implements AutoCloseable {
             }
         }
         while (queue.poll() instanceof Message left) {
-            drop(left, "Keycloak stopped before it was published");
+            drop(left, Drop.STOPPING, "Keycloak stopped before it was published");
         }
         closeChannel();
         closeConnection();
@@ -119,7 +146,7 @@ final class RabbitMqPublisher implements AutoCloseable {
         if (blocked) {
             Connection current = connection;
             if (current != null && current.isOpen()) {
-                drop(message, "the broker blocks publishing (a resource alarm)");
+                drop(message, Drop.BLOCKED, "the broker blocks publishing (a resource alarm)");
                 return;
             }
             // The blocked connection is gone (the broker restarted to clear its alarm, the network
@@ -128,7 +155,7 @@ final class RabbitMqPublisher implements AutoCloseable {
         }
         Channel current = channel();
         if (current == null) {
-            drop(message, "no connection to the broker");
+            drop(message, Drop.NO_CONNECTION, "no connection to the broker");
             return;
         }
         try {
@@ -139,7 +166,7 @@ final class RabbitMqPublisher implements AutoCloseable {
             LOG.debug("keycloak-to-rabbitmq publish failed", exception);
             closeChannel();
             retryAt = clock.getAsLong() + RETRY_MILLIS;
-            drop(message, "publishing failed (" + exception.getClass().getSimpleName() + ")");
+            drop(message, Drop.PUBLISH_FAILED, "publishing failed (" + exception.getClass().getSimpleName() + ")");
         }
     }
 
@@ -187,7 +214,8 @@ final class RabbitMqPublisher implements AutoCloseable {
         }
     }
 
-    private synchronized void drop(Message message, String why) {
+    private synchronized void drop(Message message, Drop reason, String why) {
+        droppedBy.incrementAndGet(reason.ordinal());
         long total = dropped.incrementAndGet();
         long now = clock.getAsLong();
         // The first drop of each reason, then at most one line a minute.

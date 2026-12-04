@@ -45,8 +45,7 @@ UPDATE USER admin olayı bırakır. Koşulu tutmayanlar yalnız sayılır (`noOb
 `invalidSchoolEmail`, `taken`); `--skipped-list` onları `0600` izinli yeni bir dosyaya yazar.
 Varsayılan kuru koşu, `--apply`; `--realm` yalnız `e-skylab` ya da `e-skylab-sandbox`; kcadm
 prompt düzeni ya da `--kcadm-config`. Seçim kodu betiğin içindedir ve imajın JDK'sı ile
-derlenir; imaj yayını gerekmez. sky_lab_genel'deki `ops/wizards/eskylab-missing-primary-wizard.sh`
-production sunucusunda koşar. Harness `tests/fill-missing-primary-from-school.sh` tek başına
+derlenir; imaj yayını gerekmez. Production sunucusunda operatör sihirbazıyla koşar. Harness `tests/fill-missing-primary-from-school.sh` tek başına
 çalışır.
 
 ## İlk YTÜ girişi ve broker akışları
@@ -148,8 +147,7 @@ kaydeder ve açar, `off` kapatır (geri dönüş), varsayılan `keep` dokunmaz. 
 ## Bu cihazda oturumum açık kalsın mı? (SPI 1.19.0)
 
 SPI 1.19.0'dan sonra her YTÜ girişinin sonunda "Bu cihazda oturumum açık kalsın mı?" sorusu çıkar
-(Microsoft'un federasyonlu girişten sonraki "Stay signed in?" sorusunun karşılığı, Yusuf'un
-2026-10-12 kararı). [Evet, açık kalsın] oturumu beni-hatırla oturumu yapar (realm'in beni-hatırla
+(Microsoft'un federasyonlu girişten sonraki "Stay signed in?" sorusunun karşılığı). [Evet, açık kalsın] oturumu beni-hatırla oturumu yapar (realm'in beni-hatırla
 süreleri, kalıcı çerez); [Hayır] olağan oturum bırakır, tarayıcı kapanınca biter. Sayfa ortak
 bilgisayarda Hayır'ı seçmeyi söyler ve beni-hatırla sürelerini realm'den gün olarak yazar. YTÜ
 düğmesi IdP'ye giden bir bağlantıdır: parola formundaki "Beni hatırla" kutusu oraya taşınmaz, bağlı
@@ -201,7 +199,7 @@ kod hesabın birincil e-postasına (birincili olmayan YTÜ hesabında okul adres
 tanımlayıcı yazılmış olursa olsun (parolalı girişin `LoginIdentifiers` kuralı). Adres sayfası her
 girdide aynıdır; hiçbir hesaba çıkmayan, iki kişiye çıkan ya da kapalı bir hesaba çıkan girdi de aynı
 kod sayfasını ve hiç postalanmayan bir kodu alır, posta istekten sonra arka planda gider (yanıt süresi
-aynı). Kod 6 hane (Yusuf, 2026-10-16; önceki 8 hane kararının yerine), 10 dakika, 5 yanlışta ölür, tek kullanım, yalnız isteyen giriş oturumunda (tarayıcı
+aynı). Kod 6 hane, 10 dakika, 5 yanlışta ölür, tek kullanım, yalnız isteyen giriş oturumunda (tarayıcı
 ve sekme) çalışır, yalnız tuzlu özeti saklanır (`LoginCodes`, Hesap Merkezi'nin koduyla ortak
 `SingleUseCodes`); yeni kod eskisini geçersiz kılar, "yeniden gönder" 60 saniye sonra açılır.
 SPI 1.22.1'e geçişte önceki sürümden kalan 8 haneli kodlar kabul edilmez; kişi "Kodu yeniden gönder"

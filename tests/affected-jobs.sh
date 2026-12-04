@@ -40,6 +40,7 @@ STATIC_SCRIPTS=(
   tests/check-site-editor-grants-team.sh
   tests/check-app-assignments.sh
   tests/check-app-assignments-drift.sh
+  tests/check-role-descriptions.sh
 )
 
 # The whole suite: job, then the tests/ scripts its steps run (less STATIC_SCRIPTS).

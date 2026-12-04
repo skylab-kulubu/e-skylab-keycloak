@@ -447,6 +447,10 @@ stage_admin_panel_exchange_claims() {
   member=$(ap_person "$AP_MEMBER_USER" "$AP_TEAM_PATH")
   # The people are what they stand for, or the proof below would be vacuous.
   json_assert "$(ap_effective_roles "$privileged" core)" 'length > 0' 'the Privileged person holds no core role'
+  # The News roles (icerik-platformu ticket 06): YK's through the core-roles seed; the Leader holds no
+  # core role at all (checked below), so neither of them.
+  json_assert "$(ap_effective_roles "$privileged" core)" 'index("news:approve") != null and index("news:manage") != null' \
+    'the Privileged person (YK) does not hold news:approve and news:manage'
   [[ $(ap_effective_roles "$privileged" forms) == "[\"$AP_FORMS_CHECKED_ROLE\"]" ]] \
     || fail "the Privileged person does not hold exactly $AP_FORMS_CHECKED_ROLE of forms"
   for person in "$privileged" "$leader"; do

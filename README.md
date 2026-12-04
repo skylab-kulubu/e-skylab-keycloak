@@ -678,6 +678,23 @@ sky_lab_genel'deki admin-token-authz spec'inin sözleşme tablosudur (runbook §
 `competition:manage`, `competitor:manage`'ın yeni adıdır (ADR-0068; geçişte core ikisini eşdeğer
 okur): Privileged gruplara değil, operatör koşusunda eski rolün o an bulunduğu her yere (gruplar,
 kullanıcılar, kompozit roller, rol kapsamları) bir kez verilir; eski rol silinmez (runbook §19.1).
+Haber rolleri `news:approve` (haber onayı: onaylar, geri gönderir, reddeder, yüzeyi daraltır, öne
+çıkarır) ve `news:manage` (her ekibin ve kulübün haberini yazar, arşivler, geri getirir) aynı listede
+yazma rolleridir: yalnız `ADMIN` ve `YK`'ya bir kez tohumlanır; DK'ya (ADR-0077) ve Leader gruplarına
+verilmez (liderin haber hakkı core'un liderlik cevabından gelir; e-skylab ADR 0099, runbook §19).
+
+core'un haber yayıncısı `core-news-publisher` (e-skylab ADR 0099): core onaylanan haberi inscribed'ın
+`news` koleksiyonuna bu istemcinin client-credentials token'ıyla yazar; inscribed'ın `news` yazma kuralı
+`azp`'yi bu istemciye daraltır. Gizli, yalnız client credentials, `fullScopeAllowed=false`; kendi
+rolleri `content:read` ve `content:write`; tek mapper `inscribed-roles` (rolleri düz `roles` claim'ine,
+yalnız access token ve introspection); varsayılan kapsamlar tam olarak `basic` ve `skycms-audience`
+(Keycloak'ın eklediği `service_account` tolere edilir), isteğe bağlı kapsam yok. Token: `azp` =
+`client_id` = `core-news-publisher`, `aud` yalnız `skycms`, `roles` = `content:read`, `content:write`,
+`resource_access` ve `realm_access` yok. İstemciyi tam uzlaştırma kurar; rolleri servis hesabına
+operatörün `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) ikisini birden
+`KEYCLOAK_RECONCILE_ONLY=news-publisher` operatör adımı yapar (kuru koşusu
+`KEYCLOAK_RECONCILE_CHECK=true`). Sırrı Keycloak üretir, uzlaştırıcı okumaz; OpenBao'ya taşıma ve
+rotator kaydı operatör adımıdır (runbook §20.3).
 
 core'un servis rollerini (`media:attach`: ADR-0052, Forms'un core'a Media bağlaması ve anonim form
 yüklemesi; `ticket:forms`: Forms'un cevap bildirimi, core `docs/form-response-tickets.md`; `url:forms`:
@@ -706,7 +723,7 @@ Aynı adım SkyNotify'ın servis hesabına (`skynotify-backend`) core'un `audien
 haber ve duyuru kitlesi), `communication-preferences:read` rolünü (core #256, kimin takip
 edilebileceği) ve `consent:audience:read` rolünü (rıza kaydının davet ve tanıtım kitlesi, runbook §20.2) ile `realm-management`'ın `view-users` ve `view-clients` rollerini (Admin REST'ten kişi okuma; production'da 2026-09-23'ten beri elle verilmişti), core'un servis hesabına SkyNotify'ın `skynotify:access`, `skynotify:mails:send`,
 `skynotify:lists:read`, `skynotify:lists:write`, `skynotify:notifications:send` (skynotify-backend #79, `POST /v1/notifications`;
-yalnız `service-account-core`) ve `skynotify:tracking:withdraw` (skynotify-backend #75, takibi
+yalnız `service-account-core` ve SkyMail'in `service-account-skymail-service`'i, ADR 0100) ve `skynotify:tracking:withdraw` (skynotify-backend #75, takibi
 geri alma; yalnız `service-account-core`) rollerini ve Forms'un `skyforms:responses:read-service`
 rolünü (core Forms'un iç okuma uçlarını okur: form, yanıtlar, yanıtlayanlar, gecikmiş
 değerlendirmeler; ADR 0071, ADR 0075; yalnız `service-account-core`, `aud forms` varsayılan `roles`
@@ -1114,6 +1131,38 @@ yeni adı taşıyorsa, yeni ad başka nesnede varsa, kuralın geri çeviremeyece
 için eski imaj ayaktayken ve yeni imajın tek dağıtımından hemen önce koşar
 (sky_lab_genel `.scratch/skynotify-ad`, bilet 07 ve 10). Harness
 `tests/skynotify-rename.sh` stok Keycloak imajında tek başına çalışır.
+
+## SkyMail: kulüp adresleri ve ortak info@ kutusu (ADR 0100)
+
+`skymail` adı ADR 0091 ile yeni posta ürününe geçti: `mail.yildizskylab.com` (sandbox
+`sandbox-mail.`), ön yüz `skymail-frontend`, arka uç `skymail-backend`. Keycloak tarafını uzlaştırıcı
+kurar (runbook §37):
+
+| Nesne | Ne |
+| --- | --- |
+| `skymail` | Giriş istemcisi; gizli BFF (Auth.js sunucuda kod değişimini ve yenilemeyi istemci sırrıyla yapar, token tarayıcıya gitmez). Yalnız authorization code, PKCE `S256` zorunlu; implicit, parola, servis hesabı, device, CIBA, token exchange ve front-channel çıkış kapalı. `fullScopeAllowed=false`, rol kapsamı eşlemesi yok: token yalnız SkyMail'in kendi rollerini `resource_access.skymail`'de taşır; `realm_access` ve `groups` yok. Adresler: her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü; `rootUrl` ilk köken (`KEYCLOAK_SKYMAIL_UI_ORIGINS` değiştirir; `http://localhost:3000` yalnız sandbox'ta). |
+| `skymail-api-audience` | `skymail`'in varsayılan kapsamı: tek Audience mapper, `aud` += `skymail` (yalnız access token ve introspection). skymail-backend `aud`'u `skymail`'i adlandırmayan token'ı reddeder. `basic`, `roles`, `profile` de varsayılan kapsamdır (userinfo'daki ad). |
+| `skymail-service` | SkyMail'in servis hesabı: gizli, yalnız client credentials, `fullScopeAllowed=false`. Rol kapsamında ve servis hesabında yalnız SkyNotify'ın `skynotify:notifications:send`'i (yeni posta bildirimi; `aud skynotify` varsayılan `roles` kapsamından). core'dan YK üye okuma ortak-kutu bilet 11'in işidir. |
+
+| Rol (`skymail` istemcisinde) | Kime (bir kez tohum) | Ne açar |
+| --- | --- | --- |
+| `skymail:use` | YK | "Benim postalarım": kişinin kendi kulüp adresinin postaları |
+| `skymail:manage` | YK | "info@ / Sahipsiz" ekip kutusu (oku, yanıtla, ata, `info@` adına gönder) ve kulüp adresleri |
+| `skymail:read` | DK | Her şeyi salt okur görür (her YK üyesinin görünümü ve ekip kutusu), hiçbir şey yazmaz (ADR-0077) |
+
+ADMIN'e SkyMail rolü verilmez; `/ROLLER` yaprağı da yoktur (rolleri YK ve DK kökleri taşır, ADR-0076
+K4). Roller Privileged rollerdir: tam uzlaştırma oluşturur, operatörün `core-roles` adımı bir kez
+tohumlar (`skylab.seeded-group-mappings`), sonrasını panel yönetir. Uygulama ataması sapma alarmı
+(`app-assignments`) bu tohumları kod alanı sayar; `config/dk-read-only.sh` `skymail:use` ve
+`skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar. `skynotify:notifications:send`'i
+`skymail-service`'e `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
+`KEYCLOAK_RECONCILE_ONLY=skymail` operatör adımı yapar (önce `KEYCLOAK_RECONCILE_CHECK=true`).
+
+Eski adlar korunur: realm'de SkyNotify'ın eski istemcisi (`skymail-backend`, `skymail-seed`) ya da
+`skymail` istemcisinde SkyMail'inki olmayan bir rol varsa (ad taşıması yapılmamış realm) SkyMail
+adımları hiçbir şeye dokunmaz ve uyarır. SkyMail kurulduktan sonra `config/skynotify-rename.sh` iki
+yönde de durur (yeni ad başka nesnede): eski adlara geri dönüş artık bu betikle yapılamaz. İki
+istemcinin sırrını Keycloak üretir, uzlaştırıcı okumaz; OpenBao'ya taşıma operatör adımıdır (runbook §37).
 
 ## sky-handoff API (SkyApp'ten web'e geçiş)
 

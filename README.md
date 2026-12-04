@@ -721,7 +721,7 @@ operatör adımı açık olanları kapatır (kuru koşuda `would set …`). `med
 core'un `MEDIA_SERVICE_CLIENTS`'ıyla aynı tutulur (runbook §20).
 Aynı adım SkyNotify'ın servis hesabına (`skynotify-backend`) core'un `audience:read` rolünü (core #242,
 haber ve duyuru kitlesi), `communication-preferences:read` rolünü (core #256, kimin takip
-edilebileceği) ve `consent:audience:read` rolünü (rıza kaydının davet ve tanıtım kitlesi, runbook §20.2) ile `realm-management`'ın `view-users` ve `view-clients` rollerini (Admin REST'ten kişi okuma; production'da 2026-09-23'ten beri elle verilmişti), core'un servis hesabına SkyNotify'ın `skynotify:access`, `skynotify:mails:send`,
+edilebileceği) ve `consent:audience:read` rolünü (rıza kaydının davet ve tanıtım kitlesi, runbook §20.2) ile `realm-management`'ın `view-users` ve `view-clients` rollerini (Admin REST'ten kişi okuma; production'da 2026-09-23'ten beri elle verilmişti), core'un servis hesabına SkyNotify'ın `skynotify:access` (`/v1`'in kapısı; SkyMail'in `service-account-skymail-service`'ine de), `skynotify:mails:send`,
 `skynotify:lists:read`, `skynotify:lists:write`, `skynotify:notifications:send` (skynotify-backend #79, `POST /v1/notifications`;
 yalnız `service-account-core` ve SkyMail'in `service-account-skymail-service`'i, ADR 0100) ve `skynotify:tracking:withdraw` (skynotify-backend #75, takibi
 geri alma; yalnız `service-account-core`) rollerini ve Forms'un `skyforms:responses:read-service`
@@ -1142,7 +1142,7 @@ kurar (runbook §37):
 | --- | --- |
 | `skymail` | Giriş istemcisi; gizli BFF (Auth.js sunucuda kod değişimini ve yenilemeyi istemci sırrıyla yapar, token tarayıcıya gitmez). Yalnız authorization code, PKCE `S256` zorunlu; implicit, parola, servis hesabı, device, CIBA, token exchange ve front-channel çıkış kapalı. `fullScopeAllowed=false`, rol kapsamı eşlemesi yok: token yalnız SkyMail'in kendi rollerini `resource_access.skymail`'de taşır; `realm_access` ve `groups` yok. Adresler: her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü; `rootUrl` ilk köken (`KEYCLOAK_SKYMAIL_UI_ORIGINS` değiştirir; `http://localhost:3000` yalnız sandbox'ta). |
 | `skymail-api-audience` | `skymail`'in varsayılan kapsamı: tek Audience mapper, `aud` += `skymail` (yalnız access token ve introspection). skymail-backend `aud`'u `skymail`'i adlandırmayan token'ı reddeder. `basic`, `roles`, `profile` de varsayılan kapsamdır (userinfo'daki ad). |
-| `skymail-service` | SkyMail'in servis hesabı: gizli, yalnız client credentials, `fullScopeAllowed=false`. Rol kapsamında ve servis hesabında yalnız SkyNotify'ın `skynotify:notifications:send`'i (yeni posta bildirimi; `aud skynotify` varsayılan `roles` kapsamından). core'dan YK üye okuma ortak-kutu bilet 11'in işidir. |
+| `skymail-service` | SkyMail'in servis hesabı: gizli, yalnız client credentials, `fullScopeAllowed=false`. Rol kapsamında ve servis hesabında yalnız SkyNotify'ın `skynotify:notifications:send`'i (yeni posta bildirimi; `aud skynotify` varsayılan `roles` kapsamından) ve `skynotify:access`'i (SkyNotify'ın bütün `/v1` uçlarının kapısı; yoksa `POST /v1/notifications` 403, ortak-kutu 19 ve 35). core'dan YK üye okuma ortak-kutu bilet 11'in işidir. |
 
 | Rol (`skymail` istemcisinde) | Kime (bir kez tohum) | Ne açar |
 | --- | --- | --- |
@@ -1154,7 +1154,7 @@ ADMIN'e SkyMail rolü verilmez; `/ROLLER` yaprağı da yoktur (rolleri YK ve DK 
 K4). Roller Privileged rollerdir: tam uzlaştırma oluşturur, operatörün `core-roles` adımı bir kez
 tohumlar (`skylab.seeded-group-mappings`), sonrasını panel yönetir. Uygulama ataması sapma alarmı
 (`app-assignments`) bu tohumları kod alanı sayar; `config/dk-read-only.sh` `skymail:use` ve
-`skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar. `skynotify:notifications:send`'i
+`skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar. `skynotify:notifications:send`'i ve `skynotify:access`'i
 `skymail-service`'e `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
 `KEYCLOAK_RECONCILE_ONLY=skymail` operatör adımı yapar (önce `KEYCLOAK_RECONCILE_CHECK=true`).
 

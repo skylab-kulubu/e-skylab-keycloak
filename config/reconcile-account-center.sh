@@ -254,7 +254,8 @@ check_ui_origins KEYCLOAK_SKYNOTIFY_UI_ORIGINS ${SKYNOTIFY_UI_ORIGINS[@]+"${SKYN
 # mail.yildizskylab.com, sandbox-mail. and local development's http://localhost:3000 in the sandbox
 # realm; KEYCLOAK_SKYMAIL_UI_ORIGINS overrides the list (the first origin is rootUrl and baseUrl).
 # skymail-service is SkyMail's service account (client credentials only): the new mail notification
-# through SkyNotify (skynotify:notifications:send, SKYNOTIFY_SERVICE_ROLE_DEFINITIONS) and, with
+# through SkyNotify (skynotify:notifications:send and /v1's gate skynotify:access,
+# SKYNOTIFY_SERVICE_ROLE_DEFINITIONS) and, with
 # ortak-kutu ticket 11, reading YK's members from core. See reconcile_skymail_client (runbook §37).
 SKYMAIL_CLIENT_ID=skymail
 SKYMAIL_SCOPE_NAME=skymail-api-audience
@@ -3788,6 +3789,10 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # the step like tracking:withdraw (its line has a description): core's, and SkyMail's skymail-service
 # (e-skylab ADR 0100 decision 8: SkyMail's new mail notification goes through SkyNotify; ortak-kutu
 # ticket 19). Forms and keycloak-mailer keep /v1/mail_tasks/single and do not get it.
+# skymail-service also holds skynotify:access: every SkyNotify /v1 route sits behind it
+# (skynotify-backend main.go protectedAPI), POST /v1/notifications included, so without it SkyMail's
+# notification (ortak-kutu tickets 19 and 35) is refused with 403 before the route's own role is read.
+# People hold it too (shared); skymail-service gets no other SkyNotify role.
 # skynotify:templates:system: the Template seed (skynotify-frontend seed-templates.yml, client
 # skynotify-seed) marks a template as a system template or takes the mark away (PUT
 # /v1/templates/by-key/{key}, skynotify-backend README "Keycloak"). An account.* or keycloak.* system
@@ -3796,7 +3801,7 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # skynotify-seed itself, and its other three skynotify roles, are made by sky_lab_genel
 # ops/wizards/skynotify-seed-github-wizard.sh.
 SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=(
-  "skynotify:access|core|shared|"
+  "skynotify:access|core $SKYMAIL_SERVICE_CLIENT_ID|shared|"
   "skynotify:mails:send|core|shared|"
   "skynotify:lists:read|core|shared|"
   "skynotify:lists:write|core|shared|"
@@ -5223,9 +5228,10 @@ reconcile_skymail_privileged_roles() {
 # skymail-service: SkyMail's service account (client credentials only), the place-service contract
 # (reconcile_service_only_client): no browser login, no password grant, no redirect URI, no web
 # origin, fullScopeAllowed=false, so its token carries only the roles mapped into its role scope by
-# the service-roles step: skynotify:notifications:send (SKYNOTIFY_SERVICE_ROLE_DEFINITIONS; aud
-# skynotify through the default scope roles) and core's members:read (CORE_SERVICE_ROLE_DEFINITIONS,
-# ortak-kutu ticket 11: who is a Member, in YK and enabled; aud core the same way). It never signs a
+# the service-roles step: skynotify:notifications:send and skynotify:access, the gate of SkyNotify's
+# /v1 (SKYNOTIFY_SERVICE_ROLE_DEFINITIONS; aud skynotify through the default scope roles) and core's
+# members:read (CORE_SERVICE_ROLE_DEFINITIONS, ortak-kutu ticket 11: who is a Member, in YK and
+# enabled; aud core the same way). It never signs a
 # person in: skymail-backend checks people's tokens of the login client skymail. Made by the reconciler
 # identity and by the operator's skymail step; its secret is moved to skymail-backend by an operator.
 SKYMAIL_SERVICE_CLIENT_NAME='SkyMail servis hesabı'
@@ -5513,7 +5519,7 @@ if [[ $RECONCILE_ONLY == news-publisher ]]; then
 fi
 # SkyMail alone (ortak-kutu ticket 08, runbook §37): its login client, its Privileged roles (seeded to YK
 # and DK with an operator's session), its service client skymail-service and the grant of its service
-# roles: core's members:read (ortak-kutu ticket 11) and its SkyNotify role (the lines of
+# roles: core's members:read (ortak-kutu ticket 11) and its SkyNotify roles (the lines of
 # CORE_SERVICE_ROLE_DEFINITIONS and SKYNOTIFY_SERVICE_ROLE_DEFINITIONS that name it, whole: their other
 # clients too).
 # The sandbox realm has no reconciler identity, so this is how SkyMail gets there; in production the

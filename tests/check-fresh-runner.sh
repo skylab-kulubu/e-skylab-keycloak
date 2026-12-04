@@ -741,12 +741,12 @@ def assert_affected_jobs(root, helper)
     end
   end
   pr_reaches = {
-    "config/" "reconcile-account-center.sh" => %w[master-console-and-dk email-code-login-and-welcome-page sign-up-and-reauthentication client-scripts role-groups -integration-group],
+    "config/" "reconcile-account-center.sh" => %w[master-console-and-dk email-code-login-and-welcome-page sign-up-and-login-steps client-scripts role-groups -integration-group],
     "config/" "not-read-by-any-job.sh" => all_pull_request + deferred.map { |name| "-#{name}" },
   }
   pr_exactly = {
     "config/" "create-place-client.sh" => %w[operator-scripts],
-    "tests/" "microsoft-reauthentication.sh" => %w[sign-up-and-reauthentication],
+    "tests/" "microsoft-reauthentication.sh" => %w[sign-up-and-login-steps],
     "tests/" "welcome-page.sh" => %w[email-code-login-and-welcome-page],
     "tests/" "run-integration.sh" => %w[-integration-group],
     "config/" "role-groups.json" => %w[role-groups skynotify-rename],

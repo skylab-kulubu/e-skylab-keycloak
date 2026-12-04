@@ -63,7 +63,7 @@ FAST_ENTRIES=(
   'skynotify-rename tests/skynotify-rename.sh'
   'email-code-login-and-welcome-page tests/login-by-email-code.sh tests/welcome-page.sh'
   'email-code-and-account-link tests/existing-account-counter.sh tests/login-code-persistent.sh tests/existing-account-link.sh'
-  'sign-up-and-reauthentication tests/microsoft-reauthentication.sh tests/sign-up-by-email-code.sh'
+  'sign-up-and-login-steps tests/microsoft-reauthentication.sh tests/club-primary-change.sh tests/sign-up-by-email-code.sh'
   'gate tests/find-green-full-ci-run.sh'
 )
 

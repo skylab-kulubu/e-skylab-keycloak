@@ -5,9 +5,12 @@ import org.jboss.logging.Logger;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManagerFactory;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -22,24 +25,26 @@ import java.util.Collection;
  * KK_TO_RMQ_TRUST_STORE, else the JVM's default trust store; the server's name is always checked:
  * it is KK_TO_RMQ_URL, which the certificate's subject alternative names must hold (RabbitMQ's TLS
  * guide: hostname verification is a separate switch of the Java client). A client certificate
- * (KK_TO_RMQ_KEY_STORE, PKCS12) is optional; the broker does not ask for one.
+ * (KK_TO_RMQ_KEY_STORE, PKCS12) is optional; the broker does not ask for one. The protocols are
+ * TLS 1.3 and 1.2 and no other, whatever the JVM would allow (NIST SP 800-52r2, the broker's
+ * {@code ssl_options.versions}).
  *
- * <p>Settings that cannot be read never stop Keycloak: sign-in does not depend on the event
- * listener. {@link #configure} then writes an ERROR line (no secret in it) and returns a connector
- * that fails every attempt, so each event is dropped and counted as {@code no_connection} by the
- * publisher's usual path.
+ * <p>Settings that cannot be read (a CA file that is missing, unreadable or holds no certificate, a
+ * trust or key store that does not open) stop Keycloak at start-up: they are the same at every
+ * start, so a release that brings them fails at once and is rolled back, instead of running with
+ * every event dropped. {@link #configure} writes an ERROR line (no secret in it) and throws.
  */
 final class RabbitMqTls {
 
-    /** Also offers TLS 1.2: the Java client negotiates 1.3 or 1.2, the broker accepts both. */
-    static final String PROTOCOL = "TLSv1.3";
+    /** The only protocols offered to the broker, the newest first. */
+    static final String[] PROTOCOLS = {"TLSv1.3", "TLSv1.2"};
 
     private static final Logger LOG = Logger.getLogger(RabbitMqTls.class);
 
-    /** Every connection attempt fails with this while the TLS settings are invalid. */
-    static final class InvalidTlsSettings extends IOException {
-        InvalidTlsSettings(String reason) {
-            super("RabbitMQ TLS settings are invalid: " + reason);
+    /** The TLS settings cannot be used: Keycloak does not start with them. */
+    static final class InvalidTlsSettings extends IllegalStateException {
+        InvalidTlsSettings(String reason, Throwable cause) {
+            super("keycloak-to-rabbitmq: the RabbitMQ TLS settings are invalid (" + reason + ")", cause);
         }
     }
 
@@ -47,26 +52,33 @@ final class RabbitMqTls {
     }
 
     /**
-     * Turns on TLS and server name verification on the factory and returns the connector; with
-     * settings that cannot be read, an ERROR line and a connector that always fails instead.
+     * Turns on TLS 1.3/1.2 and server name verification on the factory; with settings that cannot
+     * be read, an ERROR line and {@link InvalidTlsSettings}, which stops Keycloak's start-up.
      */
-    static RabbitMqPublisher.Connector configure(ConnectionFactory factory, RabbitMqConfig config,
-                                                 RabbitMqPublisher.Connector connector) {
+    static void configure(ConnectionFactory factory, RabbitMqConfig config) {
+        SSLContext context;
         try {
-            factory.useSslProtocol(context(config));
-            // amqp-client 5.36's useSslProtocol(SSLContext) already does this; said here so a
-            // change of the client's default cannot turn it off.
-            factory.enableHostnameVerification();
-            return connector;
+            context = context(config);
         } catch (Exception failure) {
-            String reason = failure.getClass().getSimpleName()
-                    + (failure.getMessage() == null ? "" : ": " + failure.getMessage());
-            LOG.errorf("keycloak-to-rabbitmq: the TLS settings are invalid (%s); Keycloak keeps running, every "
-                    + "event is dropped (no_connection) until the settings are fixed and Keycloak restarts", reason);
-            InvalidTlsSettings invalid = new InvalidTlsSettings(reason);
-            return () -> {
-                throw invalid;
-            };
+            String reason = RabbitMqPublisher.causes(failure);
+            LOG.errorf("keycloak-to-rabbitmq: the TLS settings are invalid (%s); Keycloak does not start until "
+                    + "they are fixed", reason);
+            throw new InvalidTlsSettings(reason, failure);
+        }
+        factory.useSslProtocol(context);
+        // amqp-client 5.36's useSslProtocol(SSLContext) already does this; said here so a change of
+        // the client's default cannot turn it off.
+        factory.enableHostnameVerification();
+        // After it: the hostname check is a socket configurator too, and this one keeps it.
+        factory.setSocketConfigurator(factory.getSocketConfigurator().andThen(RabbitMqTls::pinProtocols));
+    }
+
+    /** Offers PROTOCOLS alone on a TLS socket; the server name check set before stays. */
+    static void pinProtocols(Socket socket) {
+        if (socket instanceof SSLSocket tls) {
+            SSLParameters parameters = tls.getSSLParameters();
+            parameters.setProtocols(PROTOCOLS.clone());
+            tls.setSSLParameters(parameters);
         }
     }
 
@@ -111,7 +123,7 @@ final class RabbitMqTls {
             keyManagers.init(keyStore, password);
         }
 
-        SSLContext context = SSLContext.getInstance(PROTOCOL);
+        SSLContext context = SSLContext.getInstance("TLS");
         context.init(
                 keyManagers == null ? null : keyManagers.getKeyManagers(),
                 trustManagers == null ? null : trustManagers.getTrustManagers(),

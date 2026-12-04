@@ -1499,6 +1499,15 @@ stage_rabbitmq_provider_contract() {
   done
   json_assert "$connections" 'length > 0 and all(.[]; .ssl == true)' \
     "the RabbitMQ provider is not connected over TLS: $(jq -c '[.[] | {ssl, port}]' <<<"$connections")"
+  # ... and says so where ops looks (3.5.0): its INFO line and Keycloak's metrics.
+  # (read whole first: grep -q leaving early would end curl with SIGPIPE under pipefail)
+  local connected_metrics
+  connected_metrics=$(curl --fail --silent --show-error http://localhost:19000/metrics) \
+    || fail 'Keycloak metrics (management port, /metrics) did not answer'
+  grep -Eq '^keycloak_to_rabbitmq_connected 1' <<<"$connected_metrics" \
+    || fail 'Keycloak metrics do not show the provider connected (keycloak_to_rabbitmq_connected)'
+  "${COMPOSE[@]}" logs --no-color keycloak 2>&1 | grep -F 'keycloak-to-rabbitmq connected to the broker' >/dev/null \
+    || fail 'the provider did not log its connection to the broker'
   # Anything else the provider would publish has arrived by now: the realm update came first.
   sleep 2
   messages=$(rabbit_api -X POST -H 'content-type: application/json' \

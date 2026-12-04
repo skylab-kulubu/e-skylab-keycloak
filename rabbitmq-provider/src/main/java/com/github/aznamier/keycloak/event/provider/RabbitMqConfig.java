@@ -49,6 +49,10 @@ final class RabbitMqConfig {
         return Collections.unmodifiableMap(catalog);
     }
 
+    /** AMQP's ports (IANA). */
+    static final int PLAIN_PORT = 5672;
+    static final int TLS_PORT = 5671;
+
     private static final Logger LOG = Logger.getLogger(RabbitMqConfig.class);
     private static final Pattern SPECIAL_CHARACTERS = Pattern.compile("[^*#a-zA-Z0-9 _.-]");
     private static final Pattern SPACE = Pattern.compile(" ");
@@ -77,13 +81,20 @@ final class RabbitMqConfig {
         });
     }
 
-    /** The same from a lookup that answers null for a setting that is not set. */
+    /**
+     * The same from a lookup that answers null for a setting that is not set. A value that cannot be
+     * used throws: Keycloak does not start with it (the factory's init).
+     */
     static RabbitMqConfig from(UnaryOperator<String> lookup) {
         RabbitMqConfig config = new RabbitMqConfig();
         config.host = value(lookup, "url", "localhost");
-        config.useTls = Boolean.parseBoolean(value(lookup, "use_tls", "false"));
+        config.useTls = bool(value(blankIsUnset(lookup), "use_tls", "false"), "use_tls");
         // AMQP's ports (IANA): 5671 with TLS, 5672 without. A blank value is not set.
-        config.port = parsePort(value(blankIsUnset(lookup), "port", config.useTls ? "5671" : "5672"));
+        config.port = parsePort(value(blankIsUnset(lookup), "port", Integer.toString(config.useTls ? TLS_PORT : PLAIN_PORT)));
+        if (config.useTls && config.port == PLAIN_PORT) {
+            throw new IllegalArgumentException("keycloak-to-rabbitmq: port (KK_TO_RMQ_PORT) " + PLAIN_PORT
+                    + " is plain AMQP's; with use_tls=true leave it unset (" + TLS_PORT + ") or set the broker's TLS port");
+        }
         config.username = value(lookup, "username", "guest");
         config.password = value(lookup, "password", "guest");
         config.virtualHost = value(lookup, "vhost", "/");
@@ -250,6 +261,16 @@ final class RabbitMqConfig {
         return name -> {
             String configured = lookup.apply(name);
             return configured == null || configured.isBlank() ? null : configured.trim();
+        };
+    }
+
+    /** true or false and nothing else (Boolean.parseBoolean would read any typo as false). */
+    private static boolean bool(String value, String name) {
+        return switch (value) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("keycloak-to-rabbitmq: " + name + " (KK_TO_RMQ_"
+                    + name.toUpperCase(Locale.ENGLISH) + ") must be true or false");
         };
     }
 

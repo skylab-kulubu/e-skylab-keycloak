@@ -5,6 +5,8 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Connection;
 import org.jboss.logging.Logger;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -21,7 +23,9 @@ import java.util.function.LongSupplier;
  * periodic user sync (every 5 minutes) closes the gap (ADR-0071, deviations 4 and 12). The
  * thread holds one connection and one channel, opens them again after a failure (not sooner than
  * {@link #RETRY_MILLIS}) and, when Keycloak stops, publishes what is queued for at most
- * {@link #DRAIN_MILLIS}.
+ * {@link #DRAIN_MILLIS}. {@link #connectInBackground} has it connect before the first event, so a
+ * broker it cannot reach shows at start-up (a WARN line, {@link #connected}, {@link #connectFailures})
+ * and not only when the first event is dropped.
  */
 final class RabbitMqPublisher implements AutoCloseable {
 
@@ -59,6 +63,9 @@ final class RabbitMqPublisher implements AutoCloseable {
     static final long RETRY_MILLIS = 5_000;
     static final long DRAIN_MILLIS = 2_000;
     static final long WARN_EVERY_MILLIS = 60_000;
+    /** A connection failure's line: at most this many causes, each message at most MESSAGE_CHARS. */
+    static final int MAX_CAUSES = 4;
+    static final int MESSAGE_CHARS = 200;
 
     private static final Logger LOG = Logger.getLogger(RabbitMqPublisher.class);
 
@@ -70,6 +77,11 @@ final class RabbitMqPublisher implements AutoCloseable {
     private final AtomicLong dropped = new AtomicLong();
     private final AtomicLongArray droppedBy = new AtomicLongArray(Drop.values().length);
     private final AtomicLong published = new AtomicLong();
+    private final AtomicLong connectFailures = new AtomicLong();
+    /** connectInBackground() asked the thread to connect before any event. */
+    private volatile boolean connectRequested;
+    /** The thread is making the start-up attempt (its log lines say so). */
+    private boolean startUp;
     private volatile boolean blocked;
     private volatile boolean closing;
     /** close() has returned: a connection the thread opens after this is closed at once. */
@@ -94,6 +106,14 @@ final class RabbitMqPublisher implements AutoCloseable {
         this.thread.start();
     }
 
+    /**
+     * Has the publisher thread open its connection now instead of with the first event; returns at
+     * once. The thread logs the outcome: an INFO line when connected, else a WARN line with the cause.
+     */
+    void connectInBackground() {
+        connectRequested = true;
+    }
+
     /** Never blocks: the message is queued, or dropped and counted. */
     void offer(Message message) {
         if (closing) {
@@ -115,6 +135,17 @@ final class RabbitMqPublisher implements AutoCloseable {
         return published.get();
     }
 
+    /** Failed connection attempts since start (the start-up one included). */
+    long connectFailures() {
+        return connectFailures.get();
+    }
+
+    /** The publisher holds an open connection to the broker now. */
+    boolean connected() {
+        Connection current = connection;
+        return current != null && current.isOpen();
+    }
+
     int queued() {
         return queue.size();
     }
@@ -125,6 +156,14 @@ final class RabbitMqPublisher implements AutoCloseable {
 
     private void run() {
         while (!closing || !queue.isEmpty()) {
+            if (connectRequested) {
+                connectRequested = false;
+                if (!closing) {
+                    startUp = true;
+                    channel();
+                    startUp = false;
+                }
+            }
             Message message;
             try {
                 message = queue.poll(200, TimeUnit.MILLISECONDS);
@@ -197,6 +236,7 @@ final class RabbitMqPublisher implements AutoCloseable {
                 });
                 blocked = false;
                 connection = current;
+                LOG.infof("keycloak-to-rabbitmq connected to the broker%s", startUp ? " at start-up" : "");
             }
             channel = current.createChannel();
             if (channel == null) {
@@ -205,13 +245,53 @@ final class RabbitMqPublisher implements AutoCloseable {
             }
             return channel;
         } catch (Exception exception) {
-            LOG.errorf("keycloak-to-rabbitmq could not connect to the broker (%s); authentication remains available, "
-                    + "the next attempt in %d s", exception.getClass().getSimpleName(), RETRY_MILLIS / 1000);
+            connectFailures.incrementAndGet();
+            LOG.warnf("keycloak-to-rabbitmq could not connect to the broker%s: %s; authentication remains available, "
+                    + "events are dropped (no_connection) until it connects, the next attempt with the next event "
+                    + "and not before %d s", startUp ? " at start-up" : "", causes(exception), RETRY_MILLIS / 1000);
             LOG.debug("keycloak-to-rabbitmq connection failure", exception);
             closeChannel();
             retryAt = clock.getAsLong() + RETRY_MILLIS;
             return null;
         }
+    }
+
+    /**
+     * The failure and its causes, short: "Type: message" for each, the outermost first, a cause whose
+     * message its wrapper already says left out, the root cause always kept (an expired certificate,
+     * a name the certificate does not hold, a refused connection). Exception messages of the TLS and
+     * AMQP stacks carry no password.
+     */
+    static String causes(Throwable failure) {
+        List<String> parts = new ArrayList<>();
+        String previous = null;
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 10; depth++, cause = cause.getCause()) {
+            String message = cause.getMessage() == null ? "" : cause.getMessage().replaceAll("\\s+", " ").trim();
+            boolean root = cause.getCause() == null || cause.getCause() == cause || depth == 9;
+            boolean said = previous != null && (message.isEmpty() || previous.contains(message));
+            if (said && !root) {
+                continue;
+            }
+            if (!said) {
+                previous = message;
+            }
+            if (said || message.isEmpty()) {
+                parts.add(cause.getClass().getSimpleName());
+            } else {
+                parts.add(cause.getClass().getSimpleName() + ": "
+                        + (message.length() > MESSAGE_CHARS ? message.substring(0, MESSAGE_CHARS) + "…" : message));
+            }
+            if (cause.getCause() == cause) {
+                break;
+            }
+        }
+        if (parts.size() > MAX_CAUSES) {
+            List<String> kept = new ArrayList<>(parts.subList(0, MAX_CAUSES - 1));
+            kept.add(parts.get(parts.size() - 1));
+            parts = kept;
+        }
+        return String.join(" <- ", parts);
     }
 
     private synchronized void drop(Message message, Drop reason, String why) {

@@ -32,13 +32,17 @@ public final class RabbitMqEventListenerProviderFactory implements EventListener
     /**
      * Short limits everywhere: only the publisher thread waits on them, but a stuck attempt delays
      * every event behind it. Automatic recovery is off: the publisher opens a new connection itself.
-     * TLS settings that cannot be read do not stop Keycloak ({@link RabbitMqTls#configure}).
+     * A setting that cannot be used (an unknown boolean, a port, TLS settings that cannot be read)
+     * stops Keycloak here: it is the same at every start, and a release that brings it fails at once
+     * and is rolled back. A broker that cannot be reached does not: the publisher tries it at start-up
+     * in the background and says so (a WARN line, the metrics), and sign-in never waits for it.
      */
     @Override
     public void init(Scope scope) {
         config = RabbitMqConfig.from(scope);
         publisher = new RabbitMqPublisher(config.exchange(), connector(config));
         metrics = RabbitMqMetrics.bindGlobal(publisher);
+        publisher.connectInBackground();
     }
 
     /** How the publisher opens its connection: the factory below, with TLS when use_tls is on. */
@@ -49,9 +53,11 @@ public final class RabbitMqEventListenerProviderFactory implements EventListener
             LOG.infof("keycloak-to-rabbitmq connects to %s:%d without TLS", config.host(), config.port());
             return connector;
         }
-        LOG.infof("keycloak-to-rabbitmq connects to %s:%d with TLS, verifying the server name %s and its chain "
-                + "against %s", config.host(), config.port(), config.host(), RabbitMqTls.trustSource(config));
-        return RabbitMqTls.configure(connectionFactory, config, connector);
+        RabbitMqTls.configure(connectionFactory, config);
+        LOG.infof("keycloak-to-rabbitmq connects to %s:%d with TLS (%s), verifying the server name %s and its chain "
+                + "against %s", config.host(), config.port(), String.join(", ", RabbitMqTls.PROTOCOLS), config.host(),
+                RabbitMqTls.trustSource(config));
+        return connector;
     }
 
     static ConnectionFactory connectionFactory(RabbitMqConfig config) {

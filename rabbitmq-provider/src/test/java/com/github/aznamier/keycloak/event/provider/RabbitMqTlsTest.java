@@ -1,6 +1,6 @@
 package com.github.aznamier.keycloak.event.provider;
 
-import com.rabbitmq.client.AMQP;
+import com.rabbitmq.client.ConnectionFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,13 +18,14 @@ import java.io.InputStream;
 import java.lang.reflect.Proxy;
 import java.net.ConnectException;
 import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.CertificateException;
+import java.security.cert.CertificateExpiredException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -34,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -59,26 +59,38 @@ class RabbitMqTlsTest {
     private static Path ca1;
     private static Path ca2;
     private static Path serverStore;
+    private static Path expiredServerStore;
 
     @BeforeAll
     static void certificates() throws Exception {
         ca1 = certificateAuthority("ca1", "CN=keycloak-to-rabbit test CA 1");
         ca2 = certificateAuthority("ca2", "CN=keycloak-to-rabbit test CA 2");
-        serverStore = dir.resolve("server.p12");
+        serverStore = serverCertificate("server");
+        // Valid for two days, from five days ago: expired three days ago.
+        expiredServerStore = serverCertificate("expired", "-startdate", "-5d");
+    }
+
+    /** A PKCS12 store with a key and a certificate for localhost (its only SAN) signed by CA 1. */
+    private static Path serverCertificate(String name, String... gencert) throws Exception {
+        Path store = dir.resolve(name + ".p12");
         keytool("-genkeypair", "-alias", "server", "-keyalg", "EC", "-groupname", "secp256r1",
-                "-dname", "CN=localhost", "-validity", "2", "-keystore", serverStore.toString(), "-storetype", "PKCS12",
+                "-dname", "CN=localhost", "-validity", "2", "-keystore", store.toString(), "-storetype", "PKCS12",
                 "-storepass", STORE_PASSWORD);
-        Path request = dir.resolve("server.csr");
-        Path certificate = dir.resolve("server.pem");
-        keytool("-certreq", "-alias", "server", "-keystore", serverStore.toString(), "-storepass", STORE_PASSWORD,
+        Path request = dir.resolve(name + ".csr");
+        Path certificate = dir.resolve(name + ".pem");
+        keytool("-certreq", "-alias", "server", "-keystore", store.toString(), "-storepass", STORE_PASSWORD,
                 "-file", request.toString());
-        keytool("-gencert", "-alias", "ca", "-keystore", dir.resolve("ca1.p12").toString(), "-storepass", STORE_PASSWORD,
-                "-infile", request.toString(), "-outfile", certificate.toString(), "-rfc", "-validity", "2",
-                "-ext", "san=dns:localhost", "-ext", "eku=serverAuth", "-ext", "ku:c=digitalSignature");
-        keytool("-importcert", "-alias", "ca", "-keystore", serverStore.toString(), "-storepass", STORE_PASSWORD,
+        List<String> arguments = new ArrayList<>(List.of("-gencert", "-alias", "ca", "-keystore",
+                dir.resolve("ca1.p12").toString(), "-storepass", STORE_PASSWORD, "-infile", request.toString(),
+                "-outfile", certificate.toString(), "-rfc", "-validity", "2",
+                "-ext", "san=dns:localhost", "-ext", "eku=serverAuth", "-ext", "ku:c=digitalSignature"));
+        arguments.addAll(List.of(gencert));
+        keytool(arguments.toArray(String[]::new));
+        keytool("-importcert", "-alias", "ca", "-keystore", store.toString(), "-storepass", STORE_PASSWORD,
                 "-file", ca1.toString(), "-noprompt");
-        keytool("-importcert", "-alias", "server", "-keystore", serverStore.toString(), "-storepass", STORE_PASSWORD,
+        keytool("-importcert", "-alias", "server", "-keystore", store.toString(), "-storepass", STORE_PASSWORD,
                 "-file", certificate.toString(), "-noprompt");
+        return store;
     }
 
     @Test
@@ -127,6 +139,47 @@ class RabbitMqTlsTest {
             CertificateException certificate = find(failure, CertificateException.class);
             assertNotNull(certificate, () -> chain(failure));
             assertTrue(certificate.getMessage().contains("127.0.0.1"), () -> chain(failure));
+            // The WARN line's reason says which name the certificate lacks.
+            String causes = RabbitMqPublisher.causes(failure);
+            assertTrue(causes.contains("SSLHandshakeException: ") && causes.contains("127.0.0.1"), causes);
+        }
+    }
+
+    @Test
+    void anExpiredServerCertificateFailsAndTheReasonSaysSo() throws Exception {
+        try (TlsServer server = new TlsServer(expiredServerStore)) {
+            Exception failure = assertThrows(Exception.class,
+                    () -> RabbitMqEventListenerProviderFactory.connector(tls("localhost", server.port(), ca1)).open());
+
+            assertFalse(server.handshake(), "the server's TLS handshake completed with an expired certificate");
+            assertNotNull(find(failure, CertificateExpiredException.class), () -> chain(failure));
+            String causes = RabbitMqPublisher.causes(failure);
+            assertTrue(causes.contains("SSLHandshakeException: "), causes);
+            assertTrue(causes.contains("CertificateExpiredException: NotAfter"), causes);
+        }
+    }
+
+    /** TLS 1.3 and 1.2 and no other, the server name check kept with them. */
+    @Test
+    void theProtocolsAreTls13And12Only() throws Exception {
+        RabbitMqConfig config = tls("localhost", 5671, ca1);
+        ConnectionFactory factory = RabbitMqEventListenerProviderFactory.connectionFactory(config);
+        RabbitMqTls.configure(factory, config);
+        try (SSLSocket socket = (SSLSocket) factory.getSocketFactory().createSocket()) {
+            factory.getSocketConfigurator().configure(socket);
+
+            assertArrayEquals(new String[]{"TLSv1.3", "TLSv1.2"}, socket.getSSLParameters().getProtocols());
+            assertEquals("HTTPS", socket.getSSLParameters().getEndpointIdentificationAlgorithm());
+        }
+        try (TlsServer server = new TlsServer(serverStore)) {
+            assertThrows(Exception.class,
+                    () -> RabbitMqEventListenerProviderFactory.connector(tls("localhost", server.port(), ca1)).open());
+            assertEquals("TLSv1.3", server.protocol());
+        }
+        try (TlsServer server = new TlsServer(serverStore, "TLSv1.2")) {
+            assertThrows(Exception.class,
+                    () -> RabbitMqEventListenerProviderFactory.connector(tls("localhost", server.port(), ca1)).open());
+            assertEquals("TLSv1.2", server.protocol());
         }
     }
 
@@ -143,8 +196,9 @@ class RabbitMqTlsTest {
         }
     }
 
+    /** The same at every start: Keycloak does not start with them, a release that brings them fails. */
     @Test
-    void unreadableTlsSettingsFailEveryConnectionAndDropAsNoConnection() throws Exception {
+    void unreadableTlsSettingsStopStartUp() throws Exception {
         Path empty = Files.writeString(dir.resolve("empty.pem"), "");
         Path text = Files.writeString(dir.resolve("text.pem"), "not a certificate\n");
         Path broken = Files.writeString(dir.resolve("broken.pem"),
@@ -153,25 +207,40 @@ class RabbitMqTlsTest {
         for (Path file : List.of(empty, text, broken, missing, dir)) {
             RabbitMqConfig config = tls("localhost", 5671, file);
 
-            RabbitMqPublisher.Connector connector = assertDoesNotThrow(
+            RabbitMqTls.InvalidTlsSettings failure = assertThrows(RabbitMqTls.InvalidTlsSettings.class,
                     () -> RabbitMqEventListenerProviderFactory.connector(config), file.toString());
-
-            IOException failure = assertThrows(IOException.class, connector::open, file.toString());
-            assertInstanceOf(RabbitMqTls.InvalidTlsSettings.class, failure, file.toString());
-            try (RabbitMqPublisher publisher = new RabbitMqPublisher("keycloak.events", connector, 10, System::currentTimeMillis)) {
-                publisher.offer(new RabbitMqPublisher.Message("KK.EVENT.ADMIN.e-skylab.SUCCESS.USER.UPDATE",
-                        new AMQP.BasicProperties.Builder().messageId("id-1").build(), "{}".getBytes(StandardCharsets.UTF_8)));
-                await(() -> publisher.dropped(RabbitMqPublisher.Drop.NO_CONNECTION) == 1);
-                assertEquals(1, publisher.dropped());
-            }
+            assertTrue(failure.getMessage().startsWith("keycloak-to-rabbitmq: the RabbitMQ TLS settings are invalid ("),
+                    failure.getMessage());
         }
     }
 
     @Test
-    void keycloakStartsWithUnreadableTlsSettings() throws Exception {
+    void keycloakDoesNotStartWithSettingsItCannotUse() throws Exception {
         Path empty = Files.writeString(dir.resolve("start-empty.pem"), "");
-        Map<String, String> settings = new HashMap<>(Map.of(
-                "url", "localhost", "use_tls", "true", "ca_cert_file", empty.toString(), "exchange", "keycloak.events"));
+        assertThrows(RabbitMqTls.InvalidTlsSettings.class, () -> init(Map.of(
+                "url", "localhost", "use_tls", "true", "ca_cert_file", empty.toString(), "exchange", "keycloak.events")));
+        assertThrows(IllegalArgumentException.class, () -> init(Map.of(
+                "url", "localhost", "use_tls", "yes", "exchange", "keycloak.events")));
+        assertThrows(IllegalArgumentException.class, () -> init(Map.of(
+                "url", "localhost", "use_tls", "true", "port", "5672", "ca_cert_file", ca1.toString())));
+    }
+
+    /** A broker it cannot reach does not stop Keycloak, nor make its start-up wait. */
+    @Test
+    void keycloakStartsWithABrokerItCannotReach() throws Exception {
+        int closed;
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closed = socket.getLocalPort();
+        }
+        long started = System.nanoTime();
+        assertDoesNotThrow(() -> init(Map.of(
+                "url", "localhost", "port", Integer.toString(closed), "use_tls", "true", "ca_cert_file", ca1.toString())));
+        long tookMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        assertTrue(tookMillis < 1_000, "init waited " + tookMillis + " ms for the broker");
+    }
+
+    /** The factory's init with these settings, closed at once; what init throws is thrown. */
+    private static void init(Map<String, String> settings) {
         Config.Scope scope = (Config.Scope) Proxy.newProxyInstance(Config.Scope.class.getClassLoader(),
                 new Class<?>[]{Config.Scope.class},
                 (proxy, method, arguments) -> method.getName().equals("get") && arguments != null && arguments.length == 1
@@ -179,7 +248,7 @@ class RabbitMqTlsTest {
                         : null);
         RabbitMqEventListenerProviderFactory factory = new RabbitMqEventListenerProviderFactory();
         try {
-            assertDoesNotThrow(() -> factory.init(scope));
+            factory.init(scope);
         } finally {
             factory.close();
         }
@@ -195,10 +264,16 @@ class RabbitMqTlsTest {
         private final SSLServerSocket socket;
         private final CompletableFuture<Boolean> handshake = new CompletableFuture<>();
         private final CompletableFuture<byte[]> received = new CompletableFuture<>();
+        private final CompletableFuture<String> protocol = new CompletableFuture<>();
 
         TlsServer() throws Exception {
+            this(serverStore);
+        }
+
+        /** With protocols, the server allows only those. */
+        TlsServer(Path store, String... protocols) throws Exception {
             KeyStore keyStore = KeyStore.getInstance("PKCS12");
-            try (InputStream input = Files.newInputStream(serverStore)) {
+            try (InputStream input = Files.newInputStream(store)) {
                 keyStore.load(input, STORE_PASSWORD.toCharArray());
             }
             KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
@@ -207,6 +282,9 @@ class RabbitMqTlsTest {
             context.init(keyManagers.getKeyManagers(), null, null);
             socket = (SSLServerSocket) context.getServerSocketFactory().createServerSocket(0, 1, InetAddress.getLoopbackAddress());
             socket.setSoTimeout(10_000);
+            if (protocols.length > 0) {
+                socket.setEnabledProtocols(protocols);
+            }
             Thread thread = new Thread(this::serve, "tls-test-server");
             thread.setDaemon(true);
             thread.start();
@@ -220,14 +298,22 @@ class RabbitMqTlsTest {
                 } catch (IOException failed) {
                     handshake.complete(false);
                     received.complete(new byte[0]);
+                    protocol.complete("");
                     return;
                 }
                 handshake.complete(true);
+                protocol.complete(connection.getSession().getProtocol());
                 received.complete(connection.getInputStream().readNBytes(AMQP_HEADER.length));
             } catch (IOException failure) {
                 handshake.complete(false);
                 received.complete(new byte[0]);
+                protocol.complete("");
             }
+        }
+
+        /** The protocol the handshake agreed on; empty if it failed. */
+        String protocol() throws Exception {
+            return protocol.get(10, TimeUnit.SECONDS);
         }
 
         int port() {
@@ -285,15 +371,5 @@ class RabbitMqTlsTest {
             chain.append(cause.getClass().getName()).append(": ").append(cause.getMessage()).append(" <- ");
         }
         return chain.toString();
-    }
-
-    private static void await(java.util.function.BooleanSupplier condition) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!condition.getAsBoolean()) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("condition not reached in 5 s");
-            }
-            Thread.sleep(10);
-        }
     }
 }

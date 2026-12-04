@@ -261,6 +261,9 @@ public final class IdentityResource {
         body.put("schoolEmail", schoolEmail);
         body.put("personalEmail", personalEmail);
         body.put("personalEmailVerified", isPersonalEmailVerified(user));
+        // The Club e-mail SkyMail wrote, read-only (ADR-0100's addendum of 2026-12-03): null when the
+        // account holds none or a value that is not one (ClubEmail.address). Never a token claim.
+        body.put("clubEmail", ClubEmail.of(user.getFirstAttribute(ClubEmail.ATTRIBUTE)));
         body.put("primary", primaryOf(user.getEmail(), schoolEmail, personalEmail));
         body.put("verifiedYtu", verifiedYtu);
         body.put("nameLocked", verifiedYtu);

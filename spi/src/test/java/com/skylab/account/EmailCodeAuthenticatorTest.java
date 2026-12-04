@@ -579,6 +579,29 @@ class EmailCodeAuthenticatorTest {
         assertEquals("Yeni@std.yildiz.edu.tr", mail.last().address());
     }
 
+    // Ortak-kutu 29: the Club e-mail names the person; the code goes to the Primary e-mail, or without
+    // one to the School e-mail of a Verified YTÜ account, never to the Club e-mail itself.
+    @Test
+    void theClubEmailNamesThePersonAndTheCodeNeverGoesToIt() {
+        person("ada", "ada", "ada@example.com", ClubEmail.ATTRIBUTE + "=ada.kaya@yildizskylab.com");
+        person("ytu", "ytu-user", null, IdentityResource.SCHOOL_EMAIL_ATTRIBUTE + "=Yeni@std.yildiz.edu.tr",
+                ClubEmail.ATTRIBUTE + "=yeni@yildizskylab.com");
+        linkedToYtu.add("ytu");
+        person("nowhere", "nowhere", null, ClubEmail.ATTRIBUTE + "=nowhere@yildizskylab.com");
+
+        Browser primary = new Browser("root-club-a", "203.0.113.7");
+        primary.send("Ada.Kaya@YildizSkyLab.COM");
+        assertEquals("code", primary.stage());
+        assertEquals(new Sent("ada", "ada@example.com", mail.last().code(), "login"), mail.last());
+        new Browser("root-club-b", "203.0.113.7").send("yeni@yildizskylab.com");
+        assertEquals(new Sent("ytu", "Yeni@std.yildiz.edu.tr", mail.last().code(), "login"), mail.last());
+        Browser nowhere = new Browser("root-club-c", "203.0.113.7");
+        nowhere.send("nowhere@yildizskylab.com");
+        assertEquals("code", nowhere.stage());
+        assertEquals(2, mail.sent.size(), "nothing for an account with neither a Primary nor a School e-mail");
+        assertTrue(mail.sent.stream().noneMatch(sent -> sent.address().endsWith("@yildizskylab.com")));
+    }
+
     @Test
     void aSchoolAddressWithoutTheYtuLinkReceivesNothing() {
         person("unlinked", "unlinked", null, IdentityResource.SCHOOL_EMAIL_ATTRIBUTE + "=old@std.yildiz.edu.tr");
@@ -1547,6 +1570,29 @@ class EmailCodeAuthenticatorTest {
             assertNotEquals("form", tab.signUpStage(), "the form never opens for a school address");
         }
         assertTrue(opened.isEmpty());
+    }
+
+    // Ortak-kutu 29 (ADR-0100's addendum of 2026-12-03, decision 7): a sign-up code to the club's
+    // domain, a subdomain or a look-alike would land in the club's shared mailbox: none is mailed and
+    // the page is the code page anybody gets.
+    @Test
+    void aClubAddressGetsNoSignUpCodeAndTheSamePage() {
+        signUpOn = true;
+        int i = 0;
+        for (String address : List.of("yeni@yildizskylab.com", "Yeni@YildizSkyLab.COM", "yeni@mail.yildizskylab.com",
+                "yeni@yildizskylab\u3002com")) {
+            Browser tab = new Browser("root-club-" + i, "198.51.100." + (60 + i));
+            i++;
+            tab.send(address);
+            assertEquals("code", tab.stage(), address);
+            assertNull(tab.error(), address);
+            assertEquals("club_domain", tab.lastEvent(EventType.REGISTER).get("sky_email_code"), address);
+        }
+        assertTrue(mail.sent.isEmpty(), "no code reaches a club address");
+        assertTrue(opened.isEmpty());
+
+        new Browser("root-club-other", "198.51.100.70").send("yeni@notyildizskylab.com");
+        assertEquals(1, mail.sent.size(), "another domain still gets its sign-up code");
     }
 
     // Spec §7.4: "Hesap aç" for an address that has an account signs the person in with the code

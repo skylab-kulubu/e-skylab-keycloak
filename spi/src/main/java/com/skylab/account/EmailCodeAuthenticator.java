@@ -52,7 +52,9 @@ import org.keycloak.sessions.AuthenticationSessionModel;
  * same budgets (the overall one stops sign-up codes when it is used up; sign-in codes go on). Only
  * the right code tells the two apart: it opens the sign-up form ({@link EmailCodeSignUp#TEMPLATE}),
  * or, for an address on a YTÜ school domain, sends the person to the YTÜ sign-in and opens nothing
- * (spec S3). The form takes a first and a last name and opens the account
+ * (spec S3). An address on the club's domain ({@link ClubEmail#isClubDomain}) is never mailed a
+ * sign-up code: the page is the same, the event says {@value #CLUB_DOMAIN} (ADR-0100's addendum of
+ * 2026-12-03). The form takes a first and a last name and opens the account
  * ({@link SignUpAccounts}): the proven address as its verified Primary e-mail and Personal e-mail,
  * a username derived from it ({@link SignUpUsernames}), no password, no rights, a {@code REGISTER}
  * event; then the person is signed in. When the address got an account meanwhile (another sign-up,
@@ -152,6 +154,8 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
     /** Self-registration's event details (ticket 09); the events carry no IP and no address. */
     static final String SIGN_UP_PAUSED = "sign_up_paused";
     static final String SCHOOL_DOMAIN = "school_domain";
+    /** An address on the club's domain ({@link ClubEmail#isClubDomain}): no sign-up code is mailed to it. */
+    static final String CLUB_DOMAIN = "club_domain";
     static final String SIGN_UP_TAKEN = "sign_up_taken";
     static final String SIGN_UP_OFF = "sign_up_off";
     static final String EXISTING_ACCOUNT = "existing_account";
@@ -358,6 +362,11 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
             // and the code that is never mailed are the ones anybody else gets.
             failure(context, user, WRONG_CODE_CEILING, RATE_LIMITED_ERROR);
             mailable = false;
+        } else if (signUpAddress != null && ClubEmail.isClubDomain(signUpAddress)) {
+            // ADR-0100's addendum of 2026-12-03, decision 7: a sign-up code to the club's domain would
+            // land in the club's shared mailbox. Nothing is mailed; the page is the one anybody gets.
+            signUpFailure(context, CLUB_DOMAIN, Errors.INVALID_REGISTRATION);
+            signUpAddress = null;
         } else if (signUpAddress != null && pastCeiling(context, signUpCeilingKey(context, signUpAddress))) {
             // The same ceiling for an address being signed up: no more guesses at its codes today.
             signUpFailure(context, WRONG_CODE_CEILING, RATE_LIMITED_ERROR);
@@ -705,6 +714,12 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
         RealmModel realm = context.getRealm();
         if (!EmailCodeSignUp.isOn(context)) {
             signUpFailure(context, SIGN_UP_OFF, Errors.REGISTRATION_DISABLED);
+            showStage(context, EmailCodeSignUp.Stage.UNAVAILABLE, address);
+            return false;
+        }
+        if (ClubEmail.isClubDomain(address)) {
+            // Only a code mailed before the rule could reach this; no account on the club's domain.
+            signUpFailure(context, CLUB_DOMAIN, Errors.INVALID_REGISTRATION);
             showStage(context, EmailCodeSignUp.Stage.UNAVAILABLE, address);
             return false;
         }

@@ -48,6 +48,8 @@ public final class SkyAccountResourceProviderFactory implements RealmResourcePro
     @Override
     public void init(Config.Scope config) {
         ytuIdpAlias = resolveYtuIdpAlias(config == null ? null : config.get(YTU_IDP_ALIAS_CONFIG), System.getenv());
+        // The club's domain (SKY_CLUB_EMAIL_DOMAIN): a malformed value stops the server here, not a sign-in.
+        ClubEmail.domain();
     }
 
     static String resolveYtuIdpAlias(String configured, Map<String, String> environment) {

@@ -42,6 +42,20 @@ class EmailResourceTest {
         assertFalse(EmailResource.isValidAddress(session, "ada lovelace@example.com"));
     }
 
+    // Ortak-kutu 29 (K7): a Personal e-mail is never on the university's nor on the club's domain,
+    // subdomains and Unicode look-alikes included.
+    @Test
+    void theUniversityAndTheClubDomainAreNeverAPersonalEmail() {
+        assertEquals("email_school_domain", EmailResource.domainProblem("ada@ce.yildiz.edu.tr").code());
+        for (String address : new String[] {"ada@yildizskylab.com", "ada@mail.yildizskylab.com", "ada@\uFF59ildizskylab.com",
+                "ada@yildizskylab\u3002com"}) {
+            Problem problem = EmailResource.domainProblem(address);
+            assertEquals("email_club_domain", problem == null ? null : problem.code(), address);
+        }
+        assertEquals(null, EmailResource.domainProblem("ada@example.com"));
+        assertEquals(null, EmailResource.domainProblem("ada@notyildizskylab.com"));
+    }
+
     @Test
     void anAddressThePersonAlreadyOwnsIsNotAChange() {
         UserModel user = mock(UserModel.class);
@@ -141,6 +155,27 @@ class EmailResourceTest {
     void aProvenCurrentPrimaryThatKeycloakDoesNotMarkVerifiedIsRepaired() {
         assertEquals(EmailResource.PrimaryChoice.APPLY,
                 EmailResource.choosePrimary("ada@example.com", true, "ada@example.com", false));
+    }
+
+    // Ortak-kutu 29: an address on the club's domain never becomes the primary, but choosing a verified
+    // primary already there (from before the rule; ticket 36 asks the person to change it) stays the
+    // no-op it was, and the rule never touches an address off the club's domain.
+    @Test
+    void aClubAddressNeverBecomesThePrimaryButTheCurrentOneIsNotLockedIn() {
+        assertEquals(EmailResource.PrimaryChoice.CLUB_DOMAIN,
+                EmailResource.choosePrimary("ada@yildizskylab.com", true, "ada@example.com", true));
+        assertEquals(EmailResource.PrimaryChoice.CLUB_DOMAIN,
+                EmailResource.choosePrimary("ada@mail.yildizskylab.com", false, "ada@example.com", true),
+                "refused before the proof is even looked at");
+        assertEquals(EmailResource.PrimaryChoice.CLUB_DOMAIN,
+                EmailResource.choosePrimary("ada@yildizskylab.com", true, "ada@yildizskylab.com", false),
+                "an unverified primary there is not made verified");
+        assertEquals(EmailResource.PrimaryChoice.UNCHANGED,
+                EmailResource.choosePrimary("ada@yildizskylab.com", true, "Ada@YildizSkyLab.com", true));
+        assertEquals(EmailResource.PrimaryChoice.APPLY,
+                EmailResource.choosePrimary("ada@notyildizskylab.com", true, "ada@yildizskylab.com", true));
+        assertEquals(EmailResource.PrimaryChoice.UNPROVEN,
+                EmailResource.choosePrimary("ada@notyildizskylab.com", false, "ada@yildizskylab.com", true));
     }
 
     // Only the chosen address has to exist: a person with a proven personal address and no

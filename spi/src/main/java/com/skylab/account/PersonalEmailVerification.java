@@ -10,10 +10,8 @@ import org.keycloak.models.UserProvider;
 import org.keycloak.validate.ValidationContext;
 import org.keycloak.validate.validators.EmailValidator;
 
-import java.net.IDN;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -57,42 +55,15 @@ public final class PersonalEmailVerification {
      * is not one; {@link #isValidAddress} refuses it anyway.
      */
     static boolean isSchoolDomain(String address) {
-        String domain = asciiDomain(address);
-        return domain != null && (domain.equals(UNIVERSITY_DOMAIN) || domain.endsWith("." + UNIVERSITY_DOMAIN));
+        return MailDomains.isOnDomain(address, UNIVERSITY_DOMAIN);
     }
 
     /**
-     * The domain after the last {@code @} as a mail server sees it: trimmed, IDNA {@code toASCII}
-     * (Unicode compatibility forms and label separators folded, ignorable characters dropped),
-     * lowercased with {@link Locale#ROOT}, trailing dots removed; null when there is no domain or
-     * it has no ASCII form.
+     * The domain after the last {@code @} as a mail server sees it ({@link MailDomains#ascii}); null
+     * when there is no domain or it has no ASCII form.
      */
     static String asciiDomain(String address) {
-        if (address == null) {
-            return null;
-        }
-        int at = address.lastIndexOf('@');
-        if (at < 0) {
-            return null;
-        }
-        String domain = stripTrailingDots(address.substring(at + 1).strip());
-        if (domain.isEmpty()) {
-            return null;
-        }
-        try {
-            domain = stripTrailingDots(IDN.toASCII(domain, IDN.ALLOW_UNASSIGNED).toLowerCase(Locale.ROOT));
-        } catch (IllegalArgumentException noAsciiForm) {
-            return null;
-        }
-        return domain.isEmpty() ? null : domain;
-    }
-
-    private static String stripTrailingDots(String domain) {
-        String stripped = domain;
-        while (stripped.endsWith(".")) {
-            stripped = stripped.substring(0, stripped.length() - 1);
-        }
-        return stripped;
+        return MailDomains.ascii(address);
     }
 
     /**
@@ -100,7 +71,7 @@ public final class PersonalEmailVerification {
      * own case-insensitive lookup, authoritative while the realm keeps {@code duplicateEmailsAllowed=false};
      * two holders count as taken), as their username (the login form would then find two people by
      * it, {@link LoginIdentifiers}, and the username route of the other person would stop working)
-     * or as their School or Personal e-mail attribute. The attributes are
+     * or as their School, Personal or Club e-mail attribute ({@link ClubEmail}). The attributes are
      * compared ignoring case, as the login form compares them ({@link LoginIdentifiers}): Microsoft
      * writes {@code schoolEmail} as Graph returns it, this extension stores {@code personalEmail}
      * lowercased. With {@code user} null (an account about to be opened by Self-registration) every
@@ -123,8 +94,8 @@ public final class PersonalEmailVerification {
         if (byUsername != null && !byUsername.getId().equals(userId)) {
             return true;
         }
-        for (String attribute : List.of(
-                IdentityResource.SCHOOL_EMAIL_ATTRIBUTE, IdentityResource.PERSONAL_EMAIL_ATTRIBUTE)) {
+        for (String attribute : List.of(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE,
+                IdentityResource.PERSONAL_EMAIL_ATTRIBUTE, ClubEmail.ATTRIBUTE)) {
             boolean taken = users.searchForUserStream(realm, Map.of(
                             attribute, address,
                             UserModel.EXACT, Boolean.TRUE.toString(),

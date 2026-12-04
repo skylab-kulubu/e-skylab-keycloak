@@ -31,7 +31,7 @@ ADMIN_CONFIG=/tmp/integration-kcadm.config
 #                   and K4b reconciler rollback, forward again and no-op
 #   spi             (core-erasure fixture, operator state) OIDC/PAR basics, web handoff, browser
 #                   login and token contracts, Chromium, passkey cleanup, K5, K4b, Club e-mail,
-#                   sky-account SPI, passkey ceremonies
+#                   the sky-club-email provider, sky-account SPI, passkey ceremonies
 # Every group ends with the RabbitMQ provider contract. tests/check-fresh-runner.sh keeps this
 # list and the CI matrix equal; release.yml reads its matrix from this line, and its package job
 # requires a passed run of every group listed here.
@@ -176,6 +176,8 @@ source "$SCRIPT_DIR/reset-by-either-email.sh"
 source "$SCRIPT_DIR/club-email-write.sh"
 # shellcheck source=club-email.sh
 source "$SCRIPT_DIR/club-email.sh"
+# shellcheck source=sky-club-email-contract.sh
+source "$SCRIPT_DIR/sky-club-email-contract.sh"
 
 # ---------------------------------------------------------------------------
 # v2 identity reconcile stages (passkey relying party id, realm login and brute
@@ -2755,6 +2757,9 @@ stage_reset_verifies_otp "$client_secret"
 stage_reset_otp_guard
 # The Club e-mail after K4b: its reset mails leave through SkyNotify too.
 stage_club_email "$client_secret"
+# SkyMail's writer of the Club e-mail (ortak-kutu 30): skymail-service's club-email:write comes from
+# the service-roles operator step (setup_operator_state, or the roles-noop stages of a full run).
+stage_sky_club_email_contract "$client_secret"
 
 # The sky-account SPI contract runs against the same realm: bearer guard, Verified
 # YTÜ lock, brute force, sudo binding, password/TOTP/username flows and events.

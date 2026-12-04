@@ -679,8 +679,8 @@ jobs:
   # A Primary e-mail on the club's domain: the SPI's required action sky-club-primary
   # before every other page, no skip, the School, Personal or a new code-proven e-mail as the Primary
   # e-mail, and the reconciler's KEYCLOAK_CLUB_PRIMARY_CHANGE (keep, on, off) under the scoped
-  # reconciler identity. Stock Keycloak image in dev mode with the SPI jar built from spi/ in the
-  # Dockerfile's Maven image, the SPI's fallback page and Mailpit; needs no build of this repository's image.
+  # reconciler identity. Stock Keycloak image in dev mode with the SPI jar built from spi/ (the
+  # job's Maven step), the SPI's fallback page and Mailpit; needs no build of this repository's image.
   club-primary-change:
     needs: scope
     if: needs.scope.outputs.spi == 'true' || needs.scope.outputs.other == 'true' || contains(format(' {0} ', needs.scope.outputs.affected), ' club-primary-change ')
@@ -689,8 +689,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: spi
+
+      # Once, from the shared Maven cache, instead of in the Dockerfile's Maven image with an empty
+      # repository (every dependency from Maven Central, which answered 429). The providers' tests run
+      # in the static job's image build.
+      - name: Build the SPI jar
+        run: MAVEN_OPTS=-Xmx768m mvn -B -q -f spi/pom.xml -DskipTests package
+
       - name: Club-domain Primary e-mail step against a throwaway Keycloak
-        run: bash tests/club-primary-change.sh
+        run: |
+          CLUB_PRIMARY_SPI_JAR=$(find "$PWD/spi/target" -maxdepth 1 -name 'e-skylab-spi-*.jar' -print -quit)
+          export CLUB_PRIMARY_SPI_JAR
+          bash tests/club-primary-change.sh
 
   # Self-registration on "E-postayla devam et" (eskylab-login-ux 09): the sign-up branch of the SPI's
   # sky-email-code step and the reconciler's sign-up setting (KEYCLOAK_EMAIL_CODE_SIGN_UP) against the

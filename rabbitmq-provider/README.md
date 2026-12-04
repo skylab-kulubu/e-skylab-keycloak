@@ -21,6 +21,7 @@ olarak kullanır, verinin kendisini Keycloak'tan okur.
 | `userEvents` | `KK.EVENT.CLIENT.{realm}.SUCCESS.{clientId}.{eventType}` (`REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROFILE`, `DELETE_ACCOUNT`) |
 | `adminUserEvents` | `KK.EVENT.ADMIN.{realm}.SUCCESS.USER.{operation}` (`CREATE`, `UPDATE`, `DELETE`) |
 | `adminGroupDelete` | `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP.DELETE` |
+| `adminGroupMembership` | `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP_MEMBERSHIP.{operation}` (`CREATE`, `DELETE`) |
 
 - Her mesaj CloudEvents 1.0 olayıdır (AMQP bağlamasının ikili kipi): gövde olayın verisidir,
   öznitelikler `cloudEvents_*` başlıklarıdır.

@@ -32,6 +32,18 @@ export type KcContextExtensionPerPage = {
     skyOfferAttemptsLeft?: string;
     skyOfferCodeMinutes?: string;
   };
+  // Rendered by the SPI's sky-club-primary required action: a Primary e-mail on the
+  // club's domain is changed before anything else. The stage (choose, code), the offered School and
+  // Personal e-mail, the typed address (never a club address), the error, the tries left, the minutes.
+  "sky-club-primary.ftl": {
+    skyClubPrimaryStage?: string;
+    skyClubPrimarySchool?: string;
+    skyClubPrimaryPersonal?: string;
+    skyClubPrimaryAddress?: string;
+    skyClubPrimaryError?: string;
+    skyClubPrimaryAttemptsLeft?: string;
+    skyClubPrimaryCodeMinutes?: string;
+  };
   // Rendered by the SPI's sky-email-code step after the right sign-up code (Self-registration,
   // eskylab-login-ux 09): the stage (form, ytu, existing, unavailable), the proven address, the form's
   // error and what was typed, and the YTÜ identity provider's alias.

@@ -7,7 +7,7 @@
 # core-service-roles.sh.
 #
 # api-docs, the public login client of the API reference page (e-skylab ADR 0102 decision 9; runbook
-# §38; reconcile_api_docs_client):
+# §39; reconcile_api_docs_client):
 #   - the first reconciliation (the reconciler identity) makes it public with the authorization code
 #     flow alone and PKCE S256 required (no implicit flow, no password grant, no service account, no
 #     device grant, no CIBA, no token exchange, no front-channel logout, no consent), the page's root

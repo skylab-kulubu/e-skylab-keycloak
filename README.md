@@ -14,7 +14,7 @@
     <a href="https://github.com/skylab-kulubu/e-skylab-keycloak/actions/workflows/ci.yml"><img src="https://github.com/skylab-kulubu/e-skylab-keycloak/actions/workflows/ci.yml/badge.svg" alt="Sürekli Entegrasyon" /></a>
     <img src="https://img.shields.io/badge/Keycloak-26.7.4-4D4D4D?style=flat-square&logo=keycloak" alt="Keycloak 26.7.4" />
     <img src="https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21" />
-    <img src="https://img.shields.io/badge/SPI-1.30.0-1F6FEB?style=flat-square" alt="SKY LAB SPI 1.30.0" />
+    <img src="https://img.shields.io/badge/SPI-1.31.0-1F6FEB?style=flat-square" alt="SKY LAB SPI 1.31.0" />
     <img src="https://img.shields.io/badge/Keycloakify-11.16.0-61DAFB?style=flat-square&logo=react&logoColor=white" alt="Keycloakify 11.16.0" />
     <a href="https://github.com/skylab-kulubu/e-skylab-keycloak/pkgs/container/e-skylab-keycloak"><img src="https://img.shields.io/badge/GHCR-e--skylab--keycloak-2496ED?style=flat-square&logo=docker&logoColor=white" alt="GHCR imajı" /></a>
   </p>
@@ -133,7 +133,7 @@ flowchart LR
 | --- | --- | --- |
 | Kimlik sunucusu | Keycloak, PostgreSQL için optimize imaj (`kc.sh build`) | 26.7.4, digest ile sabit (`Dockerfile`) |
 | Özellikler | `account-api:v1`, `account:v3`, `par:v1`, `passkeys:v1`, `web-authn:v1` | `Dockerfile` `KC_FEATURES` |
-| Uzantılar | SKY LAB SPI (`spi/`) | 1.30.0, Java 21 (`spi/pom.xml`) |
+| Uzantılar | SKY LAB SPI (`spi/`) | 1.31.0, Java 21 (`spi/pom.xml`) |
 | Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.5.0, Java 21 (`rabbitmq-provider/pom.xml`) |
 | Giriş teması | Keycloakify + React, `@skylab-kulubu/skylcn-ui` token'ları | tema 2.0.1, Keycloakify 11.16.0, React 19.2.3 (`theme/package.json`) |
 | Derleme | Maven (Temurin 21), Node.js | 3.9.11, 22.22.1 (`Dockerfile`) |

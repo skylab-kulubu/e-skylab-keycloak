@@ -176,6 +176,11 @@ jobs:
           cache: npm
           cache-dependency-path: theme/package-lock.json
 
+      # Maven from the shared cache: keycloakify's theme jar runs mvn (.github/actions/maven-repository).
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: theme
+
       - name: Build the login and landing page themes and check their contracts
         working-directory: theme
         run: |
@@ -434,7 +439,7 @@ jobs:
   # The first YTÜ login (eskylab-login-ux 07): the SPI's sky-ytu-first-login step and the
   # reconciler's first broker login step (KEYCLOAK_RECONCILE_ONLY=first-broker-login,
   # KEYCLOAK_YTU_FIRST_LOGIN) against the stock Keycloak image in dev mode, with the SPI jar built
-  # from spi/ in the Dockerfile's Maven image, a mock YTÜ tenant behind OBS and real logins; needs
+  # from spi/ (the job's Maven step), a mock YTÜ tenant behind OBS and real logins; needs
   # no build of this repository's image. Then the one-time Personal e-mail offer at its end
   # (ticket 21, required action sky-personal-email-offer, KEYCLOAK_PERSONAL_EMAIL_OFFER), with
   # codes read from the integration harness's pinned Mailpit image, and the "Bu cihazda oturumum açık
@@ -448,12 +453,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: spi
+
+      # Once, from the shared Maven cache, instead of in the Dockerfile's Maven image with an empty
+      # repository (every dependency from Maven Central, which answered 429). The providers' tests run
+      # in the static job's image build.
+      - name: Build the SPI jar
+        run: MAVEN_OPTS=-Xmx768m mvn -B -q -f spi/pom.xml -DskipTests package
+
       - name: First YTÜ login against a throwaway Keycloak
-        run: bash tests/ytu-first-login.sh
+        run: |
+          YTU_FIRST_LOGIN_SPI_JAR=$(find "$PWD/spi/target" -maxdepth 1 -name 'e-skylab-spi-*.jar' -print -quit)
+          export YTU_FIRST_LOGIN_SPI_JAR
+          bash tests/ytu-first-login.sh
 
   # "E-postayla devam et" (eskylab-login-ux 08): the SPI's sky-email-code step and the reconciler's
   # e-mail code step (KEYCLOAK_RECONCILE_ONLY=email-code-login, KEYCLOAK_EMAIL_CODE_LOGIN) against the
-  # stock Keycloak image in dev mode, with the SPI jar built from spi/ in the Dockerfile's Maven image,
+  # stock Keycloak image in dev mode, with the SPI jar built from spi/ (the job's Maven step),
   # production's browser flow shape, codes read from the integration harness's pinned Mailpit image
   # and real logins (password, code, code then TOTP); needs no build of this repository's image.
   # The login theme is built too, so the last stage proves its contract with the step (08b).
@@ -471,6 +494,21 @@ jobs:
           cache: npm
           cache-dependency-path: theme/package-lock.json
 
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: spi-theme
+
+      # Once, from the shared Maven cache, instead of in the Dockerfile's Maven image with an empty
+      # repository (every dependency from Maven Central, which answered 429). The providers' tests run
+      # in the static job's image build.
+      - name: Build the SPI jar
+        run: MAVEN_OPTS=-Xmx768m mvn -B -q -f spi/pom.xml -DskipTests package
+
       - name: Build the login theme
         working-directory: theme
         run: |
@@ -478,7 +516,10 @@ jobs:
           npm run build-keycloak-theme
 
       - name: Sign-in with an e-mail code against a throwaway Keycloak
-        run: LOGIN_BY_EMAIL_CODE_THEME_JAR=theme/dist_keycloak/e-skylab-theme-2.0.1.jar bash tests/login-by-email-code.sh
+        run: |
+          LOGIN_BY_EMAIL_CODE_SPI_JAR=$(find "$PWD/spi/target" -maxdepth 1 -name 'e-skylab-spi-*.jar' -print -quit)
+          export LOGIN_BY_EMAIL_CODE_SPI_JAR
+          LOGIN_BY_EMAIL_CODE_THEME_JAR=theme/dist_keycloak/e-skylab-theme-2.0.1.jar bash tests/login-by-email-code.sh
 
   # Separate from the full login regression: PostgreSQL18, two independent Keycloak instances,
   # account-counter races/restarts, real UserProfile API negatives and token/reset fault gates.
@@ -495,7 +536,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: spi
 
       - uses: actions/setup-node@v6
         with:
@@ -503,8 +547,9 @@ jobs:
           cache: npm
           cache-dependency-path: theme/package-lock.json
 
-      - name: Build and test the providers
-        run: MAVEN_OPTS=-Xmx768m mvn -B -f spi/pom.xml -DargLine=-Xmx512m -DforkCount=1 verify
+      # The providers' unit tests run in every run's static job (the image build's mvn verify).
+      - name: Build the providers
+        run: MAVEN_OPTS=-Xmx768m mvn -B -q -f spi/pom.xml -DskipTests package
 
       - name: Cache the pinned disposable runtime images
         run: |
@@ -562,14 +607,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: maven
+
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: spi-theme
       - uses: actions/setup-node@v6
         with:
           node-version: 22.22.1
           cache: npm
           cache-dependency-path: theme/package-lock.json
-      - name: Build and test the providers
-        run: MAVEN_OPTS=-Xmx768m mvn -B -f spi/pom.xml -DargLine=-Xmx512m -DforkCount=1 verify
+      # The providers' unit tests run in every run's static job (the image build's mvn verify).
+      - name: Build the providers
+        run: MAVEN_OPTS=-Xmx768m mvn -B -q -f spi/pom.xml -DskipTests package
       - name: Build the actual login theme and install the native test browser
         working-directory: theme
         run: |
@@ -596,7 +645,7 @@ jobs:
   # The SPI's microsoft identity provider: Keycloak's re-authentication (max_age exceeded,
   # prompt=login) goes to Microsoft as prompt=login; an ordinary first login and SSO unchanged;
   # SKY_FORWARD_REAUTHENTICATION=false gives Keycloak's own behaviour back. Stock Keycloak image
-  # in dev mode with the SPI jar built from spi/ in the Dockerfile's Maven image; only Keycloak's
+  # in dev mode with the SPI jar built from spi/ (the job's Maven step); only Keycloak's
   # redirect is read, Microsoft is never called.
   microsoft-reauthentication:
     needs: scope
@@ -606,12 +655,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: spi
+
+      # Once, from the shared Maven cache, instead of in the Dockerfile's Maven image with an empty
+      # repository (every dependency from Maven Central, which answered 429). The providers' tests run
+      # in the static job's image build.
+      - name: Build the SPI jar
+        run: MAVEN_OPTS=-Xmx768m mvn -B -q -f spi/pom.xml -DskipTests package
+
       - name: Re-authentication forwarded to Microsoft against a throwaway Keycloak
-        run: bash tests/microsoft-reauthentication.sh
+        run: |
+          MICROSOFT_REAUTH_SPI_JAR=$(find "$PWD/spi/target" -maxdepth 1 -name 'e-skylab-spi-*.jar' -print -quit)
+          export MICROSOFT_REAUTH_SPI_JAR
+          bash tests/microsoft-reauthentication.sh
 
   # Self-registration on "E-postayla devam et" (eskylab-login-ux 09): the sign-up branch of the SPI's
   # sky-email-code step and the reconciler's sign-up setting (KEYCLOAK_EMAIL_CODE_SIGN_UP) against the
-  # stock Keycloak image in dev mode, with the SPI jar built from spi/ in the Dockerfile's Maven image,
+  # stock Keycloak image in dev mode, with the SPI jar built from spi/ (the job's Maven step),
   # production's browser flow shape and User Profile, the SkyNotify fixture and Mailpit; real sign-ups,
   # a YTÜ address, "Hesap aç" with an account and two sign-ups of one address at once. Needs no build of
   # this repository's image.
@@ -623,8 +690,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: spi-rabbitmq
+
+      # Once, from the shared Maven cache, instead of in the Dockerfile's Maven image with an empty
+      # repository (every dependency from Maven Central, which answered 429). The providers' tests run
+      # in the static job's image build.
+      - name: Build the SPI and RabbitMQ provider jars
+        run: |
+          MAVEN_OPTS=-Xmx768m mvn -B -q -f spi/pom.xml -DskipTests package
+          MAVEN_OPTS=-Xmx768m mvn -B -q -f rabbitmq-provider/pom.xml -DskipTests package
+
       - name: Sign-up with an e-mail code against a throwaway Keycloak
-        run: bash tests/sign-up-by-email-code.sh
+        run: |
+          SIGN_UP_BY_EMAIL_CODE_SPI_JAR=$(find "$PWD/spi/target" -maxdepth 1 -name 'e-skylab-spi-*.jar' -print -quit)
+          SIGN_UP_BY_EMAIL_CODE_RABBITMQ_JAR=$(find "$PWD/rabbitmq-provider/target" -maxdepth 1 -name 'keycloak-to-rabbit-*.jar' -print -quit)
+          export SIGN_UP_BY_EMAIL_CODE_SPI_JAR SIGN_UP_BY_EMAIL_CODE_RABBITMQ_JAR
+          bash tests/sign-up-by-email-code.sh
 
   # First Microsoft login: explicit account choice, target-bound native proof and the
   # callback transaction guard, including real PG locks/rollback and a resident passkey.
@@ -643,7 +731,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: spi
 
       - uses: actions/setup-node@v6
         with:
@@ -651,8 +742,9 @@ jobs:
           cache: npm
           cache-dependency-path: theme/package-lock.json
 
-      - name: Build and test the providers
-        run: MAVEN_OPTS=-Xmx768m mvn -B -f spi/pom.xml -DargLine=-Xmx512m -DforkCount=1 verify
+      # The providers' unit tests run in every run's static job (the image build's mvn verify).
+      - name: Build the providers
+        run: MAVEN_OPTS=-Xmx768m mvn -B -q -f spi/pom.xml -DskipTests package
 
       - name: Install the native passkey test browser
         working-directory: theme
@@ -875,6 +967,12 @@ jobs:
           node-version: 22.22.1
           cache: npm
           cache-dependency-path: theme/package-lock.json
+
+      # Maven from the shared cache: keycloakify's theme jar runs mvn (run 47423822873: a group
+      # failed on Maven Central's 429 for maven-clean-plugin).
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: theme
 
       - name: Build the source-controlled login theme and check its contract
         working-directory: theme

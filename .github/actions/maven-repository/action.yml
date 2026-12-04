@@ -1,0 +1,24 @@
+name: Maven repository
+description: >-
+  The local Maven repository (~/.m2/repository) from the Actions cache, for every job that runs
+  Maven: the SPI and RabbitMQ provider builds and keycloakify's theme jar (npm run
+  build-keycloak-theme runs mvn). Maven Central answers GitHub's runners with 429 Too Many Requests;
+  jobs that downloaded every plugin and dependency again failed at random (2026-12-03..05: most of
+  the failed CI jobs). The key follows the poms and the theme's lockfile (keycloakify's pom) and
+  what the job builds (uses): a cache holds what its job needed, and a job finds everything it needs
+  in the cache of its own kind. A new key starts from the newest older cache, so a version bump
+  downloads only what changed.
+inputs:
+  uses:
+    description: What the job builds with Maven (theme, spi, spi-theme, spi-rabbitmq).
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: ~/.m2/repository
+        key: maven-repository-${{ runner.os }}-${{ inputs.uses }}-${{ hashFiles('spi/pom.xml', 'rabbitmq-provider/pom.xml', 'theme/package-lock.json') }}
+        restore-keys: |
+          maven-repository-${{ runner.os }}-${{ inputs.uses }}-
+          maven-repository-${{ runner.os }}-

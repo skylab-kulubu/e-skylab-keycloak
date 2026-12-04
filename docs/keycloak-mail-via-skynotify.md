@@ -360,6 +360,5 @@ yeni adı taşıyorsa, yeni ad başka nesnede varsa, kuralın geri çeviremeyece
 (`sky-mail`, `Skymail`) ya da 255 karakteri aşan metin çıkarsa hiçbir şey yazmadan durur.
 `--reverse` geri almadır (aynı nesneler eski adlara, birebir). `--realm` yalnız `e-skylab` ya da
 `e-skylab-sandbox`. Pencerede sandbox realm'i için imaj yayını olmadan, production realm'i
-için eski imaj ayaktayken ve yeni imajın tek dağıtımından hemen önce koşar
-(sky_lab_genel `.scratch/skynotify-ad`, bilet 07 ve 10). Harness
+için eski imaj ayaktayken ve yeni imajın tek dağıtımından hemen önce koşar. Harness
 `tests/skynotify-rename.sh` stok Keycloak imajında tek başına çalışır.

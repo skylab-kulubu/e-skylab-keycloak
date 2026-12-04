@@ -50,7 +50,7 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   girişte verdiği üyelik hiç admin olayı üretmez, grup silinince üyeler için
   ayrıca olay çıkmaz (onu `GROUP.DELETE` söyler); bunları periyodik tur kapatır. Bağ:
   `KK.EVENT.ADMIN.{keycloak_realm}.SUCCESS.GROUP_MEMBERSHIP.*` → `core.keycloak`
-  (hub `ops/wizards/rabbitmq/topology.json`); production'da
+  (ops'un RabbitMQ topolojisi); production'da
   `KK_TO_RMQ_ADMIN_RESOURCES`'a eklenmeden önce kurulu olmalı (aşağıda "Ayarlar").
 - Keycloak admin olaylarını realm'in admin olay kaydı (`adminEventsEnabled`)
   kapalıyken de dinleyicilere verir; entegrasyon testi silmeyi kayıt kapalıyken
@@ -142,7 +142,7 @@ Grup üyeliği de aynı biçimdedir; yalnız kullanıcının ve grubun kimliği 
   `timestamp` = olay zamanı, `headers` = yukarıdaki `cloudEvents_*`. Tüketici
   tekrarı bu kimlikle eler.
 - Yayın Keycloak işlemi commit edildikten sonra, giden kutusu ve publisher
-  confirms olmadan yapılır (SPEC §3.1 Keycloak istisnası).
+  confirms olmadan yapılır (ADR-0071 sapma 4).
 
 ## Yayın isteği bekletmez (3.3.0)
 

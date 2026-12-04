@@ -13,8 +13,8 @@ gruplardan `ADMIN` ve `YK`'ya, DK'nın okuma rolü `global:read` yalnız `DK`'ya
 `skylab.seeded-group-mappings` bunu kaydeder ve sonraki koşular SKY LAB admin panelinde değişen
 eşlemelere dokunmaz, hiçbir eşlemeyi silmez. Gruba rol vermek kullanıcı yetkisi istediği için bunu
 uzlaştırıcı kimliği değil operatör yapar: `KEYCLOAK_RECONCILE_KCADM_CONFIG` +
-`KEYCLOAK_RECONCILE_ONLY=core-roles`; uzlaştırıcı işaretsiz rolleri uyarıyla bildirir. Rol listesi
-sky_lab_genel'deki admin-token-authz spec'inin sözleşme tablosudur (runbook §19).
+`KEYCLOAK_RECONCILE_ONLY=core-roles`; uzlaştırıcı işaretsiz rolleri uyarıyla bildirir. Rol listesinin
+ayrıntısı runbook §19'dadır.
 `competition:manage`, `competitor:manage`'ın yeni adıdır (ADR-0068; geçişte core ikisini eşdeğer
 okur): Privileged gruplara değil, operatör koşusunda eski rolün o an bulunduğu her yere (gruplar,
 kullanıcılar, kompozit roller, rol kapsamları) bir kez verilir; eski rol silinmez (runbook §19.1).
@@ -83,7 +83,7 @@ eşlemeleri kalır (runbook §25).
 `skynotify:audit:read` (maskeli içeriği kimin açtığını gösteren kayıt; skymail-frontend-rewrite 32) aynı
 biçimde oluşturulur ve yalnız DK'ya bir kez tohumlanır: içeriği açabilen roller kendi açışlarının
 kaydını okumaz (Purview Audit Reader, NIST AU-9(4); runbook §25).
-DK her şeyi okur (Yusuf, 2026-11-22): `skynotify:access` ve `skynotify:mails:read` ADMIN ve YK'nın yanında
+DK her şeyi okur: `skynotify:access` ve `skynotify:mails:read` ADMIN ve YK'nın yanında
 DK'ya da verilir; önceden tohumlanmış realm'de bunu operatörün `core-roles` adımındaki bir kezlik tohum
 eki yapar (`SKYNOTIFY_PRIVILEGED_SEED_ADDITIONS`). İkisi de içerik açmaz, yazmaz (runbook §25).
 `skynotify:suppressions:manage` (bastırma listesi, kalıcı ret kaydını kaldırma, bounce oranı; ADR 0073)
@@ -94,7 +94,7 @@ salt okur rolü `skyforms:read-all` (DK her formu ve cevabı okur, yazamaz; form
 aynı biçimde `forms` istemcisinde var edilir ve yalnız DK'ya bir kez verilir (runbook §28). Forms
 koltuğu `skyforms:access` ADMIN, YK ve DK'ya, `skyforms:*` (bütün formları okuma) yalnız YK'ya bir kez
 tohumlanır (bilet 03, S4); ikisi de Forms'un rolüdür, oluşturulmaz. SkyCloud'un yönetici rolü `skycloud`
-`admin` (Yusuf, 2026-10-24) yalnız `core-roles` adımında ADMIN ve YK'ya aynı biçimde bir kez tohumlanır;
+`admin` yalnız `core-roles` adımında ADMIN ve YK'ya aynı biçimde bir kez tohumlanır;
 istemci production'da elle kuruludur, ne o ne rolü oluşturulur, istemci yoksa uyarıyla atlanır (runbook
 §33.6). Yönetim panelinin istemcisindeki (`admin`, sandbox'ta `superadmin`) inscribed rolleri de yalnız
 `core-roles` adımında aynı biçimde bir kez tohumlanır: `content:read` ADMIN, YK ve DK'ya, `content:write`
@@ -113,7 +113,7 @@ kaldırır; ikinci koşu 0 değişiklik; `--restore <yedek>` geri verir. Kişini
 rolleri yoksa (önce `core-roles`) ya da DK'nın altında varsayılan grup varsa yazmaz; DK'nın alt
 gruplarındaki ve üst gruptan gelen yazma rollerini yalnız bildirir. Forms'un yönetici rolleri
 (`skyforms:*`, `skyforms:feedback:*`) forms-backend `skyforms:read-all`'u okuyana kadar kalır; sonra
-`--forms` yalnız onları kaldırır. Uzlaştırıcının adımı değildir; Yusuf'un
+`--forms` yalnız onları kaldırır. Uzlaştırıcının adımı değildir; operatör
 onayıyla, önce sandbox'ta koşulur (runbook §28). Harness `tests/dk-read-only.sh` tek başına çalışır.
 
 ## Uygulama rolü grupları ve Leader rolleri

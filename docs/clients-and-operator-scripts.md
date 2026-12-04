@@ -57,8 +57,8 @@ imajdaki idempotent `config/create-erasure-client.sh` ile kurar (aynı kuru koş
 mapping yoktur; bir rol token'a yalnız onu eşleyen kapsam istendiğinde girer,
 böylece bir servise giden token başka bir servisin erase rolünü taşımaz.
 Varsayılan kapsamlar `basic` (`sub`) ve `roles`'tür. Uzlaştırıcı istemciyi yalnız
-doğrular. Secret'ı OpenBao'ya ve core'un ortamına sky_lab_genel'deki
-`ops/wizards/core-erasure-client-wizard.sh` taşır (runbook §11).
+doğrular. Secret'ı OpenBao'ya ve core'un ortamına operatör sihirbazı
+taşır (runbook §11).
 
 ## inscribed CMS rolleri (ADR-0056)
 
@@ -76,7 +76,7 @@ grubun hangi rolü taşıdığını raporlar, kişiye doğrudan atamayı uyarır
 ya da grupta CMS rolünü sorun sayar. `--post-cutover` (yalnız geçiş gecesi)
 `frontend-main` service account'undan `cms:access`'i alır. Başka bir `roles` ya da tam
 yolsuz `groups` yayıcısını raporlar, dokunmaz. Uzlaştırıcı bunu doğrulamaz. Üretimde
-sky_lab_genel'deki `ops/wizards/inscribed-keycloak-roles-wizard.sh` koşar; harness
+operatör sihirbazı koşar; harness
 `tests/inscribed-cms-roles.sh` tek başına çalışır (runbook §12).
 
 ## Sandbox site istemcisi `frontend-arge`
@@ -93,8 +93,8 @@ host (istemcideki başka adresler korunur). Access token'a `skycms` audience'ı,
 tam yollu `groups` gelir. `e-skylab-sandbox` dışındaki her realm'i girişten önce reddeder;
 `skycms` istemcisi yoksa hiçbir şey yazmaz. `frontend-main` kurulmaz: sandbox'ta ana site
 uygulaması yok. CMS rolleri ardından `inscribed-cms-roles.sh` ile gelir. Sunucuda
-sky_lab_genel'deki `ops/wizards/sandbox-arge-keycloak-wizard.sh` ikisini koşar; secret'ı
-OpenBao'ya `ops/wizards/arge-dokploy-wizard.sh --sandbox-kc` taşır. Harness
+operatör sihirbazı ikisini koşar; secret'ı
+OpenBao'ya arge'nin kurulum sihirbazı taşır. Harness
 `tests/sandbox-site-clients.sh` tek başına çalışır (runbook §13).
 
 ## Place istemcisi (ADR-0060)
@@ -111,8 +111,8 @@ kapsamlar (`microprofile-jwt` dahil) istemciden ayrılır. `school_email`'in tek
 istemcinin kendi mapper'ıdır: bu claim'i yazan kapsamlar da (production'da elle eklenmiş
 mapper'ıyla `profile`) yalnız `place`'ten ayrılır; realm kapsamı ve öteki istemciler
 değişmez. `e-skylab` dışındaki her realm'i girişten önce reddeder. Uzlaştırıcı bu istemciyi
-yönetmez; imaj yayını gerekmez. Sunucuda sky_lab_genel'deki
-`ops/wizards/place-keycloak-client-wizard.sh` betiği koşar ve secret'ı doğrudan OpenBao'ya taşır.
+yönetmez; imaj yayını gerekmez. Sunucuda
+operatör sihirbazı koşar ve secret'ı doğrudan OpenBao'ya taşır.
 Harness `tests/place-client.sh` tek başına çalışır (runbook §14).
 
 ## Forms → SkyNotify izinleri
@@ -151,7 +151,7 @@ uyarıyla atlanır; public ise koşu ona hiçbir şey yazmadan hata verir (gizli
 secret'la girmesini gerektirir; o panelin işidir). Sandbox realm'inde uzlaştırıcı kimliği yoktur: operatör aynı adımı
 kendi kcadm oturumuyla tek başına koşar (`KEYCLOAK_RECONCILE_KCADM_CONFIG` +
 `KEYCLOAK_RECONCILE_ONLY=admin-panel-client`; tam uzlaştırma operatör oturumuyla koşmaz).
-Sunucuda sky_lab_genel'deki `ops/wizards/admin-panel-keycloak-sandbox-wizard.sh` koşar
+Sunucuda operatör sihirbazı koşar
 (runbook §16).
 
 ## Giriş istemcilerinin daraltılması
@@ -213,8 +213,8 @@ gelmiyorsa `groups` mapper'ı. `superadmin` yalnız okunur. İki fark istemci ad
 `superadmin`'de bunların dışında kalan bir mapper NOTE olarak bildirilir, kopyalanmaz. Public
 istemci Standard Token Exchange yapamaz: panelin sunucusu token değiştirdiğinde (BFF) istemci
 gizliye döner ve secret geliştiriciye şifreli ulaştırılır. `e-skylab`'ı adıyla, `e-skylab-sandbox`
-dışındaki her realm'i girişten önce reddeder. Sunucuda sky_lab_genel'deki
-`ops/wizards/sandbox-admin-local-client-wizard.sh` koşar; harness
+dışındaki her realm'i girişten önce reddeder. Sunucuda
+operatör sihirbazı koşar; harness
 `tests/sandbox-admin-local-client.sh` tek başına çalışır.
 
 ## Etkinlik siteleri
@@ -238,8 +238,8 @@ hesabına yalnız `content:read` + `schema:sync`) ve `config/site-editor-grants.
 `ADMIN` ve `YK` gruplarına, sahip lab takımının ve etkinliğin organizasyon takımının
 (`/UYELER/ORGANIZASYON/<ETKİNLİK>`) `LIDERLER`/`KOORDINATORLER` gruplarına, `client:admin`'i
 `ADMIN` ve `YK`'ya, `content:read`'i `DK`'ya (DK okur, yazmaz) verir; kişiye vermez, hiçbir şeyi geri
-almaz. sky_lab_genel'deki
-`ops/wizards/site-cms-setup-wizard.sh` üçünü koşar, secret'ı OpenBao'ya taşır. Harness
+almaz. Operatör
+sihirbazı üçünü koşar, secret'ı OpenBao'ya taşır. Harness
 `tests/site-clients.sh` tek başına çalışır (runbook §18). `site-clients.sh --shared-scope`
 yalnız ortak `skycms-audience` kapsamını kurar ya da onarır, hiçbir site istemcisine dokunmaz
 (`--site` ile birlikte verilemez). Production'daki kapsam elle yapılmıştı ve tek mapper'ı

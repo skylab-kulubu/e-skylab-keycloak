@@ -349,9 +349,9 @@ tarayıcıya ve sonucu SPI'ye taşıyan BFF'dir.
   (ASCII, küçük harfe çevrilerek karşılaştırılır, tam olarak kulüp alan adı
   `SKY_CLUB_EMAIL_DOMAIN`, varsayılan `yildizskylab.com`) `null`; değer küçük harfle
   döner. Token'a claim olarak girmez; Hesap Merkezi bu alanı okur. Girişte kullanıcı adı
-  alanına yazılabilir; hiçbir hesap postası oraya gitmez (istisna, ortak-kutu 36'ya kadar:
-  Primary'si kural öncesinden kulüp alan adında kalmış hesabın postası Primary olarak oraya
-  gider).
+  alanına yazılabilir; hiçbir hesap postası oraya gitmez (istisna: Primary'si kural
+  öncesinden kulüp alan adında kalmış hesabın postası, kişi sonraki girişinde zorunlu
+  `sky-club-primary` adımında Primary'sini değiştirene dek Primary olarak oraya gider).
 - `primary`: Keycloak `email` alanı okul adresine eşitse `school`, kişisel adrese
   eşitse `personal`, ikisine de eşit değilse `none` (büyük/küçük harf duyarsız).
 - `verifiedYtu`: YTÜ Microsoft IdP'sine (varsayılan alias `OBS`) federated identity

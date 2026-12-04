@@ -8,6 +8,7 @@ const mainIdByPage: Partial<Record<ThemedPageId, string>> = {
   "login.ftl": "sl-legacy-main",
   "passkey-offer.ftl": "sl-passkey-offer-main",
   "sky-personal-email-offer.ftl": "sl-personal-email-offer-main",
+  "sky-club-primary.ftl": "sl-club-primary-main",
   "sky-email-code.ftl": "sl-email-code-main",
   "sky-existing-account.ftl": "sl-existing-account-main",
   "sky-after-sign-up-school.ftl": "sl-after-sign-up-school-main",
@@ -23,6 +24,7 @@ const pagesWithLoginKvkkSentence: ThemedPageId[] = [
   "login.ftl",
   "passkey-offer.ftl",
   "sky-personal-email-offer.ftl",
+  "sky-club-primary.ftl",
   "sky-email-code-sign-up.ftl",
   "sky-stay-signed-in.ftl",
   "sky-email-code.ftl",
@@ -136,6 +138,16 @@ describe("every Keycloak page renders inside the login page chrome", () => {
           'input#sky-offer-address[name="address"]',
           'button[name="sky-offer-action"][value="send"]',
           'button[name="sky-offer-action"][value="skip"]'
+        ]
+      ],
+      [
+        "sky-club-primary.ftl",
+        [
+          "#kc-club-primary-form",
+          'button[name="sky-club-primary-action"][value="school"]',
+          'button[name="sky-club-primary-action"][value="personal"]',
+          'input#sky-club-primary-address[name="address"]',
+          'button[name="sky-club-primary-action"][value="send"]'
         ]
       ],
       [

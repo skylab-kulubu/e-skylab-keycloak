@@ -11,8 +11,9 @@ import java.util.regex.Pattern;
  * nobody edit it ({@code permissions.edit = []}, config/account-center-user-profile.json), neither
  * the person nor an administrator. It is a sign-in identifier like the School and Personal e-mail
  * ({@link LoginIdentifiers}), never a Primary e-mail, and no account mail goes to it. The one
- * exception until ortak-kutu 36: an account whose Primary e-mail is still on the club's domain
- * (from before this rule) gets its account mail there, as a Primary e-mail.
+ * exception: an account whose Primary e-mail is still on the club's domain (from before this rule)
+ * gets its account mail there, as a Primary e-mail, until it moves it at its next sign-in
+ * ({@link ClubPrimaryChange}, ortak-kutu 36).
  *
  * <p>The club's domain is {@value #DOMAIN_ENV} (default {@value #DEFAULT_DOMAIN}). Two questions,
  * two strictnesses:

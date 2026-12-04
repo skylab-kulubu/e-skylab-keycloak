@@ -40,7 +40,7 @@ realm ayarı bırakmamaktır.
   sabitlenmiştir.
 - `kc.sh build` ile PostgreSQL için optimize edilmiş bir Keycloak imajı
   üretilir.
-- `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.30.0`),
+- `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.31.0`),
   kaynaktan derlenen bir SKY LAB giriş teması (`2.0.1`) ve bir RabbitMQ olay
   sağlayıcısı (`3.4.0`; yalnız olay kataloğu, kişisel verisiz gövde, CloudEvents ikili kip, arka planda yayın, düşen olay sayacı `/metrics`'te:
   [`docs/keycloak-events-to-rabbitmq.md`](docs/keycloak-events-to-rabbitmq.md)) bulunur.
@@ -1032,8 +1032,9 @@ belgesindedir.
   parola formu, giriş kodu ve "Şifremi unuttum" kişiyi bulur; iki hesapta aynı değer,
   alan adı dışındaki değer ve servis hesabı sayılmaz. Sıfırlama bağlantısı ve giriş kodu
   Primary'ye (giriş kodunda yoksa YTÜ bağlı okul adresine) gider, kulüp adresine hiçbir
-  posta gitmez (istisna, ortak-kutu 36'ya kadar: Primary'si kural öncesinden kulüp alan
-  adında kalmış hesabın postası Primary olarak oraya gider). Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
+  posta gitmez (istisna: Primary'si kural öncesinden kulüp alan adında kalmış hesabın postası,
+  kişi sonraki girişinde zorunlu `sky-club-primary` adımında Primary'sini değiştirene dek
+  Primary olarak oraya gider; runbook §38). Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
   sonrası) kişisel e-posta, kayıt adresi (kod gönderilmez, sayfa aynı, olay `club_domain`),
   ilk YTÜ girişi önerisi ve yeni birincil adres olamaz (`email_club_domain`; zaten doğrulanmış
   birincil olanı yeniden seçmek değişiklik yapmaz). `GET identity`

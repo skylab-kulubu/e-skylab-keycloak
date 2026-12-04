@@ -133,6 +133,19 @@ PERSONAL_EMAIL_OFFER=${KEYCLOAK_PERSONAL_EMAIL_OFFER:-keep}
 STAY_SIGNED_IN_ACTION=sky-stay-signed-in
 STAY_SIGNED_IN_NAME='SKY LAB stay signed in (after a YTÜ login)'
 STAY_SIGNED_IN=${KEYCLOAK_STAY_SIGNED_IN:-keep}
+# ortak-kutu 36 (ADR-0100's addendum of 2026-12-03, decision 7): an account whose Primary e-mail is
+# on the club's domain (yildizskylab.com and its subdomains) meets the SPI's required action
+# sky-club-primary at its next sign-in, before every other page ("Birincil e-postanı değiştir"; no
+# skip): the School or Personal e-mail, or a new Personal e-mail proven with a code, becomes the
+# Primary e-mail. The action puts itself on the sign-in session (never on the user) while the
+# Primary e-mail is on the club's domain. KEYCLOAK_CLUB_PRIMARY_CHANGE=on registers and enables it and
+# runs it before every other required action (realm by realm: sandbox first), off disables it (the
+# rollback; run it before going back to an image without the action). The default, keep, changes
+# nothing and only reports when it no longer comes first. Also the operator step
+# KEYCLOAK_RECONCILE_ONLY=club-primary.
+CLUB_PRIMARY_ACTION=sky-club-primary
+CLUB_PRIMARY_NAME='SKY LAB Primary e-mail off the club domain'
+CLUB_PRIMARY=${KEYCLOAK_CLUB_PRIMARY_CHANGE:-keep}
 # eskylab-login-ux 08 (ADR-0063 decision 2, CONTEXT "Login code"): "E-postayla devam et". With
 # KEYCLOAK_EMAIL_CODE_LOGIN=on the realm's browser flow gets the ALTERNATIVE subflow
 # EMAIL_CODE_FLOW_ALIAS next to the password form's subflow: the SPI step sky-email-code (address or
@@ -326,11 +339,11 @@ RABBITMQ_EVENTS=${KEYCLOAK_RABBITMQ_EVENTS:-keep}
 RABBITMQ_EVENT_LISTENER=keycloak-to-rabbitmq
 ACCOUNT_ROLE_ALLOWLIST=(manage-account view-profile manage-account-links)
 case $RECONCILE_ONLY in
-  '' | admin-panel-client | login-clients | core-roles | service-roles | news-publisher | skymail | first-broker-login | broker-flows | email-code-login | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
+  '' | admin-panel-client | login-clients | core-roles | service-roles | news-publisher | skymail | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
   # The step's name before core's service roles became a list (core-internal-auth ticket 03).
   media-attach) RECONCILE_ONLY=service-roles ;;
   *)
-    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, news-publisher, skymail, first-broker-login, broker-flows, email-code-login, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
+    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, news-publisher, skymail, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
     exit 2
     ;;
 esac
@@ -486,6 +499,13 @@ case $STAY_SIGNED_IN in
   keep | on | off) ;;
   *)
     printf 'KEYCLOAK_STAY_SIGNED_IN must be keep (default), on or off (rollback), not %s\n' "$STAY_SIGNED_IN" >&2
+    exit 1
+    ;;
+esac
+case $CLUB_PRIMARY in
+  keep | on | off) ;;
+  *)
+    printf 'KEYCLOAK_CLUB_PRIMARY_CHANGE must be keep (default), on or off (rollback), not %s\n' "$CLUB_PRIMARY" >&2
     exit 1
     ;;
 esac
@@ -2210,8 +2230,40 @@ reconcile_stay_signed_in() {
   fi
 }
 
+# ortak-kutu 36: the realm's required action sky-club-primary (see CLUB_PRIMARY above). With on it also
+# runs before every other required action of the realm, enabled or not (Keycloak runs a sign-in's
+# required actions by priority, the user's and the session's together): its priority goes below the
+# lowest of the others and is read back. keep only reports when it does not come first.
+reconcile_club_primary_change() {
+  local actions_csv mine others first
+  reconcile_switched_required_action 'club-domain Primary e-mail' "$CLUB_PRIMARY_ACTION" \
+    "$CLUB_PRIMARY_NAME" KEYCLOAK_CLUB_PRIMARY_CHANGE "$CLUB_PRIMARY" 1.31.0
+  actions_csv=$(kcadm get authentication/required-actions -r "$TARGET_REALM" \
+    --fields alias,enabled,priority --format csv --noquotes)
+  mine=$(grep -E "^$CLUB_PRIMARY_ACTION,true," <<<"$actions_csv" | cut -d, -f3 || true)
+  [[ -n $mine ]] || return 0
+  others=$(grep -Ev "^$CLUB_PRIMARY_ACTION," <<<"$actions_csv" | cut -d, -f3 | sort -n | head -n 1 || true)
+  first=${others:-1}
+  if ((mine < first)); then
+    log "club-domain Primary e-mail required action order: unchanged (priority $mine, before every other required action)"
+  elif [[ $CLUB_PRIMARY == on ]]; then
+    kcadm update "authentication/required-actions/$CLUB_PRIMARY_ACTION" -r "$TARGET_REALM" \
+      -s "priority=$((first - 1))" >/dev/null
+    mine=$(kcadm get authentication/required-actions -r "$TARGET_REALM" --fields alias,priority --format csv --noquotes \
+      | grep -E "^$CLUB_PRIMARY_ACTION," | cut -d, -f2 || true)
+    if [[ $mine != "$((first - 1))" ]]; then
+      printf 'Required action %s has priority "%s" after the change, not %s; inspect it in the Admin Console\n' \
+        "$CLUB_PRIMARY_ACTION" "$mine" "$((first - 1))" >&2
+      return 1
+    fi
+    log "club-domain Primary e-mail required action order: updated (priority -> $mine, before every other required action)"
+  else
+    warn "the club-domain Primary e-mail step does not run first (priority $mine, the first other is $first); KEYCLOAK_CLUB_PRIMARY_CHANGE=on puts it first"
+  fi
+}
+
 # A required action of the SPI that a flag switches realm by realm (KEYCLOAK_PERSONAL_EMAIL_OFFER,
-# KEYCLOAK_STAY_SIGNED_IN): on registers it when the image offers it and Keycloak lists it as
+# KEYCLOAK_STAY_SIGNED_IN, KEYCLOAK_CLUB_PRIMARY_CHANGE): on registers it when the image offers it and Keycloak lists it as
 # unregistered (Keycloak registers it enabled), then enables it and keeps defaultAction false; off
 # disables a registered action and leaves an unregistered one alone; keep only reports, so a full
 # reconciliation never turns it on or off. It is never a default action (that would put it on every
@@ -5507,6 +5559,12 @@ if [[ $RECONCILE_ONLY == broker-flows ]]; then
   fi
   exit 0
 fi
+# ortak-kutu 36: the club-domain Primary e-mail step alone (sandbox first, runbook §38).
+if [[ $RECONCILE_ONLY == club-primary ]]; then
+  reconcile_club_primary_change
+  printf 'Club-domain Primary e-mail step is reconciled.\n'
+  exit 0
+fi
 if [[ $RECONCILE_ONLY == email-code-login ]]; then
   reconcile_email_code_login
   reconcile_email_code_sign_up
@@ -5622,6 +5680,8 @@ reconcile_first_broker_login
 reconcile_existing_account_prompt
 reconcile_personal_email_offer
 reconcile_stay_signed_in
+# After every step that moves a required action (after-sign-up, stay signed in): it must come first.
+reconcile_club_primary_change
 reconcile_account_center_client
 
 ensure_client_scope "$SCOPE_NAME" \

@@ -97,7 +97,7 @@ public final class EmailCodeAuthenticatorFactory implements AuthenticationFlowCa
 
     @Override
     public String getHelpText() {
-        return "Signs in with an eight-digit code mailed to the account's primary e-mail (Login code, ADR-0063);"
+        return "Signs in with a " + LoginCodes.DIGITS + "-digit code mailed to the account's primary e-mail (Login code, ADR-0063);"
                 + " with sign-up on, an address without an account can open one (Self-registration).";
     }
 

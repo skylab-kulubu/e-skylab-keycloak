@@ -17,9 +17,11 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
 | `DELETE_ACCOUNT` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.DELETE_ACCOUNT` | Hesap konsolundan silme (bizde kapalı olmalı; gelirse core uyarı yazar) |
 | admin `USER` `CREATE`, `UPDATE`, `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.USER.<CREATE\|UPDATE\|DELETE>` | Admin API'siyle kullanıcı yazımı |
 | admin `GROUP` yalnız `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP.DELETE` | Konsoldan ya da Admin API'siyle grup (alt grup dahil) silindi |
+| admin `GROUP_MEMBERSHIP` `CREATE`, `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.<CREATE\|DELETE>` | Konsoldan ya da Admin API'siyle kullanıcı gruba eklendi ya da gruptan çıkarıldı |
 
 - **Katalog kaynak başına işlem kümesidir** (`RabbitMqConfig.CATALOG_ADMIN_OPERATIONS`):
-  `USER` → `CREATE`, `UPDATE`, `DELETE`; `GROUP` → yalnız `DELETE`. `GROUP`
+  `USER` → `CREATE`, `UPDATE`, `DELETE`; `GROUP` → yalnız `DELETE`;
+  `GROUP_MEMBERSHIP` → `CREATE` (katıldı), `DELETE` (ayrıldı). `GROUP`
   `CREATE`/`UPDATE` çıkmaz: core her grup yazımında (öznitelik, rol, ad) `GROUP
   UPDATE` üretir, bağı olmadığı için `unrouted`'a düşer ve R06 alarmı çalardı.
 - **core `GROUP.DELETE` ile ne yapar** (RabbitMQ olayları bilet 06): olayı
@@ -28,12 +30,34 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   24 saatlik tur kaçanı kapatır (ADR-0071 sapma 4). Bağ:
   `KK.EVENT.ADMIN.{keycloak_realm}.SUCCESS.GROUP.DELETE` → `core.keycloak`
   (bilet 04; production'da dinleyici açılmadan önce kurulu olmalı).
+- **`GROUP_MEMBERSHIP` neden var** (RabbitMQ denetimi S3): üyelik değişikliği
+  tüketiciye saatlik ya da gecelik tur yerine hemen ulaşsın. Olay uyandırıcıdır,
+  kişinin üyeliklerini taşımaz: tüketici yalnız `resourcePath` =
+  `users/<kullanıcı id>/groups/<grup id>`'yi alır, kişinin güncel üyeliklerini
+  Keycloak'tan (ya da core'dan) okur; periyodik tur kaçanı kapatır (ADR-0071
+  sapma 4). Grubun adı ve yolu (`/UYELER/YK` gibi), kullanıcının adı ve
+  e-postası gitmez: Keycloak dinleyiciye bütün grubu temsil, kullanıcı adını ve
+  e-postayı ayrıntı olarak verir, sağlayıcı ikisini de yayımlamaz. Keycloak
+  26.7.4 üyelik olayını yalnız `PUT`/`DELETE users/<id>/groups/<id>` uçlarında
+  üretir (konsol da onları çağırır). `PUT` kişi grubun doğrudan üyesiyse olay
+  üretmez (`isDirectMember`); yalnız alt grubundaysa doğrudan üyelik ekler ve
+  `CREATE` üretir. `DELETE` kişi gruba ne doğrudan ne alt grup yoluyla bağlıysa
+  olay üretmez (`isMemberOf`); kişi yalnız bir alt gruptaysa üst gruptan silme
+  hiçbir üyeliği değiştirmez (`leaveGroup` doğrudan satır bulamaz) ama yine de
+  `DELETE` üretir. Bu boş `DELETE` tüketici için zararsızdır: olay yalnız
+  uyandırır, tüketici kişinin üyeliklerini yeniden okur ve aynısını bulur.
+  Gruplarıyla açılan kullanıcı yalnız `USER.CREATE`, IdP eşleyicisinin
+  girişte verdiği üyelik hiç admin olayı üretmez, grup silinince üyeler için
+  ayrıca olay çıkmaz (onu `GROUP.DELETE` söyler); bunları periyodik tur kapatır. Bağ:
+  `KK.EVENT.ADMIN.{keycloak_realm}.SUCCESS.GROUP_MEMBERSHIP.*` → `core.keycloak`
+  (hub `ops/wizards/rabbitmq/topology.json`); production'da
+  `KK_TO_RMQ_ADMIN_RESOURCES`'a eklenmeden önce kurulu olmalı (aşağıda "Ayarlar").
 - Keycloak admin olaylarını realm'in admin olay kaydı (`adminEventsEnabled`)
   kapalıyken de dinleyicilere verir; entegrasyon testi silmeyi kayıt kapalıyken
   yapıp mesajı ölçer.
 
 - Başka hiçbir tür çıkmaz: `LOGIN`, `CODE_TO_TOKEN`, `*_ERROR`, admin `REALM`,
-  `CLIENT`, `GROUP_MEMBERSHIP`, `GROUP` `CREATE`/`UPDATE`, `USER ACTION` (eylem postası, parola sıfırlama)
+  `CLIENT`, `REALM_ROLE_MAPPING`, `CLIENT_ROLE_MAPPING`, `GROUP` `CREATE`/`UPDATE`, `USER ACTION` (eylem postası, parola sıfırlama)
   dinleyicide, kanal açılmadan düşer. Katalog koddadır
   (`RabbitMqConfig.CATALOG_*`); genişletmek kod, inceleme ve ADR işidir.
 - Yalnız başarılı olaylar çıkar. Hatalı olayların türü zaten ayrıdır
@@ -57,9 +81,9 @@ bağlamanın beklediği yer orası.
 | `cloudEvents_specversion` | `1.0` |
 | `cloudEvents_id` | Keycloak'ın olay kimliği (gövdedeki `id`, `message-id`) |
 | `cloudEvents_source` | Realm'in issuer adresi: `https://e.yildizskylab.com/realms/<realm>` (realm'in jetonlarındaki `iss`) |
-| `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`) |
+| `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`, `…admin.group_membership.create`) |
 | `cloudEvents_time` | Olay zamanı, RFC 3339, UTC |
-| `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP` gelince `users/<id>/groups/<id>`) |
+| `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP`'te `users/<id>/groups/<id>`) |
 | `cloudEvents_dataschema` | `tag:yildizskylab.com,2026:schema:keycloak.user-event:1` ya da `…:keycloak.admin-event:1` (son sayı şema sürümü) |
 
 Sözleşme makinece okunur: [`rabbitmq-provider/asyncapi.json`](../rabbitmq-provider/asyncapi.json)
@@ -91,6 +115,13 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
 
 ```json
 {"id":"7d02…","realmId":"5b0e…","resourceType":"GROUP","operationType":"DELETE","resourcePath":"groups/9e3c…","time":1792656000000}
+```
+
+Grup üyeliği de aynı biçimdedir; yalnız kullanıcının ve grubun kimliği gider
+(`asyncapi.json`'daki `group-membership-create` örneği):
+
+```json
+{"id":"a3e1f7c9-2d4b-4e8a-b6c0-1f5d9e3a7b28","realmId":"5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45","resourceType":"GROUP_MEMBERSHIP","operationType":"CREATE","resourcePath":"users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30/groups/9e3c1d7a-5b2f-4a6e-8c0d-3f1b7e9a2c54","time":1796385600000}
 ```
 
 - **Yayımlanmayanlar:** IP adresi, `sessionId`, `details` (kayıtta kullanıcı
@@ -196,11 +227,11 @@ yayımlayacağını bir satırda söyler.
 | `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile ve `KK_TO_RMQ_CA_CERT_FILE` boşken (JKS); ikisi de boşsa JVM'in varsayılan güven deposu |
 | `KK_TO_RMQ_KEY_STORE`, `KK_TO_RMQ_KEY_STORE_PASS` | boş | — | Yalnız TLS istemci sertifikasıyla (PKCS12) |
 | `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
-| `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP` | RabbitMQ olayları bilet 07'ye kadar `USER`, sonra `USER,GROUP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan `USER,GROUP` olduğu için ayarsız açılan dinleyici `GROUP.DELETE` de yayımlar; bilet 04'ün bağı yokken o mesaj `unrouted`'a düşer (R06 alarmı) |
+| `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP,GROUP_MEMBERSHIP` | Bugün `USER,GROUP`; `GROUP_MEMBERSHIP` bağı production'da kurulunca `USER,GROUP,GROUP_MEMBERSHIP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan bütün katalog olduğu için ayarsız açılan dinleyici `GROUP.DELETE` ve `GROUP_MEMBERSHIP` de yayımlar; bağı yokken o mesaj `unrouted`'a düşer (R06 alarmı). Açık liste yeni kaynağı kendiliğinden almaz: `USER,GROUP` yazılı ortamda üyelik olayı, değer değişene kadar çıkmaz |
 
 Production Keycloak bir Dokploy Application'dır: değerler env sekmesine
-`${{vault.bao-prod.…}}` referansıyla birebir yazılır, repo compose'unun
-varsayılanları uygulanmaz. Keycloak'ın `sky-lab-production-events` ağına da
+sır deposu referansıyla (`<secret-store-reference>`) birebir yazılır, repo compose'unun
+varsayılanları uygulanmaz. Keycloak'ın olay ağına (`<events-network>`) da
 üye olması gerekir (ADR-0061, Dokploy Networks alanı).
 
 ## TLS (3.5.0)
@@ -286,7 +317,7 @@ açılan dinleyici sürüklenir.
    `keycloak.events` exchange'i ve `core.keycloak` bağları topolojide.
 2. Keycloak env sekmesine yukarıdaki `KK_TO_RMQ_*` referansları
    (`KK_TO_RMQ_ADMIN_RESOURCES=USER`; `USER,GROUP` yalnız bilet 07'de), Keycloak
-   `sky-lab-production-events` ağında, bu imaj (3.3.0 ya da sonrası) yayında. Keycloak
+   olay ağında (`<events-network>`), bu imaj (3.3.0 ya da sonrası) yayında. Keycloak
    sürümü Touch ID kapısından geçer.
 3. Reconciler `e-skylab` realm'i için bir kez, koşu başına
    `-e KEYCLOAK_RABBITMQ_EVENTS=on` ile koşar; dinleyici yalnız orada açılır.
@@ -310,9 +341,11 @@ yalnız kalp atışı).
   (`AsyncApiContractTest`, örnekler bütün kataloğu kapsar), katalog,
   daraltma, boş liste, hata olayları, gövdenin alanları, `message-id`, admin
   temsilinin ve yazarının gitmemesi, geri alınan işlemde yayın olmaması;
-  `GROUP DELETE` yayımlanır, `GROUP` `CREATE`/`UPDATE`/`ACTION` ve
-  `GROUP_MEMBERSHIP` yayımlanmaz, `KK_TO_RMQ_ADMIN_RESOURCES=USER` grup
-  silmeyi kapatır;
+  `GROUP DELETE` yayımlanır, `GROUP` `CREATE`/`UPDATE`/`ACTION` yayımlanmaz,
+  `KK_TO_RMQ_ADMIN_RESOURCES=USER` grup silmeyi kapatır; `GROUP_MEMBERSHIP`
+  `CREATE` ve `DELETE` yayımlanır (yalnız `users/<id>/groups/<id>`, grubun adı
+  ve yolu yok), öteki işlemleri ve hatalısı yayımlanmaz, `USER,GROUP` listesi
+  üyeliği kapatır;
   yayıncı: takılmış broker'a teklif beklemez ve dolu kuyruk düşürür, ulaşılamayan
   broker yeniden deneme aralığından önce denenmez, bloklu broker'a yayın yok,
   başarısız yayın kanalı yeniler, alarm sürerken kopan bağlantının yerine yenisi
@@ -339,7 +372,11 @@ yalnız kalp atışı).
   `cloudEvents_*` başlıkları (ikili kip),
   adres/ad/IP yok; alt grup açılıp adı değiştirilince kuyruk boş kalır, realm'in
   admin olay kaydı kapalıyken silinen alt grup tek bir `GROUP.DELETE`
-  (`resourcePath` = `groups/<silinen id>`) olarak gelir; kanal sızıntısı yok.
+  (`resourcePath` = `groups/<silinen id>`) olarak gelir; kullanıcı gruba
+  eklenince tek bir `GROUP_MEMBERSHIP.CREATE`, çıkarılınca tek bir
+  `GROUP_MEMBERSHIP.DELETE` gelir (`resourcePath` ve `cloudEvents_subject` =
+  `users/<id>/groups/<id>`, `message-id` olay deposundaki kimlik, grubun ve
+  kullanıcının adı yok); kanal sızıntısı yok.
 - `tests/sign-up-by-email-code.sh`: e-posta koduyla kayıt (ADR-0063) tek bir
   `REGISTER` mesajı üretir (`KK.EVENT.CLIENT.e-skylab.SUCCESS.<istemci>.REGISTER`,
   `message-id` = depolanan `REGISTER` olayının kimliği); kayıttan sonraki

@@ -137,7 +137,7 @@ APP_ROLES=(
 READ_ROLES=(
   'core|global:read' 'core|audit:read' 'core|users:read'
   'skynotify|skynotify:system-mails:read' 'skynotify|skynotify:access' 'skynotify|skynotify:templates:read'
-  'skynotify|skynotify:lists:read' 'skynotify|skynotify:mails:read' 'skynotify|skynotify:mails:tracking:read'
+  'skynotify|skynotify:lists:read' 'skynotify|skynotify:mails:read'
   'skynotify|skynotify:audit:read'
   'skymail|skymail:read'
   '*|content:read'

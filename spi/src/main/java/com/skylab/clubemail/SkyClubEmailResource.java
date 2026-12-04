@@ -22,6 +22,7 @@ import org.keycloak.services.managers.AppAuthManager;
 import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.util.JsonSerialization;
 
+import java.util.Locale;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -76,7 +77,7 @@ public final class SkyClubEmailResource {
             boolean dryRun = ClubEmailRequest.check(check);
             String address = ClubEmailRequest.putAddress(body);
             ClubEmailAccounts.Written written = accounts().put(sub, address, dryRun);
-            LOG.infof("sky-club-email: put %s %s", loggable(sub), written.name().toLowerCase());
+            LOG.infof("sky-club-email: put %s %s", loggable(sub), written.name().toLowerCase(Locale.ROOT));
             return noContent();
         });
     }
@@ -88,7 +89,7 @@ public final class SkyClubEmailResource {
             authorize();
             String named = ClubEmailRequest.removalAddress(address);
             ClubEmailAccounts.Removed removed = accounts().remove(sub, named);
-            LOG.infof("sky-club-email: delete %s %s", loggable(sub), removed.name().toLowerCase());
+            LOG.infof("sky-club-email: delete %s %s", loggable(sub), removed.name().toLowerCase(Locale.ROOT));
             return noContent();
         });
     }

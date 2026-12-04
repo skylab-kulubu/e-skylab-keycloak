@@ -2932,9 +2932,10 @@ ensure_default_audience_scope() {
 #     full-path groups, the teams collection among them) and core POST /v1/media for images (aud
 #     core, no core role); the sites' editor gate looks for cms:access in any client of
 #     resource_access, so with full scope another site's cms:access opened this site's editor;
-#   skynotify (the SkyNotify UI) calls SkyNotify only, which reads the client's own roles
-#     (resource_access.skynotify) and sub, name and e-mail from Keycloak's userinfo, and no groups
-#     (mailing lists read groups with SkyNotify's own service account).
+#   skynotify (the SkyNotify UI) calls SkyNotify only, which verifies the access token locally
+#     against the realm's keys (no userinfo) and reads from it the client's own roles
+#     (resource_access.skynotify), sub, name and e-mail, and no groups (mailing lists read groups
+#     with SkyNotify's own service account).
 # The contract per client: the API audiences come from hardcoded Audience mappers in default scopes
 # (a person without a role of the API keeps them; audience-resolve adds nothing once the full scope
 # is off, and production's skycms reached the sites' tokens only through it), no realm role and no
@@ -2978,9 +2979,19 @@ reconcile_skynotify_client_addresses() {
 # as a redirect URI, the origin as a web origin and as a post-logout redirect URI (the UI signs out to
 # its own origin); rootUrl is the first origin, baseUrl that origin's root page. Every other entry is
 # taken out; old names are not redirects either, so a login started there is refused. The run logs the
-# values before and after, which the dry run shows too. adminUrl and the front- and back-channel
-# logout URLs are not managed: an absolute one on another host is reported with a warning (a relative
-# one, "/..." under rootUrl, is not).
+# values before and after, which the dry run shows too. adminUrl and the front-channel logout URL are
+# not managed: an absolute one on another host is reported with a warning (a relative one, "/..."
+# under rootUrl, is not).
+#
+# Logout (OpenID Connect Back-Channel Logout 1.0, as account-center's client): Keycloak POSTs a logout
+# token to the UI's <rootUrl>/api/auth/backchannel-logout when the person's session ends anywhere
+# (sign-out on another club site, an administrator, a disabled or deleted account), and the UI drops
+# its Auth.js session cookie at once (skymail-frontend and skynotify-frontend
+# src/lib/auth/backchannel-logout.ts) instead of keeping it until the access token runs out.
+# backchannel.logout.session.required puts sid in the token, which names the session to end.
+# frontchannelLogout=false: Keycloak's browser sign-out calls the back channel only for clients
+# without front-channel logout (Auth.js has none). Its own line in the log ("back-channel logout"), so
+# the address line keeps its shape.
 reconcile_ui_client_addresses() {
   local client_id=$1 client_uuid=$2
   local -n ui_origins=$3
@@ -3024,12 +3035,21 @@ EOF
   if [[ -n $value && $value != /* && $value != "$root" && $value != "$root/"* ]]; then
     warn "client $client_id: adminUrl is $value, not on $root (not managed here)"
   fi
-  for field in frontchannel.logout.url backchannel.logout.url; do
-    value=$(json_tool field "$field" <<<"$attributes")
-    if [[ -n $value && $value != /* && $value != "$root/"* ]]; then
-      warn "client $client_id: $field is $value, not on $root (not managed here)"
-    fi
-  done
+  value=$(json_tool field frontchannel.logout.url <<<"$attributes")
+  if [[ -n $value && $value != /* && $value != "$root/"* ]]; then
+    warn "client $client_id: frontchannel.logout.url is $value, not on $root (not managed here)"
+  fi
+  cat >"$WORK_DIR/logout-$client_id.json" <<EOF
+{
+  "frontchannelLogout": false,
+  "attributes": {
+    "backchannel.logout.url": "$root/api/auth/backchannel-logout",
+    "backchannel.logout.session.required": "true"
+  }
+}
+EOF
+  apply_fields_if_changed "client $client_id back-channel logout ($root/api/auth/backchannel-logout)" \
+    "$WORK_DIR/logout-$client_id.json" "clients/$client_uuid" -r "$TARGET_REALM"
 }
 
 # reconcile_narrowed_login_client CLIENT keep-groups|drop-groups SCOPE=MAPPERS_FILE...
@@ -3776,10 +3796,11 @@ core_rename_list() {
 #                       GET /v1/consents/audience and POST /v1/consents/renewal-requests: who SkyNotify
 #                       may send an invitation or a promotional mail to (core docs/contact-consents.md,
 #                       KVKK s6 tickets 11 and 12); SkyNotify's service account (skynotify-backend) only.
-#   members:read        POST /v1/members/resolve and GET /v1/members/yk (e-skylab ADR 0101): who is a
-#                       Member, in YK and enabled, and YK's list (core docs/club-members.md, ortak-kutu
-#                       ticket 11); SkyMail's service account (skymail-service) only. core refuses a
-#                       person's token whatever it carries.
+#   members:read        POST /v1/members/resolve, GET /v1/members/yk and GET /v1/members?q= (e-skylab
+#                       ADR 0101): who is a Member, in YK and enabled, YK's list, and which Members a
+#                       name finds (core docs/club-members.md, ortak-kutu tickets 11 and 25); SkyMail's
+#                       service account (skymail-service) only. core refuses a person's token whatever
+#                       it carries.
 # core refuses a person's token on both consent routes whatever it carries.
 # url:forms and users:read were granted to the forms service account by hand before (forms-url-role
 # wizard, Java era); they are codified here with the other two.
@@ -3818,7 +3839,7 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
   "communication-preferences:read|skynotify-backend|services|SkyNotify asks whom it may track (POST /v1/communication-preferences/tracking/resolve, core docs/communication-preferences.md; ADR 0101). SkyNotify's service account only; never a person or a group."
   "consent:record|forms place-service|services|A product records, withdraws and looks up the contact consents its users gave (POST /v1/consents, /v1/consents/withdrawals, /v1/consents/lookup; core docs/contact-consents.md). Service accounts only; never a person or a group."
   "consent:audience:read|skynotify-backend|services|SkyNotify reads who consented to invitations and promotional mail (GET /v1/consents/audience, POST /v1/consents/renewal-requests; core docs/contact-consents.md). SkyNotify's service account only; never a person or a group."
-  "members:read|$SKYMAIL_SERVICE_CLIENT_ID|services|SkyMail asks who is a Member, in YK and enabled, and lists YK (POST /v1/members/resolve, GET /v1/members/yk; core docs/club-members.md; ADR 0101). SkyMail's service account only; never a person or a group."
+  "members:read|$SKYMAIL_SERVICE_CLIENT_ID|services|SkyMail asks who is a Member, in YK and enabled, lists YK and searches the Members by name (POST /v1/members/resolve, GET /v1/members/yk, GET /v1/members; core docs/club-members.md; ADR 0101). SkyMail's service account only; never a person or a group."
 )
 # SkyNotify's client roles that core's service account (client core) holds: core sends single mails
 # (POST /v1/mail_tasks/single: skynotify:access and skynotify:mails:send, core internal/mail/mail.go) and
@@ -4329,13 +4350,6 @@ reconcile_core_service_roles() {
 # name|Privileged groups (space separated names, each at /<NAME> and/or /UYELER/<NAME>)|description
 # (written only when the role is created; "-": SkyNotify's own role, never created here).
 #   skynotify:system-mails:read      ADMIN, YK, DK: reading is for all three (skynotify-backend #61).
-#   skynotify:mails:tracking:read    ADMIN, YK, DK: the per-person opening and click report of any send
-#                                  (iletisim-servisi tickets 14b/17, decision T2; e-skylab ADR 0074
-#                                  addendum 2026-11-08). A reading role, so DK holds it too. Without
-#                                  it the sender sees only the totals of their own send
-#                                  (skynotify-backend #129; SKYNOTIFY_SENDER_SEES_RECIPIENTS=on gives the
-#                                  sender their own recipients back). skynotify:mails:read still sees
-#                                  the recipients and their delivery status, not opens and clicks.
 #   skynotify:audit:read             DK only: who opened a masked mail's content, the record SkyNotify
 #                                  writes on every opening (sent_content_views; GET
 #                                  /v1/mail_tasks/{id}/content-views; hub ticket
@@ -4373,9 +4387,11 @@ reconcile_core_service_roles() {
 # sends directly with mails:write and mails:send), so it only misled. Taken off the list, a new realm
 # never gets it; the role and its mappings stay where they are (nothing here removes anything): the
 # code area's check reports them as not in code, and the reset window (ticket 06 c2) takes them away.
+# skynotify:mails:tracking:read left the list the same way when skynotify-backend #157 removed it (no
+# service reads it any more): a new realm never gets it, and the role and its mappings in a realm that
+# has them stay until they are removed by hand or by the reset window.
 SKYNOTIFY_PRIVILEGED_ROLE_DEFINITIONS=(
   'skynotify:system-mails:read|ADMIN YK DK|Tekil sistem postalarının (doğrulama, bildirim) içeriğini görür (skynotify-backend #61)'
-  'skynotify:mails:tracking:read|ADMIN YK DK|Her gönderimin kişi bazındaki açılma ve tıklama raporunu görür (iletisim-servisi 14b/17, T2; gönderen yalnız toplamları görür)'
   'skynotify:audit:read|DK|Maskeli içeriği kimin açtığını görür (gönderim başına açılış kaydı; denetim, içeriği açan rollerden ayrı)'
   'skynotify:suppressions:manage|ADMIN YK|SkyNotify: bastırma listesini görür, kalıcı ret (bounce) kaydını kaldırır, bounce oranını okur (ADR 0073)'
   'skynotify:unsubscribes:reactivate|ADMIN YK|SkyNotify: kimliği olmayan adresin kendi çıkışını, kişi isteyince ya da hata olunca, gerekçeyle geri alır (ADR 0072)'
@@ -5184,7 +5200,8 @@ skymail_name_free() {
 #   - no groups claim (skymail-backend reads none; YK's members come from core): every scope writing
 #     it is detached from skymail alone and a mapper of skymail writing it is deleted;
 #   - the default scopes SKYMAIL_LOGIN_SCOPES kept: basic (sub), roles (resource_access) and profile
-#     (the name in Keycloak's userinfo, which skymail-backend asks for every token);
+#     (the name, which skymail-backend reads from the access token it verifies locally against the
+#     realm's keys; it asks no userinfo);
 #   - the addresses of SKYMAIL_UI_ORIGINS (reconcile_ui_client_addresses).
 # Made by the reconciler identity (manage-clients) in every realm it runs in, and by the operator's
 # skymail step (the sandbox realm has no reconciler identity); every run puts the contract back.

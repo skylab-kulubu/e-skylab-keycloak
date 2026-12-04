@@ -23,6 +23,59 @@ imaj, `SKYNOTIFY_*` ortamı ve `/run/secrets/skynotify/client.secret` bağlamas�
 Advanced → Volumes) aynı dağıtımda değişir. Eski ortamla açılan yeni imajda gönderici kapalı
 kalır ve postalar SMTP'den çıkar.
 
+## Genel bakış
+
+Keycloak'ın doğrulama, parola sıfırlama, e-posta değişikliği ve YTÜ bağlama
+postaları kulübün posta alanı SkyNotify'ın sistem şablonlarıyla yazılır ve SkyNotify
+tarafından gönderilir (ADR-0045). SPI iki sağlayıcı kaydeder: `skynotify` şablon
+sağlayıcısı stok `freemarker` sağlayıcısını sararak Keycloak'ın hangi şablonu
+istediğini ve bağlantı ile ömrünü oturum üzerinde kaydeder, üretimi olduğu gibi
+devreder; `skynotify` göndericisi bu kaydı alıp
+`POST {SKYNOTIFY_BASE_URL}/v1/mail_tasks/single` ile `template_key`, alıcı ve
+`body_variables` gönderir. İkisi de `order()` ile Keycloak'ın kendi
+sağlayıcılarının önüne geçer, derleme seçeneği gerekmez.
+
+Şablon eşlemesi `keycloak.verify-email`, `keycloak.reset-password`,
+`keycloak.update-email`, `keycloak.idp-link`, `keycloak.personal-email-confirm`
+ve eşlenmeyen her posta için `keycloak.generic`'tir. SkyNotify Go `text/template`
+kullandığından eksik değişken `<no value>` basar; bu yüzden `link`,
+`linkExpirationMinutes`, `code`, `codeExpirationMinutes`, `firstName`, `username`,
+`realmDisplayName` ve `subjectKey` her postada, bilinmiyorsa boş string olarak
+gönderilir. Kişisel e-posta postası link değil kod taşır ve sky-account'un
+`EmailResource.TEMPLATE` sabitiyle eşlenir. SMTP test
+postası realm'in kendi ayarlarını kanıtladığı için SkyNotify'a hiç uğramaz.
+
+Yetki, `keycloak-mailer` gizli service account istemcisinin client credentials
+token'ıdır (`skynotify:access` + `skynotify:mails:send`); token süresi dolmadan
+30 saniye öncesine kadar bellekte önbelleklenir. Yalnız `201` gönderildi
+sayılır: 404 (şablon anahtarı yok ya da arşivlenmiş), başka 4xx, 5xx, zaman
+aşımı, token hatası ve kapalı sağlayıcı dahil her durum Keycloak'ın kendi SMTP
+göndericisine, üretilmiş stok gövdeyle devreder ve tek satır
+`skynotify_fallback reason=<sabit sözcük> template=<anahtar>` günlüğü düşer;
+satır adres, bağlantı, token ya da gizli anahtar taşımaz.
+
+Yapılandırma ortamdan gelir: `SKYNOTIFY_ENABLED` (varsayılan `false`),
+`SKYNOTIFY_BASE_URL`, `SKYNOTIFY_CLIENT_ID`, `SKYNOTIFY_CLIENT_SECRET_FILE`
+(varsayılan `/run/secrets/skynotify/client.secret`), `SKYNOTIFY_TOKEN_URL`
+(varsayılan realm issuer'ından türetilir) ve `SKYNOTIFY_TIMEOUT_MILLISECONDS`
+(varsayılan 5000 toplam, bağlantı bütçesi en çok 2000). Biçimi bozuk bir değer
+fabrikayı başarısız eder; gizli anahtar dosyası eksik ya da boşsa sağlayıcı
+kapalı tarafa düşer (tek `skynotify_disabled reason=…` uyarısı) ve postalar
+SMTP'den çıkmaya devam eder.
+
+Operatör `keycloak-mailer` istemcisini `config/create-mailer-client.sh` ile
+oluşturur, Keycloak'ın ürettiği gizli anahtarı üretim sunucusunda
+`/opt/weblab/account-center-keycloak/credentials/mailer-client.secret`
+dosyasına (`root:root`, `0640`; Keycloak süreci uid 1000, gid 0 ile çalışır ve
+dosyayı grup üzerinden okur) yazar ve bu dosya salt okunur olarak
+`/run/secrets/skynotify/client.secret` yoluna bağlanır. Production Keycloak bir
+Dokploy uygulamasıdır ve bu Compose dosyasını kullanmaz: bağlama ve `SKYNOTIFY_*`
+değişkenleri Dokploy'da elle tanımlanır. Anahtar her token isteğinde okunur; döndürme dosyanın içeriğini
+yerinde güncellemekle yapılır. Eşleme tablosu, değişkenler, ortam, geri düşüş
+sözcükleri ve operatör adımları
+[`docs/keycloak-mail-via-skynotify.md`](keycloak-mail-via-skynotify.md)
+belgesindedir.
+
 ## Neden iki sağlayıcı
 
 Keycloak'ın `EmailSenderProvider` arayüzü göndericiye şablon kimliği değil,
@@ -282,3 +335,30 @@ havuzuna yine de ulaşır.
 > 2026-09-23'e kadar gönderici yol taşıyan bir kökü reddediyordu; bu değerle Keycloak
 > `SKYNOTIFY_BASE_URL must carry no path.` diyerek açılmadı (Swarm eski görevi ayakta tuttu).
 > SPI artık düz bir yolu kabul ediyor.
+
+## SkyMail'den SkyNotify'a ad taşıması (ADR 0091, SPI 1.29.0)
+
+Bildirim servisinin Keycloak'taki her adı SkyNotify'dır: istemciler `skynotify`,
+`skynotify-backend`, `skynotify-seed`; roller `skynotify:*`; gruplar `/ROLLER/SKYNOTIFY-*` (ekip
+kodu kuralının 24 karakteri yüzünden `SKYMAIL-TEMPLATES-WRITE` → `SKYNOTIFY-TEMPLATE-WRITE`);
+kapsamlar `skynotify-api-audience` ve `account-erase-skynotify`; Hesap Merkezi'nin eşleyicisi
+`account-api-skynotify-audience`; SPI sağlayıcıları `skynotify`, ortam `SKYNOTIFY_*`, gizli
+anahtar bağlaması `/run/secrets/skynotify/`. Uzlaştırıcı yalnız yeni adları bilir: eski adlı bir
+nesneyi taşımaz, eşleyiciyi adıyla aradığı için taşınmamış bir realm'de yenisini yanına kurar.
+Bu yüzden yeni imaj, taşıma betiği koştuktan sonra dağıtılır. Kapsam dışı: User Profile'daki
+`skyMail` özniteliği ("SkyMail adresi (eski)").
+
+Var olan realm'lerdeki nesneleri `config/skynotify-rename.sh` yerinde taşır (kcadm; JDK ve
+Keycloak'ın Jackson kütüphaneleri yeter, betik eski imajda da koşar). İstemcinin uuid'i, gizli
+anahtarı ve service account kullanıcısı (adı istemciyle değişir), rol, grup ve kapsam id'leri
+korunur; bu yüzden her rol eşlemesi yerinde kalır. Audience eşleyicilerindeki
+`included.client.audience` ve nesnelerin metinleri (Türkçe ek ünlü uyumuyla: SkyMail'e →
+SkyNotify'a) değişir. Varsayılan kuru koşudur ve her taşımayı, taşınan her rolün kullanıcı ve
+grup sayısını basar; `--apply` yazar, sonra yeniden okur: taşınacak nesne kalmamalı, eski adlı
+service account kalmamalı, rol id'si başına sayılar önceki gibi olmalı. Bir nesne hem eski hem
+yeni adı taşıyorsa, yeni ad başka nesnede varsa, kuralın geri çeviremeyeceği bir yazım
+(`sky-mail`, `Skymail`) ya da 255 karakteri aşan metin çıkarsa hiçbir şey yazmadan durur.
+`--reverse` geri almadır (aynı nesneler eski adlara, birebir). `--realm` yalnız `e-skylab` ya da
+`e-skylab-sandbox`. Pencerede sandbox realm'i için imaj yayını olmadan, production realm'i
+için eski imaj ayaktayken ve yeni imajın tek dağıtımından hemen önce koşar. Harness
+`tests/skynotify-rename.sh` stok Keycloak imajında tek başına çalışır.

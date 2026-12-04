@@ -615,7 +615,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     "emailCodeError.account_locked": "Too many wrong tries locked your account for a few minutes. Try again later.",
     "emailCodeError.unavailable": "Signing in by e-mail is unavailable right now. Sign in with your password or a passkey.",
     "sky-email-code-display-name": "Email me a code",
-    "sky-email-code-help-text": "Sign in with the six-digit code sent to your email.",
+    "sky-email-code-help-text": "Sign in with the 6-digit code sent to your email.",
 
     // Web handoff failure page (SkyApp WebView, sky-handoff v1/failed): one sentence per reason
     "skyHandoffFailed.expired": "This link has expired.",

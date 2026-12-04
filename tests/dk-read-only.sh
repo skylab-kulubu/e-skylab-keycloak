@@ -8,8 +8,8 @@
 #
 # Fixtures: realm e-skylab in production's shape before this change: core's 14 roles of the contract
 # table (13 write roles and url:access) seeded once (marked) to /ADMIN, /UYELER/YK and /UYELER/DK;
-# SkyNotify's three Privileged roles seeded (system-mails:read and mails:tracking:read to the three,
-# announcements:send to ADMIN and YK), the suppression list's two write roles marked as seeded to
+# SkyNotify's two Privileged roles seeded (system-mails:read to the three, announcements:send to
+# ADMIN and YK), the suppression list's two write roles marked as seeded to
 # ADMIN and YK, and skynotify:mails:approve on DK by hand; the event site client frontend-artlab with
 # cms:access (a composite of content:read and content:write) on the three and client:admin on ADMIN and
 # YK; forms with skyforms:* on /ADMIN and /UYELER/DK and the Forms seat skyforms:access on DK; the Java
@@ -37,7 +37,7 @@
 #   - --apply names its backup in its first line, writes it (mode 0600) before any change, takes
 #     exactly that away and grants content:read; ADMIN's and YK's mappings do not change; the DK
 #     person's token then carries core [audit:read, global:read, url:access], frontend-artlab
-#     [content:read], skynotify [audit:read, mails:tracking:read, system-mails:read], forms [skyforms:*, skyforms:access,
+#     [content:read], skynotify [access, audit:read, mails:read, system-mails:read], forms [skyforms:*, skyforms:access,
 #     skyforms:read-all]; the member of DK's subgroup carries the same core roles; the YK person's
 #     token only gains audit:read; the person in DK and YK keeps YK's write roles; --check then says
 #     "write roles held: none" with 0 changes, and a second --apply writes nothing (no admin event,
@@ -93,7 +93,7 @@ CORE_REMOVED_ROLES=(event:manage season:manage ticket:manage ticket:validate com
 # to DK (write roles, config/dk-read-only.sh lists them).
 CORE_NEWS_ROLES=(news:approve news:manage)
 # DK's direct mappings once the step has run (the realm role DK stays: rol-temizligi F3).
-DK_AFTER='["core/audit:read","core/global:read","core/url:access","forms/skyforms:*","forms/skyforms:access","forms/skyforms:read-all","frontend-artlab/content:read","realm/DK","skynotify/skynotify:access","skynotify/skynotify:audit:read","skynotify/skynotify:mails:read","skynotify/skynotify:mails:tracking:read","skynotify/skynotify:system-mails:read"]'
+DK_AFTER='["core/audit:read","core/global:read","core/url:access","forms/skyforms:*","forms/skyforms:access","forms/skyforms:read-all","frontend-artlab/content:read","realm/DK","skynotify/skynotify:access","skynotify/skynotify:audit:read","skynotify/skynotify:mails:read","skynotify/skynotify:system-mails:read"]'
 OLD_MARK='2026-10-04T09:00:00Z /ADMIN,/UYELER/YK,/UYELER/DK'
 CURRENT_STAGE=startup
 SESSION_PARITY_DIR=$(mktemp -d)
@@ -299,7 +299,7 @@ kcadm create clients -r "$REALM" -s clientId=skynotify -s publicClient=true >/de
 for role in "${CORE_SEEDED_ROLES[@]}" "${CORE_NEWS_ROLES[@]}" url:create; do
   kcadm create "clients/$(client_uuid "$REALM" core)/roles" -r "$REALM" -s "name=$role" >/dev/null
 done
-for role in skynotify:access skynotify:mails:read skynotify:system-mails:read skynotify:mails:tracking:read skynotify:announcements:send skynotify:mails:approve \
+for role in skynotify:access skynotify:mails:read skynotify:system-mails:read skynotify:announcements:send skynotify:mails:approve \
   skynotify:suppressions:manage skynotify:unsubscribes:reactivate; do
   kcadm create "clients/$(client_uuid "$REALM" skynotify)/roles" -r "$REALM" -s "name=$role" >/dev/null
 done
@@ -321,7 +321,7 @@ create_group "$REALM" "$DK" ALT
 create_group "$SANDBOX" '' ADMIN
 for path in /ADMIN /UYELER/YK "$DK"; do
   grant "$path" core "${CORE_SEEDED_ROLES[@]}"
-  grant "$path" skynotify skynotify:system-mails:read skynotify:mails:tracking:read
+  grant "$path" skynotify skynotify:system-mails:read
   grant "$path" frontend-artlab cms:access
 done
 for path in /ADMIN /UYELER/YK; do
@@ -337,7 +337,6 @@ kcadm create "groups/$(group_id "$REALM" "$DK")/role-mappings/realm" -r "$REALM"
 for role in "${CORE_SEEDED_ROLES[@]}"; do mark core "$role" "$OLD_MARK"; done
 for role in "${CORE_NEWS_ROLES[@]}"; do mark core "$role" '2026-12-02T09:00:00Z /ADMIN,/UYELER/YK'; done
 mark skynotify skynotify:system-mails:read "$OLD_MARK"
-mark skynotify skynotify:mails:tracking:read "$OLD_MARK"
 mark skynotify skynotify:announcements:send '2026-10-13T09:00:00Z /ADMIN,/UYELER/YK'
 # The code area's SkyNotify and Forms roles of ekip-yetkileri ticket 03 as if already seeded (this
 # stage proves DK's read roles; tests/role-groups.sh and the integration harness prove those seeds).
@@ -379,7 +378,7 @@ expect_line "$seeded" '[reconcile] Privileged roles of forms (3): created (skyfo
 expect_line "$seeded" "[reconcile] forms role skyforms:read-all: seeded once to $DK (granted to: $DK)" 'skyforms:read-all was not seeded to DK alone'
 # skynotify:audit:read (skymail-frontend-rewrite 32): made by the step and seeded to DK alone; the
 # fixture's marked skynotify roles stay where they are.
-expect_line "$seeded" '[reconcile] Privileged roles of skynotify (12): created (skynotify:audit:read); not in the realm, the application makes them, seeded once they exist:' \
+expect_line "$seeded" '[reconcile] Privileged roles of skynotify (11): created (skynotify:audit:read); not in the realm, the application makes them, seeded once they exist:' \
   'skynotify:audit:read was not created'
 expect_line "$seeded" "[reconcile] skynotify role skynotify:audit:read: seeded once to $DK (granted to: $DK)" 'skynotify:audit:read was not seeded to DK alone'
 reject_line "$seeded" 'skynotify role skynotify:system-mails:read' 'a marked skynotify role was seeded again'
@@ -436,7 +435,7 @@ expect_line "$checked" "would take frontend-artlab/cms:access away from $DK" 'th
 expect_line "$checked" "would take skynotify/skynotify:mails:approve away from $DK" 'the SkyNotify approval role was not planned away'
 expect_line "$checked" "$DK: app roles kept (the holder's own, core's app roles): core/url:access, forms/skyforms:access" 'the app roles were not kept'
 expect_line "$checked" "would grant frontend-artlab/content:read to $DK (in place of cms:access)" 'content:read was not planned in its place'
-expect_line "$checked" "$DK: read roles kept: core/audit:read, core/global:read, forms/skyforms:read-all, skynotify/skynotify:access, skynotify/skynotify:audit:read, skynotify/skynotify:mails:read, skynotify/skynotify:mails:tracking:read, skynotify/skynotify:system-mails:read" 'the read roles were not listed'
+expect_line "$checked" "$DK: read roles kept: core/audit:read, core/global:read, forms/skyforms:read-all, skynotify/skynotify:access, skynotify/skynotify:audit:read, skynotify/skynotify:mails:read, skynotify/skynotify:system-mails:read" 'the read roles were not listed'
 expect_line "$checked" "NOTE: $DK: Forms roles kept until forms-backend reads forms/skyforms:read-all: forms/skyforms:*" 'the Forms roles were not kept'
 expect_line "$checked" "WARNING: $DK holds realm/DK, which this step does not sort; kept" 'the realm role was not a WARNING'
 expect_line "$checked" "$DK: write roles held: 15 (" 'the write roles were not counted'
@@ -469,7 +468,7 @@ done
 grep -Fxq "$DK"$'\t'frontend-artlab$'\t'cms:access <<<"$backup" || fail 'the backup lacks frontend-artlab/cms:access'
 grep -Fxq "$DK"$'\t'skynotify$'\t'skynotify:mails:approve <<<"$backup" || fail 'the backup lacks skynotify:mails:approve'
 dk_token=$(token_roles dk-person)
-[[ $dk_token == '{"core":["audit:read","global:read","url:access"],"forms":["skyforms:*","skyforms:access","skyforms:read-all"],"frontend-artlab":["content:read"],"skynotify":["skynotify:access","skynotify:audit:read","skynotify:mails:read","skynotify:mails:tracking:read","skynotify:system-mails:read"]}' ]] \
+[[ $dk_token == '{"core":["audit:read","global:read","url:access"],"forms":["skyforms:*","skyforms:access","skyforms:read-all"],"frontend-artlab":["content:read"],"skynotify":["skynotify:access","skynotify:audit:read","skynotify:mails:read","skynotify:system-mails:read"]}' ]] \
   || fail "the DK person's token is not read-only: $dk_token"
 [[ $(token_roles dk-sub-person) == "$dk_token" ]] || fail "the member of DK's subgroup does not inherit exactly DK's roles: $(token_roles dk-sub-person)"
 yk_token=$(token_roles yk-person)
@@ -515,7 +514,7 @@ grant "$DK" forms skyforms:read-all
 applied=$(run_expecting 0 "$REALM" --apply --forms --backup-file /tmp/dk-backup-forms.tsv)
 expect_line "$applied" "take forms/skyforms:* away from $DK" 'skyforms:* was not taken away'
 expect_line "$applied" 'applied 16 change(s), 1 warning(s), 0 problem(s)' 'the apply with --forms did not take the 15 and skyforms:* away'
-[[ $(group_roles "$DK") == '["core/audit:read","core/global:read","core/url:access","forms/skyforms:access","forms/skyforms:read-all","frontend-artlab/content:read","realm/DK","skynotify/skynotify:access","skynotify/skynotify:audit:read","skynotify/skynotify:mails:read","skynotify/skynotify:mails:tracking:read","skynotify/skynotify:system-mails:read"]' ]] \
+[[ $(group_roles "$DK") == '["core/audit:read","core/global:read","core/url:access","forms/skyforms:access","forms/skyforms:read-all","frontend-artlab/content:read","realm/DK","skynotify/skynotify:access","skynotify/skynotify:audit:read","skynotify/skynotify:mails:read","skynotify/skynotify:system-mails:read"]' ]] \
   || fail "DK does not hold its read and app roles alone after --forms: $(group_roles "$DK")"
 docker exec "$CONTAINER" grep -Fxq "$DK"$'\t'forms$'\t''skyforms:*' /tmp/dk-backup-forms.tsv || fail 'the backup lacks skyforms:*'
 [[ $(token_roles dk-person | jq -c .forms) == '["skyforms:access","skyforms:read-all"]' ]] || fail 'the DK token still carries a Forms admin role, or lost the seat'

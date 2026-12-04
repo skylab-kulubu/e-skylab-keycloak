@@ -1453,7 +1453,8 @@ rabbit_api() {
 # provider publishes (RabbitMQ R07, ADR-0071 decision 8, docs/keycloak-events-to-rabbitmq.md). Every
 # group ends with it.
 #   - Only the event catalog leaves Keycloak: a realm update (an admin event outside it) is not
-#     published, a user created by the Admin API (USER CREATE) is, and nothing else arrives.
+#     published, a user created by the Admin API (USER CREATE) is, and nothing else arrives; of the
+#     group events GROUP DELETE and the user's GROUP_MEMBERSHIP CREATE and DELETE (stages below).
 #   - The body is identifiers only: exactly id, realmId, resourceType, operationType, resourcePath
 #     and time; not the representation (admin event details are on in the fixture realm, so
 #     Keycloak hands the provider the whole user with its address and names), not the author, not
@@ -1543,6 +1544,7 @@ stage_rabbitmq_provider_contract() {
     || fail 'the message-id is not the id Keycloak stored for the admin event'
 
   stage_rabbitmq_group_delete_contract
+  stage_rabbitmq_group_membership_contract "$user_uuid" "$address"
 
   channel_count=$(rabbit_api http://localhost:15673/api/channels | jq 'length')
   [[ $channel_count -le 10 ]] \
@@ -1612,6 +1614,74 @@ stage_rabbitmq_group_delete_contract() {
     jq -e 'any(.[]; .routing_key == "KK.EVENT.ADMIN.e-skylab-test.SUCCESS.GROUP.DELETE")' <<<"$messages" >/dev/null && break
     sleep 1
   done
+}
+
+# Audit S3: a user who joins or leaves a group leaves Keycloak as GROUP_MEMBERSHIP CREATE or DELETE,
+# the wake-up for a membership change. A group is created (GROUP CREATE: not published), the
+# contract user joins it, then leaves it: each arrives alone, routed as
+# KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.<operation>, with the identifiers-only body,
+# resourcePath and cloudEvents_subject users/<user>/groups/<group>, and message-id the id Keycloak
+# stored for the admin event. The group's name, the representation (Keycloak hands the listener the
+# whole group), the user's username and address (the event's details) and the IP stay in Keycloak.
+# The group's delete must arrive and is drained.
+stage_rabbitmq_group_membership_contract() {
+  CURRENT_STAGE='RabbitMQ provider contract: GROUP_MEMBERSHIP join and leave'
+  local user_uuid=$1 address=$2 group_uuid operation messages attempt message_count stored_id deleted=no
+  group_uuid=$(kcadm create groups -r e-skylab-test -i -s name=rabbitmq-contract-members)
+  [[ -n $group_uuid ]] || fail 'the RabbitMQ membership contract group was not created'
+  for operation in CREATE DELETE; do
+    if [[ $operation == CREATE ]]; then
+      kcadm update "users/$user_uuid/groups/$group_uuid" -r e-skylab-test -n -b '{}' >/dev/null
+    else
+      kcadm delete "users/$user_uuid/groups/$group_uuid" -r e-skylab-test >/dev/null
+    fi
+    for attempt in $(seq 1 30); do
+      message_count=$(rabbit_api http://localhost:15673/api/queues/%2F/keycloak-foundation-test | jq -r '.messages // 0')
+      [[ ${message_count:-0} -gt 0 ]] && break
+      sleep 1
+    done
+    [[ ${message_count:-0} -gt 0 ]] || fail "the provider did not publish the GROUP_MEMBERSHIP $operation"
+    # Anything else the provider would publish for the same request has arrived by now.
+    sleep 2
+    messages=$(rabbit_queue_get)
+    json_assert "$messages" 'length == 1 and .[0].routing_key == ("KK.EVENT.ADMIN.e-skylab-test.SUCCESS.GROUP_MEMBERSHIP." + $op)' \
+      "the provider published other than the one GROUP_MEMBERSHIP $operation: $(jq -c '[.[].routing_key]' <<<"$messages")" \
+      --arg op "$operation"
+    json_assert "$messages" \
+      '.[0] as $m | ($m.payload | fromjson) as $b | $m.properties.headers as $h
+        | ("users/" + $user + "/groups/" + $group) as $path
+        | ($b | keys) == ["id", "operationType", "realmId", "resourcePath", "resourceType", "time"]
+        and $b.resourceType == "GROUP_MEMBERSHIP" and $b.operationType == $op and $b.resourcePath == $path
+        and $m.properties.message_id == $b.id and $m.properties.delivery_mode == 2
+        and $m.properties.content_type == "application/json"
+        and $h.cloudEvents_specversion == "1.0" and $h.cloudEvents_id == $b.id
+        and $h.cloudEvents_source == "https://e.yildizskylab.com/realms/e-skylab-test"
+        and $h.cloudEvents_type == ("com.yildizskylab.keycloak.admin.group_membership." + ($op | ascii_downcase))
+        and $h.cloudEvents_subject == $path
+        and $h.cloudEvents_dataschema == "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"' \
+      "the GROUP_MEMBERSHIP $operation message is not the identifiers-only CloudEvent of the user and the group" \
+      --arg op "$operation" --arg user "$user_uuid" --arg group "$group_uuid"
+    if jq -c '.[0] | [.payload, .properties.headers]' <<<"$messages" \
+      | grep -Fq -e "$address" -e rabbitmq-contract -e representation -e 172. -e 127.0.0.1; then
+      fail "the GROUP_MEMBERSHIP $operation message carries the user's address, the group's or the user's name, the representation or an IP"
+    fi
+    stored_id=$(kcadm get admin-events -r e-skylab-test -q "operationTypes=$operation" -q resourceTypes=GROUP_MEMBERSHIP \
+      -q "resourcePath=users/$user_uuid/groups/$group_uuid" -c | jq -r 'if length == 1 then .[0].id else empty end')
+    [[ -n $stored_id && $stored_id == "$(jq -r '.[0].properties.message_id' <<<"$messages")" ]] \
+      || fail "the GROUP_MEMBERSHIP $operation message-id is not the id Keycloak stored for the admin event"
+  done
+  printf '    GROUP_MEMBERSHIP CREATE and DELETE were published, identifiers only (users/<id>/groups/<id>)\n'
+
+  kcadm delete "groups/$group_uuid" -r e-skylab-test
+  for attempt in $(seq 1 30); do
+    messages=$(rabbit_queue_get)
+    if jq -e 'any(.[]; .routing_key == "KK.EVENT.ADMIN.e-skylab-test.SUCCESS.GROUP.DELETE")' <<<"$messages" >/dev/null; then
+      deleted=yes
+      break
+    fi
+    sleep 1
+  done
+  [[ $deleted == yes ]] || fail 'the provider did not publish the GROUP DELETE of the membership contract group'
 }
 
 # rabbit_timed_user_update USER_UUID NAME: one Admin API USER UPDATE (a catalog event, published after

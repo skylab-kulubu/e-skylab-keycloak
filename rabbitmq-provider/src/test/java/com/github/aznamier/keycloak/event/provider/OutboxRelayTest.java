@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -153,6 +154,27 @@ class OutboxRelayTest {
         relay.wake();
 
         await(() -> outbox.rows.isEmpty());
+    }
+
+    /**
+     * An Error in the relay's cycle (a LinkageError of the JDBC driver) does not end its thread, which
+     * would leave every row unsent and say nothing: it is counted and the next cycle sends the rows.
+     */
+    @Test
+    void anErrorDoesNotStopTheRelay() {
+        relay(10);
+        outbox.failNextRelay = new NoClassDefFoundError("org/postgresql/jdbc/PgResultSet");
+        outbox.add(FakeBroker.message("a"), now.get());
+        relay.start();
+        relay.attach(outbox);
+
+        await(() -> relay.crashes() == 1);
+        await(() -> outbox.rows.isEmpty());
+        assertTrue(relay.running());
+        assertEquals(List.of("a"), broker.published.stream().map(m -> m.properties().getMessageId()).toList());
+
+        relay.close();
+        assertFalse(relay.running());
     }
 
     @Test

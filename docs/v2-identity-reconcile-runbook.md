@@ -5088,3 +5088,60 @@ yapar; kulüp alanı dışındaki birincil sayfa görmez; `off` kapatır, kulüp
 sayfasız girer, `keep` kapalı bırakır. Kod hataları, bütçeler, araya giren sahiplik ve tetiğin
 kendisi birim testindedir (`ClubPrimaryChangeTest`, `PersonalEmailOfferTest`); tema sayfası
 `ClubPrimary.test.tsx`, `Template.test.tsx` ve görsel temeller (`sky-club-primary-{desktop,mobile}`).
+
+## 39. API belge sayfası: `api-docs` giriş istemcisi (ADR 0102 karar 9)
+
+API belge sayfası (`api.yildizskylab.com` kökü, sandbox `sandbox-api.`) statik bir sayfadır; "Dene"
+düğmesi core ve SkyNotify uçlarını kişinin kendi token'ıyla çağırır. Sayfa sır tutmaz, bu yüzden
+istemci public'tir (tarayıcı uygulamaları için OAuth 2.0, RFC 9700). İstemciyi
+`config/reconcile-account-center.sh` (`reconcile_api_docs_client`) kurar ve her koşuda geri koyar.
+
+| Alan | Değer |
+| --- | --- |
+| tür | public (`publicClient=true`); ad `API belge sayfası` |
+| akışlar | yalnız authorization code (`standardFlowEnabled=true`), `pkce.code.challenge.method=S256`; `implicitFlowEnabled`, `directAccessGrantsEnabled`, `serviceAccountsEnabled` `false`; device grant, CIBA, token exchange kapalı; `frontchannelLogout=false`; onay ekranı yok (birinci taraf sayfa) |
+| adresler | yönlendirme yalnız sayfanın kökü, tam eşleşme (`https://api.yildizskylab.com/`, sandbox realm'inde `https://sandbox-api.yildizskylab.com/`); çıkış dönüşü (`post.logout.redirect.uris`) aynı adres; web origin yalnız aynı köken (`+` değil); `rootUrl` köken, `baseUrl` kök sayfa. Başka giriş silinir |
+| kapsam | `fullScopeAllowed=false`; rol kapsamında core'un ve `skynotify`'ın bütün rolleri, başka hiçbir şey: token kişinin bu iki API'deki kendi rollerini taşır, yeni hak doğmaz; `realm_access` ve başka istemcinin rolü yok. Servis hesabı rolleri de kapsamdadır ama kişide bulunmaz: uygulama izni isteyen uçlar kişinin token'ına 403 verir (ADR-0101) |
+| varsayılan kapsamlar | `api-docs-api-audience` (iki Audience mapper: `core` ve `skynotify`, yalnız access token ve introspection; `config/api-docs-api-audience-mappers.json`): iki API'de rolü olmayan kişi de iki audience'ı alır. `api-docs-groups` (SPI'nin grup aşımı mapper'ı, eşik 30, tam yol, yalnız access token ve introspection; `config/api-docs-groups-mappers.json`): core ekip haklarını `groups`'tan okur; 30 yolu aşan kişide token `groups` yerine aşım işaretini (`_claim_names.groups`) taşır, core grupları Keycloak'tan okur (ADR-0059), token ADR 0058'in 4 KiB sınırında kalır. `basic`, `roles`, `profile`, `email` (core'un ilk istekte açtığı hesap adı ve adresi okur). `groups` yazan başka her kapsam (Keycloak'ın `microprofile-jwt`'si) yalnız `api-docs`'tan sökülür |
+| `offline_access` | ne varsayılan ne isteğe bağlı kapsam: sayfa çevrimdışı token alamaz (`scope=offline_access` isteği `invalid_scope`) |
+| token ömrü | realm'inki; istemciye özel süre yok |
+
+Forms ve inscribed eklenmez: sahipleri sayfada yer alıp almayacağına karar verir. Yönetici token'ı
+isteyen uçlar (ADR-0058, ADR-0059) sayfadan denenemez; sayfa için ayrı yetki açılmaz.
+
+**Kim yazar.** Tam uzlaştırma (uzlaştırıcı kimliği, `manage-clients`) istemciyi core ve SkyNotify
+rollerini oluşturan bütün adımlardan sonra, yönetim panelinin adımından önce kurar; kodla oluşturulan
+ya da elle eklenen yeni bir core/SkyNotify rolü sonraki koşuda kapsama girer. Sandbox'ta (uzlaştırıcı
+kimliği yok) `KEYCLOAK_RECONCILE_ONLY=api-docs` operatör adımı yapar; `KEYCLOAK_RECONCILE_CHECK=true`
+kuru koşudur.
+
+**Beklenen satırlar (yeni realm).** Kuru koşuda: `would kcadm create clients (-s clientId=api-docs
+-s enabled=true -s protocol=openid-connect -s publicClient=true …)`, `client api-docs: created`,
+`client api-docs (https://api.yildizskylab.com/): updated (…)`, `client scope api-docs-api-audience:
+created`, `client scope api-docs-groups: created`, `groups claim of api-docs (only api-docs-groups):
+…`, `role scope mappings of api-docs (every role of core, skynotify): updated (+core/… +skynotify/…)`,
+`default client scopes of api-docs (basic roles profile email): …`; uygulayan koşuda ayrıca `client
+scopes of api-docs without offline_access: updated (-optional:offline_access)` (kuru koşuda istemci
+yok, realm'in varsayılan kapsamları henüz bağlanmamıştır). Operatör adımının son satırı `API docs
+client is checked; nothing was written (N write(s) withheld).` ya da `API docs client is reconciled.`
+İkinci koşu: hepsi `unchanged`.
+
+**Beklenen token.** `azp` = `api-docs`, `aud` = `["core","skynotify"]`, `resource_access` yalnız
+`core` ve `skynotify` (kişinin kendi rolleri), `groups` tam yollar (30'a kadar), `realm_access` yok;
+ID token'da `groups` yok.
+
+**Doğrulama.** Admin Console → Clients → `api-docs` → Client scopes → Evaluate → bir YK üyesi: access
+token yukarıdaki biçimdedir. Sandbox'ta sayfanın "Dene" girişi `sandbox-api.` üzerinden yapılır.
+
+**Geri dönüş.** Admin Console → Clients → `api-docs` → Enabled kapalı: giriş yapılamaz, sayfa yalnız
+belge olarak kalır. İstemci silinmez: kodda kaldıkça tam uzlaştırma yeniden kurar ve bir sonraki yayın
+`enabled=true`'yu geri koyar. Kalıcı geri dönüş istemciyi koddan çıkaran sürümdür.
+
+Harness (`tests/api-docs-client.sh`, `run-integration.sh`'tan): ilk tam koşu istemciyi yukarıdaki
+sözleşmede kurar; elle eklenen bir SkyNotify rolü sonraki koşuda kapsama girer; YK üyesinin gerçek
+girişi (PKCE, sırsız) `aud` core ve skynotify, yalnız kendi core ve SkyNotify rolleri (SkyMail'inki
+değil) ve grup yolları; rolü olmayan kişi iki audience'ı rolsüz alır. PKCE'siz istek, başka
+yönlendirme, implicit akış, `offline_access`, parola, client credentials ve device grant reddedilir.
+30 grup yolunda YK rolleriyle token en çok 4096 bayttır ve 30 yolu taşır; 31. yolda aşım işareti
+gelir. Operatör adımının kuru koşusu hiçbir şey yazmaz, uygulayan koşu uyarısız kurar, ikinci koşu
+0 değişiklik ve 0 admin olayı.

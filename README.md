@@ -286,8 +286,9 @@ Ayrıntı ve doğrulama sırası: [docs/development-and-ci.md](docs/development-
 ## CI
 
 - `ci.yml`: `main`'e açılan PR'larda hızlı küme (statik denetimler, tema, imaj derlemesi ve
-  PR süresine sığan sözleşmeler; yalnız değişen yolların etkilediği işler); `main` push'unda,
-  her gece (01:23 UTC) ve elle tam takım. Tek zorunlu kontrol `gate`'tir.
+  PR süresine sığan sözleşmeler; yalnız değişen yolların etkilediği işler); `main` push'unda
+  (ağacı zaten tam yeşil test edilmediyse), her gece (01:23 UTC) ve elle tam takım. Aynı ağaç iki
+  kez tam test edilmez. Tek zorunlu kontrol `gate`'tir.
 - `full-ci.yml`: `full-ci` etiketli PR'da dalın başında tam koşu başlatır.
 - `integration-all.yml`: bütün aşamaları tek Keycloak'ta, haftada bir (pazartesi 03:17 UTC) ve elle.
 - `release.yml`: `production` dalı ve `v*` etiketleri; derlemez, CI'da test edilmiş aynı imajı yayımlar.

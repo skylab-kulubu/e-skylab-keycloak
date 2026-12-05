@@ -117,7 +117,8 @@ native callback guard'ını korur. `AfterSignUpRuntimeProbe` yalnız SKY_HARNESS
 credential sayıları ve mevcut stage'i gözler, test için expired/wrong-tab kapsülü kurar. Üretim
 SPI/image'a bu fixture'lar girmez. Gerçek native parola politikası, passkey, callback/token,
 iptal/conflict, flow readback/half-swap recovery ve yarış kapıları bu paketle doğrulanmalıdır.
-CI'da ayrı `after-sign-up-native` işi, mevcut tam login/B12/B24 gruplarıyla birlikte korunur.
+CI'da `first-login-and-sign-up` işindeki ayrı adım (`tests/after-sign-up.sh`), mevcut tam login/B12/B24
+gruplarıyla birlikte korunur.
 
 Sekiz yeni Linux masaüstü/mobil baseline güncellemesi ve sekiz karşılaştırma geçti. SPI/tema
 birim ve görsel kanıtları, bileşen kaynakları değişmediği doğrulanan 24cd007 checkpoint'ine bağlıdır.

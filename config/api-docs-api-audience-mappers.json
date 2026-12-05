@@ -1,0 +1,26 @@
+[
+  {
+    "name": "core-audience",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-audience-mapper",
+    "consentRequired": false,
+    "config": {
+      "included.client.audience": "core",
+      "id.token.claim": "false",
+      "access.token.claim": "true",
+      "introspection.token.claim": "true"
+    }
+  },
+  {
+    "name": "skynotify-audience",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-audience-mapper",
+    "consentRequired": false,
+    "config": {
+      "included.client.audience": "skynotify",
+      "id.token.claim": "false",
+      "access.token.claim": "true",
+      "introspection.token.claim": "true"
+    }
+  }
+]

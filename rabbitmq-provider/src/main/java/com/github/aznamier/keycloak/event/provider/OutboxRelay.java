@@ -23,6 +23,11 @@ import java.util.function.LongSupplier;
  * and when the oldest was written (the skylab_outbox_* metrics): the watchdog alarms when the oldest
  * has waited an hour, instead of an event being lost. Its database work starts once Keycloak has
  * migrated its database ({@link #attach}); Keycloak's start-up never waits for it.
+ *
+ * <p>A failure the cycle does not expect (an Error: a LinkageError, a StackOverflowError) does not end
+ * the thread: it is counted (keycloak_to_rabbitmq_relay_errors_total), logged at ERROR at most once a
+ * minute, and the next cycle starts after the usual pause. keycloak_to_rabbitmq_relay_running is 1
+ * while the thread runs.
  */
 final class OutboxRelay implements AutoCloseable {
 
@@ -73,6 +78,9 @@ final class OutboxRelay implements AutoCloseable {
     private volatile long lastReadAt;
     private long backlogAt;
     private long warnedAt = Long.MIN_VALUE;
+    private long crashedAt = Long.MIN_VALUE;
+    private final AtomicLong crashes = new AtomicLong();
+    private volatile boolean running;
 
     OutboxRelay(RabbitMqPublisher publisher) {
         this(publisher, System::currentTimeMillis, POLL_MILLIS);
@@ -105,6 +113,16 @@ final class OutboxRelay implements AutoCloseable {
         }
     }
 
+    /** Unexpected failures of the relay's cycle since start (an Error above all); it carried on after each. */
+    long crashes() {
+        return crashes.get();
+    }
+
+    /** True while the relay's thread runs; false before start, after close and if an error ended it. */
+    boolean running() {
+        return running && thread.isAlive();
+    }
+
     /** Failed backlog reads since start. */
     long readErrors() {
         return readErrors.get();
@@ -134,30 +152,65 @@ final class OutboxRelay implements AutoCloseable {
     }
 
     private void run() {
-        publisher.ready(true);
-        while (!closing) {
-            boolean more = false;
-            Store outbox = store;
-            if (outbox != null) {
-                long now = clock.getAsLong();
-                if (now >= backlogAt) {
-                    backlogAt = now + BACKLOG_EVERY_MILLIS;
-                    readBacklog(outbox, now);
-                }
-                if (publisher.ready(false)) {
-                    try {
-                        more = pass(outbox) == BATCH;
-                    } catch (Exception failure) {
-                        warn("could not relay the outbox (" + RabbitMqPublisher.causes(failure)
-                                + "); the rows stay and are tried again", failure);
+        running = true;
+        try {
+            boolean startUp = true;
+            while (!closing) {
+                boolean more = false;
+                try {
+                    if (startUp) {
+                        startUp = false;
+                        publisher.ready(true);
                     }
+                    more = cycle();
+                } catch (Throwable failure) {
+                    // What pass and readBacklog do not expect, an Error above all (a LinkageError, a
+                    // StackOverflowError, an OutOfMemoryError): the thread does not end with it, silently,
+                    // leaving the rows unsent. It is counted and logged, and the next cycle starts after
+                    // the usual pause (a JVM set to exit on OutOfMemoryError exits all the same).
+                    crashed(failure);
                 }
-            } else {
-                publisher.ready(false);
+                if (!more) {
+                    pause();
+                }
             }
-            if (!more) {
-                pause();
-            }
+        } finally {
+            running = false;
+        }
+    }
+
+    /** One cycle of the thread: true if a full batch went (another pass at once). */
+    private boolean cycle() {
+        Store outbox = store;
+        if (outbox == null) {
+            publisher.ready(false);
+            return false;
+        }
+        long now = clock.getAsLong();
+        if (now >= backlogAt) {
+            backlogAt = now + BACKLOG_EVERY_MILLIS;
+            readBacklog(outbox, now);
+        }
+        if (!publisher.ready(false)) {
+            return false;
+        }
+        try {
+            return pass(outbox) == BATCH;
+        } catch (Exception failure) {
+            warn("could not relay the outbox (" + RabbitMqPublisher.causes(failure)
+                    + "); the rows stay and are tried again", failure);
+            return false;
+        }
+    }
+
+    /** An unexpected failure of the thread's cycle: counted, an ERROR line (at most one a minute). */
+    private void crashed(Throwable failure) {
+        crashes.incrementAndGet();
+        long now = clock.getAsLong();
+        if (crashedAt == Long.MIN_VALUE || now - crashedAt >= WARN_EVERY_MILLIS) {
+            crashedAt = now;
+            LOG.errorf(failure, "keycloak-to-rabbitmq relay failed unexpectedly (%s); it carries on, the rows stay "
+                    + "and are tried again", RabbitMqPublisher.causes(failure));
         }
     }
 
@@ -202,7 +255,7 @@ final class OutboxRelay implements AutoCloseable {
     }
 
     /** At most one WARN line a minute. */
-    private void warn(String what, Exception failure) {
+    private void warn(String what, Throwable failure) {
         long now = clock.getAsLong();
         if (warnedAt == Long.MIN_VALUE || now - warnedAt >= WARN_EVERY_MILLIS) {
             warnedAt = now;

@@ -1,7 +1,7 @@
 # Keycloak olayları RabbitMQ'ya (ADR-0071 karar 8, RabbitMQ R07)
 
 İmajdaki `keycloak-to-rabbitmq` olay dinleyicisi (`rabbitmq-provider/`,
-`keycloak-to-rabbit-3.6.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
+`keycloak-to-rabbit-3.6.1.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
 **yalnız olay kataloğundakileri**, **yalnız kimliklerle** RabbitMQ'ya yayımlar.
 Olay, onu doğuran Keycloak işleminde giden kutusuna yazılır ve broker onaylayana
 dek orada bekler (3.6.0, aşağıda "Giden kutusu ve aktarıcı").
@@ -159,14 +159,25 @@ olur; geri alınırsa olay da gider. İstek ağa dokunmaz, broker'ı beklemez. K
 dışı olay (giriş dahil) tabloya hiç yazılmaz: **giriş giden kutusuna yazmaz.**
 İşlem commit olunca aktarıcı uyandırılır (gecikme milisaniyeler).
 
-- Yazım başarısızsa iş de geri alınır (değişiklik olaysız kalmaz): PostgreSQL
-  başarısız `INSERT`'ten sonra işlemi zaten iptal eder, istek commit'te hata
-  verir; SQL'e varmadan oluşan hata için işlem geri almaya işaretlenir. Satır:
-  `ERROR keycloak-to-rabbitmq could not write event <routing key> to the outbox
-  (<neden>); its transaction is rolled back`, sayaç
+- Yazım başarısızsa iş de geri alınır (değişiklik olaysız kalmaz) ve istek
+  sunucu hatasıyla biter (3.6.1; istemci olmayan değişiklik için başarı yanıtı
+  almaz). Keycloak 26.7.4'te dinleyicinin attığı hata isteğe ulaşmaz: olay
+  kurucuları (`EventBuilder.sendNow`, `AdminEventBuilder.send`) onu `catch
+  (Throwable)` ile yutar, geri almaya işaretli işlem de istek sonunda
+  (`DefaultKeycloakSession.closeTransactionManager`) sessizce geri alınır; 3.6.0
+  bu yüzden geri alınmış değişiklik için 2xx döndürebiliyordu. 3.6.1'de yazar,
+  işleme commit'te hata veren bir hazırlık işlemi ekler (`enlistPrepare`, oturum
+  başına bir kez): `DefaultKeycloakTransactionManager.commit` hazırlık işlemi
+  atınca bütün ana işlemleri (JTA dahil) geri alır ve hatayı yeniden atar. Admin
+  API kullanıcı güncellemesi commit'i kaynağın içinde yapar ve 500 döner; öteki
+  istekler commit'i oturum kapanırken (`CloseSessionFilter`) yapar,
+  `KeycloakErrorHandler` `ModelIllegalStateException` için 500 döner. Yanıttaki
+  açıklama sabittir (olay, routing key, neden yok). PostgreSQL başarısız
+  `INSERT`'ten sonra işlemi zaten iptal eder. Satır: `ERROR keycloak-to-rabbitmq
+  could not write event <routing key> to the outbox (<neden>); its transaction is
+  rolled back and the request fails`, sayaç
   `keycloak_to_rabbitmq_outbox_write_failures_total`. Keycloak'ın kendi olay deposu
-  da aynı işlemde yazılır ve isteği aynı biçimde düşürür; veritabanı kapalıyken
-  Keycloak zaten çalışmaz.
+  da aynı işlemde yazılır; veritabanı kapalıyken Keycloak zaten çalışmaz.
 
 **Tablo.** Sağlayıcının Liquibase değişiklik seti
 (`META-INF/sky-event-outbox-changelog.xml`, `JpaEntityProvider` `sky-event-outbox`);
@@ -205,6 +216,14 @@ sonra yeniden açılır. Keycloak dururken bekleyen satırlar tabloda kalır, so
 açılışta gider. Aktarıcının veritabanı işi Keycloak göçünü bitirince
 (`PostMigrationEvent`) başlar; açılış bir şey beklemez.
 
+Aktarıcının turunda beklenmeyen bir hata (`Error`: `LinkageError`,
+`StackOverflowError`) iş parçacığını sessizce bitirmez (3.6.1): sayılır
+(`keycloak_to_rabbitmq_relay_errors_total`), dakikada en çok bir `ERROR` satırı
+(`keycloak-to-rabbitmq relay failed unexpectedly (<neden>); it carries on`) basılır
+ve sonraki tur olağan beklemeden sonra başlar. İş parçacığı yine de biterse
+`keycloak_to_rabbitmq_relay_running` 0'a düşer. Kanal açılıp `confirm.select`
+başarısız olursa kanal kapatılır (bağlantının kanalını tutmaz).
+
 **Vazgeçme yok.** Yalnız broker'ın onayladığı satır silinir. Aktarıcı hiçbir
 satırdan vazgeçmez: onaylanmayan satır, ne kadar sürerse sürsün, en çok 5 dakikada
 bir yeniden denenir (core'un `core_event_outbox`'ı gibi). Olay kaybı yerine alarm:
@@ -219,9 +238,11 @@ Entegrasyon testi (`tests/run-integration.sh`) broker çalışırken, duraklatı
 bloklanmışken ve durdurulmuşken Admin API kullanıcı güncellemesinin 2 sn'nin altında
 yanıtlandığını ölçer; olayların tabloda beklediğini, hiçbirinin düşmediğini, broker
 dönünce tablonun boşaldığını ve durdurma sırasında Keycloak'ın kaydettiği her olayın
-kuyruğa kendi kimliğiyle geldiğini denetler.
+kuyruğa kendi kimliğiyle geldiğini denetler. Ardından tabloya hiçbir yeni satırın
+geçemediği bir `CHECK` kısıtı ekleyip kullanıcı güncellemesinin ve grup üyeliğinin
+5xx döndüğünü, değişikliğin geri alındığını ve sayacın arttığını denetler (3.6.1).
 
-## Metrikler (3.6.0)
+## Metrikler (3.6.0; aktarıcı metrikleri 3.6.1)
 
 Sağlayıcı sayılarını Keycloak'ın kendi metriklerine verir (Micrometer, Keycloak'ın
 genel kaydı; imajda `KC_METRICS_ENABLED=true`). Yönetim arayüzündedir:
@@ -246,7 +267,9 @@ Sağlayıcının kendileri:
 |---|---|---|
 | `keycloak_to_rabbitmq_events_published_total` | sayaç | Broker'ın onayladığı olaylar |
 | `keycloak_to_rabbitmq_publish_failures_total{reason}` | sayaç | Başarısız yayın denemeleri (`nack`, `returned`, `timeout`, `closed`, `blocked`); satır kalır, yeniden denenir |
-| `keycloak_to_rabbitmq_outbox_write_failures_total` | sayaç | Giden kutusuna yazılamayan olaylar; her biri işlemini geri aldı |
+| `keycloak_to_rabbitmq_outbox_write_failures_total` | sayaç | Giden kutusuna yazılamayan olaylar; her biri işlemini geri aldı ve isteğini sunucu hatasıyla bitirdi (3.6.1) |
+| `keycloak_to_rabbitmq_relay_errors_total` | sayaç | Aktarıcı turunun beklenmeyen hataları (3.6.1); aktarıcı her birinden sonra sürdü |
+| `keycloak_to_rabbitmq_relay_running` | gösterge | Aktarıcının iş parçacığı çalışırken 1 (3.6.1) |
 | `keycloak_to_rabbitmq_blocked` | gösterge | Broker yayını engellerken 1 |
 | `keycloak_to_rabbitmq_connected` | gösterge | Sağlayıcının broker'a açık bağlantısı varken 1. Sağlayıcı açılışta, ilk olayı beklemeden arka planda bağlanır. |
 | `keycloak_to_rabbitmq_connect_failures_total` | sayaç | Başarısız bağlantı denemeleri, açılıştaki dahil: broker kapalı, ulaşılamıyor ya da TLS sertifikası geçmiyor. |
@@ -262,6 +285,11 @@ kutusunda bekler.
 bekliyor: broker kapalı, engelli, ulaşılamıyor ya da topoloji eksik);
 `skylab_outbox_last_read_timestamp_seconds` birkaç dakikadan eskiyse ya da
 `skylab_outbox_read_errors_total` artıyorsa göstergeler bayattır.
+3.6.1'den: `keycloak_to_rabbitmq_relay_running == 0` (aktarıcı durdu; satırlar
+birikir, yaş alarmı bir saat sonra da görür) ve
+`increase(keycloak_to_rabbitmq_relay_errors_total[15m]) > 0` uyarı;
+`increase(keycloak_to_rabbitmq_outbox_write_failures_total[15m]) > 0` istekleri
+5xx ile düşüren yazım hatasıdır.
 
 ## Ayarlar (`KK_TO_RMQ_*`)
 
@@ -411,17 +439,20 @@ eler). Tabloları silmek gerekmez.
   ve yolu yok), öteki işlemleri ve hatalısı yayımlanmaz, `USER,GROUP` listesi
   üyeliği kapatır;
   giden kutusu yazımı (`OutboxWriterTest`): tek `INSERT`, Keycloak şeması, hata
-  işlemi geri alır; PostgreSQL'de `SKIP LOCKED`, öteki veritabanında standart SQL;
+  işlemi geri alır ve commit'i hata yapar (Keycloak 26.7.4'ün kendi işlem
+  yöneticisiyle: değişiklik geri alınır, commit atar; oturum başına bir hazırlık
+  işlemi); PostgreSQL'de `SKIP LOCKED`, öteki veritabanında standart SQL;
   yayıncı (`RabbitMqPublisherTest`): tek confirm kanalı, kalıcı ve `mandatory`
   mesaj, karışık partide her mesaja kendi sonucu (ack, nack, return), onaysız
   partide zaman aşımı ve bağlantının kesilmesi, kapanan kanal (404), bloklu broker'a
   yayın yok, parti ortasında blok, alarm sürerken kopan bağlantının yerine yenisi,
   yeniden bağlanma aralığı 5 sn'den 60 sn'ye, kapanıştan sonra açılan bağlantının
-  kapatılması; aktarıcı (`OutboxRelayTest`): onaylanan satır silinir, başarısız
+  kapatılması, `confirm.select` atınca kanalın kapatılması; aktarıcı (`OutboxRelayTest`): onaylanan satır silinir, başarısız
   satır nedeniyle ve artan aralıkla bekler, silmesi kaybolan satır aynı kimlikle
   yeniden gider, broker kapalı ya da bloklu iken veritabanına dokunulmaz ve dönünce
   hepsi gider, uyandırma hemen geçiş başlatır, göstergeler, 30 günlük satırdan
-  vazgeçilmez ve onaylanınca gider.
+  vazgeçilmez ve onaylanınca gider, turdaki `Error` iş parçacığını bitirmez
+  (sayılır, satırlar sonraki turda gider).
   TLS (`RabbitMqTlsTest`, JVM içinde, ağ ve Docker yok): iki sertifikalı PEM iki
   kök verir; doğru adla el sıkışma geçer ve AMQP başlığı TLS'ten akar, SAN'da
   olmayan adla ad doğrulaması, başka CA'yla zincir, süresi dolmuş sertifika

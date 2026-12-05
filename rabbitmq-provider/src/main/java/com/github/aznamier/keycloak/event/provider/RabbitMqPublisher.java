@@ -186,10 +186,17 @@ final class RabbitMqPublisher implements AutoCloseable {
                 return false;
             }
             Confirms listener = new Confirms();
-            opened.addConfirmListener(listener);
-            opened.addReturnListener(listener);
-            opened.addShutdownListener(listener);
-            opened.confirmSelect();
+            try {
+                opened.addConfirmListener(listener);
+                opened.addReturnListener(listener);
+                opened.addShutdownListener(listener);
+                opened.confirmSelect();
+            } catch (Exception | Error failure) {
+                // The channel opened but is no confirm channel: closed here, or it holds one of the
+                // connection's channels until the connection goes.
+                closeQuietly(opened);
+                throw failure;
+            }
             channel = opened;
             confirms = listener;
             return true;
@@ -376,6 +383,16 @@ final class RabbitMqPublisher implements AutoCloseable {
             }
         }
         blocked = false;
+    }
+
+    private static void closeQuietly(Channel opened) {
+        try {
+            if (opened.isOpen()) {
+                opened.close();
+            }
+        } catch (Exception exception) {
+            LOG.debug("Could not close RabbitMQ channel", exception);
+        }
     }
 
     private static void closeQuietly(Connection current) {

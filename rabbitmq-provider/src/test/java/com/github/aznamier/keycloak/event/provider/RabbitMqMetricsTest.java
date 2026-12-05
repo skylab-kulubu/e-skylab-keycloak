@@ -48,6 +48,9 @@ class RabbitMqMetricsTest {
         }
         assertTrue(text.contains("keycloak_to_rabbitmq_events_published_total 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_outbox_write_failures_total 0.0"), text);
+        assertTrue(text.contains("keycloak_to_rabbitmq_relay_errors_total 0.0"), text);
+        // The relay's thread has not started here.
+        assertTrue(text.contains("keycloak_to_rabbitmq_relay_running 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_blocked 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_connected 0.0"), text);
         assertTrue(text.contains("keycloak_to_rabbitmq_connect_failures_total 0.0"), text);

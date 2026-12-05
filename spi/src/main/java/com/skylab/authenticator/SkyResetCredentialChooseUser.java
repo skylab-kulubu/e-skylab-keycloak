@@ -1,5 +1,6 @@
 package com.skylab.authenticator;
 
+import com.skylab.account.ClubPrimaryChange;
 import com.skylab.account.LoginIdentifiers;
 import org.keycloak.Config;
 import org.keycloak.authentication.AuthenticationFlowContext;
@@ -42,6 +43,13 @@ import org.keycloak.services.managers.AuthenticationManager;
  * link went to. The Primary e-mail is the one of School and Personal e-mail the person chose to
  * receive mail at (CONTEXT, Primary e-mail).
  *
+ * <p>A person whose Primary e-mail is still on the club's domain ({@link ClubPrimaryChange#due}) is
+ * mailed nothing on any path (the form, an SSO cookie, an action token): that address is the club's
+ * shared mailbox, where a reset link would let every reader of it in. The person is cleared exactly as
+ * Keycloak clears a disabled one, so the page still says "e-mail sent". They sign in another way (YTÜ,
+ * passkey, a Login code, which goes to their School or proven Personal e-mail) and the sky-club-primary
+ * step moves the Primary e-mail first.
+ *
  * <p>Unlike the password form, a person found by address alone does not have to be found again by
  * their username: this step sets the person on the flow itself and never hands a username to
  * Keycloak's lookup. Keycloak's step has no brute-force check, and none is added.
@@ -56,11 +64,24 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
 
     public static final String PROVIDER_ID = "sky-reset-credentials-choose-user";
     static final String YTU_IDP_ALIAS_CONFIG = "ytu-idp-alias";
+    /** The event reason when a person is cleared because their Primary e-mail is the club's mailbox. */
+    static final String CLUB_DOMAIN_PRIMARY = "club_domain_primary";
 
     private volatile String ytuIdpAlias = LoginIdentifiers.ytuIdpAlias(null);
 
     @Override
+    public void authenticate(AuthenticationFlowContext context) {
+        super.authenticate(context);
+        withholdFromTheClubMailbox(context);
+    }
+
+    @Override
     public void action(AuthenticationFlowContext context) {
+        chooseByAnyIdentifier(context);
+        withholdFromTheClubMailbox(context);
+    }
+
+    private void chooseByAnyIdentifier(AuthenticationFlowContext context) {
         String typed = context.getHttpRequest().getDecodedFormParameters().getFirst(AuthenticationManager.FORM_USERNAME);
         if (typed == null || typed.isBlank()) {
             super.action(context);
@@ -76,6 +97,23 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
         } else {
             super.action(context);
         }
+    }
+
+    /**
+     * Clears a chosen person whose Primary e-mail is on the club's domain, so the next step mails
+     * nothing and still says "e-mail sent". One event, like a disabled person's: the reason only.
+     */
+    private static void withholdFromTheClubMailbox(AuthenticationFlowContext context) {
+        UserModel user = context.getUser();
+        if (user == null || !ClubPrimaryChange.due(user)) {
+            return;
+        }
+        context.getEvent().clone()
+                .user(user)
+                .detail(Details.REASON, CLUB_DOMAIN_PRIMARY)
+                .error(Errors.INVALID_EMAIL);
+        context.getAuthenticationSession().removeAuthNote(RESET_CREDENTIAL_USER_CHOSEN);
+        context.clearUser();
     }
 
     /** What Keycloak's step does for a username it cannot find. */

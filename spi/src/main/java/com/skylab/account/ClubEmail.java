@@ -10,10 +10,11 @@ import java.util.regex.Pattern;
  * Only SkyMail writes it, through this extension's sky-club-email endpoint; the User Profile lets
  * nobody edit it ({@code permissions.edit = []}, config/account-center-user-profile.json), neither
  * the person nor an administrator. It is a sign-in identifier like the School and Personal e-mail
- * ({@link LoginIdentifiers}), never a Primary e-mail, and no account mail goes to it. The one
- * exception: an account whose Primary e-mail is still on the club's domain (from before this rule)
- * gets its account mail there, as a Primary e-mail, until it moves it at its next sign-in
- * ({@link ClubPrimaryChange}).
+ * ({@link LoginIdentifiers}), never a Primary e-mail, and no account mail goes to it. An account whose
+ * Primary e-mail is still on the club's domain (from before this rule) moves it at its next sign-in
+ * ({@link ClubPrimaryChange}); until then no reset link, Login code or Sudo code goes there (Login
+ * codes go to the School or proven Personal e-mail instead), while Keycloak's other mail to the
+ * Primary e-mail still does.
  *
  * <p>The club's domain is {@value #DOMAIN_ENV} (default {@value #DEFAULT_DOMAIN}). Two questions,
  * two strictnesses:

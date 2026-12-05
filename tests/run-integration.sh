@@ -1757,7 +1757,7 @@ rabbit_user_update_ids() {
 
 stage_rabbitmq_unavailable_broker() {
   CURRENT_STAGE='RabbitMQ provider: requests do not wait for the broker, events wait in the outbox'
-  local user_uuid attempt found metrics rows since expected arrived
+  local user_uuid attempt found metrics rows before expected arrived
   user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
   [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
   rabbit_assert_fast "$user_uuid" 'broker running'
@@ -1816,12 +1816,15 @@ stage_rabbitmq_unavailable_broker() {
   rabbit_api -X POST -H 'content-type: application/json' \
     -d '{"routing_key":"KK.EVENT.ADMIN.e-skylab-test.SUCCESS.USER.UPDATE","arguments":{}}' \
     http://localhost:15673/api/bindings/%2F/e/keycloak.events/q/keycloak-outbox-test >/dev/null
-  since=$(( $(date +%s) * 1000 ))
+  # The updates of this phase are the ids Keycloak stored after the ones it held before it (a time
+  # bound in whole seconds also took the alarm phase's updates when both fell in one second:
+  # "stored 7 user updates (expected 3)", CI run 47448250614).
+  before=$(rabbit_user_update_ids "$user_uuid" 0)
   "${COMPOSE[@]}" stop rabbitmq >/dev/null
   rabbit_assert_fast "$user_uuid" 'broker stopped'
   rows=$(rabbit_outbox_rows)
   [[ ${rows:-0} -ge 3 ]] || fail "the outbox holds $rows rows with the broker stopped (expected the 3 updates)"
-  expected=$(rabbit_user_update_ids "$user_uuid" "$since")
+  expected=$(comm -13 <(printf '%s\n' "$before") <(rabbit_user_update_ids "$user_uuid" 0))
   [[ $(grep -c . <<<"$expected") == 3 ]] || fail "Keycloak stored $(grep -c . <<<"$expected") user updates (expected 3)"
   "${COMPOSE[@]}" start rabbitmq >/dev/null
   for attempt in $(seq 1 60); do

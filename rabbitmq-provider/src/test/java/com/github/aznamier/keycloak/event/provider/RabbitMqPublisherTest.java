@@ -1,10 +1,7 @@
 package com.github.aznamier.keycloak.event.provider;
 
-import com.rabbitmq.client.AMQP;
-import com.rabbitmq.client.BlockedCallback;
-import com.rabbitmq.client.Channel;
-import com.rabbitmq.client.Connection;
-import com.rabbitmq.client.UnblockedCallback;
+import com.github.aznamier.keycloak.event.provider.FakeBroker.Answer;
+import com.github.aznamier.keycloak.event.provider.RabbitMqPublisher.Outcome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -14,17 +11,8 @@ import java.net.ConnectException;
 import java.security.cert.CertPathValidatorException;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateExpiredException;
-import java.lang.reflect.Proxy;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,129 +20,208 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RabbitMqPublisherTest {
 
-    private final List<String> published = new CopyOnWriteArrayList<>();
-    private final List<String> calls = new CopyOnWriteArrayList<>();
-    private final AtomicInteger connections = new AtomicInteger();
+    private final FakeBroker broker = new FakeBroker();
     private final AtomicLong now = new AtomicLong(1_000_000);
-    private final AtomicReference<BlockedCallback> blockedCallback = new AtomicReference<>();
-    private final AtomicReference<UnblockedCallback> unblockedCallback = new AtomicReference<>();
-    /** Holds basicPublish, as a broker that stopped reading the socket does; abort releases it. */
-    private volatile CountDownLatch hang;
-    private volatile boolean refuseConnections;
-    private volatile boolean failPublish;
-    /** Holds connector.open, as a connection attempt that takes long; the test releases it. */
-    private volatile CountDownLatch slowConnect;
-    /** Every connection opened, as open or not: a test closes one as the broker or the network would. */
-    private final List<AtomicBoolean> open = new CopyOnWriteArrayList<>();
     private RabbitMqPublisher publisher;
 
     @AfterEach
     void stop() {
-        if (hang != null) {
-            hang.countDown();
-        }
-        if (slowConnect != null) {
-            slowConnect.countDown();
-        }
         if (publisher != null) {
             publisher.close();
         }
     }
 
-    @Test
-    void aMessageGoesToTheExchangeWithItsRoutingKeyPropertiesAndBody() {
-        publisher = publisher(10);
-
-        publisher.offer(message("KK.EVENT.CLIENT.e-skylab.SUCCESS.app.REGISTER"));
-
-        await(() -> published.size() == 1);
-        assertEquals(List.of("keycloak.events KK.EVENT.CLIENT.e-skylab.SUCCESS.app.REGISTER id-1 {\"id\":\"id-1\"}"), published);
-        assertEquals(1, connections.get());
+    private RabbitMqPublisher publisher() {
+        publisher = new RabbitMqPublisher("keycloak.events", broker.connector(), now::get, 200);
+        return publisher;
     }
 
     @Test
-    void oneConnectionAndOneChannelServeEveryMessage() {
-        publisher = publisher(10);
+    void aBatchGoesOnOneConfirmChannelPersistentAndMandatory() {
+        publisher();
+        assertTrue(publisher.ready(true));
 
-        for (int i = 0; i < 5; i++) {
-            publisher.offer(message("KK.EVENT.ADMIN.e-skylab.SUCCESS.USER.UPDATE"));
-        }
+        List<Outcome> outcomes = publisher.publish(List.of(FakeBroker.message("a"), FakeBroker.message("b")));
 
-        await(() -> published.size() == 5);
-        assertEquals(1, connections.get());
-        assertEquals(1, calls.stream().filter("createChannel"::equals).count());
+        assertEquals(List.of(Outcome.CONFIRMED, Outcome.CONFIRMED), outcomes);
+        assertEquals(2, broker.published.size());
+        FakeBroker.Published first = broker.published.get(0);
+        assertEquals("keycloak.events", first.exchange());
+        assertEquals("KK.EVENT.ADMIN.e-skylab.SUCCESS.USER.UPDATE", first.routingKey());
+        assertTrue(first.mandatory(), "every message is mandatory");
+        assertEquals(2, first.properties().getDeliveryMode());
+        assertEquals("a", first.properties().getMessageId());
+        assertEquals("{\"id\":\"a\"}", first.body());
+        assertEquals(1, broker.calls.stream().filter("confirmSelect"::equals).count(), broker.calls.toString());
+        assertEquals(2, publisher.published());
+
+        assertTrue(publisher.ready(false));
+        publisher.publish(List.of(FakeBroker.message("c")));
+        assertEquals(1, broker.connections.get(), "one connection");
+        assertEquals(1, broker.channels.get(), "one channel");
     }
 
     @Test
-    void anOfferNeverWaitsForAStuckBrokerAndAFullQueueDrops() {
-        hang = new CountDownLatch(1);
-        publisher = publisher(3);
-        publisher.offer(message("first"));
-        await(() -> calls.contains("basicPublish"));
+    void everyMessageOfAMixedBatchGetsItsOwnOutcome() {
+        publisher();
+        publisher.ready(true);
+        broker.answers.addAll(List.of(Answer.ACK, Answer.NACK, Answer.RETURN, Answer.ACK));
 
-        long started = System.nanoTime();
-        for (int i = 0; i < 10; i++) {
-            publisher.offer(message("waiting-" + i));
-        }
-        long tookMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        List<Outcome> outcomes = publisher.publish(List.of(FakeBroker.message("a"), FakeBroker.message("b"),
+                FakeBroker.message("c"), FakeBroker.message("d")));
 
-        assertTrue(tookMillis < 200, "ten offers to a stuck broker took " + tookMillis + " ms");
-        assertEquals(3, publisher.queued());
-        assertEquals(7, publisher.dropped());
-        assertEquals(7, publisher.dropped(RabbitMqPublisher.Drop.QUEUE_FULL));
+        assertEquals(List.of(Outcome.CONFIRMED, Outcome.NACK, Outcome.RETURNED, Outcome.CONFIRMED), outcomes);
+        assertEquals(2, publisher.published());
+        assertEquals(1, publisher.failures(Outcome.NACK));
+        assertEquals(1, publisher.failures(Outcome.RETURNED));
     }
 
     @Test
-    void anUnreachableBrokerIsTriedAgainOnlyAfterTheRetryPause() {
-        refuseConnections = true;
-        publisher = publisher(10);
+    void anUnansweredBatchTimesOutAndTheConnectionIsDropped() {
+        publisher();
+        publisher.ready(true);
+        broker.answer = Answer.SILENT;
 
-        publisher.offer(message("one"));
-        await(() -> publisher.dropped() == 1);
-        publisher.offer(message("two"));
-        await(() -> publisher.dropped() == 2);
-        assertEquals(1, connections.get(), "a second attempt inside the retry pause");
+        List<Outcome> outcomes = publisher.publish(List.of(FakeBroker.message("a"), FakeBroker.message("b")));
 
-        refuseConnections = false;
+        assertEquals(List.of(Outcome.TIMEOUT, Outcome.TIMEOUT), outcomes);
+        assertTrue(broker.calls.contains("connection.abort"), broker.calls.toString());
+        assertEquals(2, publisher.failures(Outcome.TIMEOUT));
+        // A new connection only after the pause.
+        broker.answer = Answer.ACK;
+        assertFalse(publisher.ready(false));
         now.addAndGet(RabbitMqPublisher.RETRY_MILLIS);
-        publisher.offer(message("three"));
-        await(() -> published.size() == 1);
-        assertEquals(2, connections.get());
-    }
-
-    /** Asked at start-up, the thread connects before any event: no connection shows without a drop. */
-    @Test
-    void theStartUpAttemptConnectsBeforeAnyEvent() {
-        publisher = publisher(10);
-        assertFalse(publisher.connected());
-
-        publisher.connectInBackground();
-
-        await(publisher::connected);
-        assertEquals(1, connections.get());
-        assertEquals(0, publisher.connectFailures());
-        publisher.offer(message("first"));
-        await(() -> published.size() == 1);
-        assertEquals(1, connections.get(), "the first event opened another connection");
+        assertTrue(publisher.ready(false));
+        assertEquals(2, broker.connections.get());
+        assertEquals(List.of(Outcome.CONFIRMED), publisher.publish(List.of(FakeBroker.message("a"))));
     }
 
     @Test
-    void aBrokerUnreachableAtStartUpIsCountedWithoutAnEvent() {
-        refuseConnections = true;
-        publisher = publisher(10);
+    void aClosedChannelClosesTheBatchAndTheNextOneOpensANewChannel() {
+        publisher();
+        publisher.ready(true);
+        broker.answer = Answer.CLOSE;
 
-        publisher.connectInBackground();
+        List<Outcome> outcomes = publisher.publish(List.of(FakeBroker.message("a"), FakeBroker.message("b")));
 
-        await(() -> publisher.connectFailures() == 1);
-        assertFalse(publisher.connected());
-        assertEquals(0, publisher.dropped());
+        assertEquals(List.of(Outcome.CLOSED, Outcome.CLOSED), outcomes);
+        broker.answer = Answer.ACK;
+        assertTrue(publisher.ready(false), "the connection stays, a new channel opens");
+        assertEquals(1, broker.connections.get());
+        assertEquals(2, broker.channels.get());
+        assertEquals(List.of(Outcome.CONFIRMED), publisher.publish(List.of(FakeBroker.message("a"))));
+    }
 
-        refuseConnections = false;
-        now.addAndGet(RabbitMqPublisher.RETRY_MILLIS);
-        publisher.offer(message("after"));
-        await(() -> published.size() == 1);
-        assertTrue(publisher.connected());
+    @Test
+    void aBlockedBrokerGetsNothingUntilItUnblocks() throws Exception {
+        publisher();
+        assertTrue(publisher.ready(true));
+        broker.block();
+
+        assertTrue(publisher.blocked());
+        assertFalse(publisher.ready(false));
+        assertEquals(List.of(Outcome.BLOCKED), publisher.publish(List.of(FakeBroker.message("a"))));
+        assertEquals(0, broker.published.size(), "nothing is published while the broker blocks");
+
+        broker.unblock();
+        assertTrue(publisher.ready(false));
+        assertEquals(List.of(Outcome.CONFIRMED), publisher.publish(List.of(FakeBroker.message("a"))));
+    }
+
+    @Test
+    void aBlockInTheMiddleOfABatchStopsItAndTheChannelIsLetGo() throws Exception {
+        publisher();
+        publisher.ready(true);
+        broker.answers.add(Answer.ACK_THEN_BLOCK);
+
+        List<Outcome> outcomes = publisher.publish(List.of(FakeBroker.message("a"), FakeBroker.message("b")));
+
+        assertEquals(List.of(Outcome.CONFIRMED, Outcome.BLOCKED), outcomes);
+        assertEquals(1, broker.published.size());
+        assertFalse(publisher.ready(false));
+        assertFalse(broker.calls.contains("channel.close"), "no close on a connection the broker does not read");
+
+        broker.unblock();
+        assertTrue(publisher.ready(false));
+        assertTrue(broker.calls.contains("channel.close"), "the let-go channel is closed once the broker reads again");
+        assertEquals(2, broker.channels.get());
+    }
+
+    @Test
+    void aConnectionLostWhileBlockedIsReplacedAndPublishingGoesOn() throws Exception {
+        publisher();
+        publisher.ready(true);
+        broker.block();
+        broker.dropConnection();
+
+        assertTrue(publisher.ready(false), "the blocked flag went with its connection");
+        assertEquals(2, broker.connections.get());
+        assertEquals(List.of(Outcome.CONFIRMED), publisher.publish(List.of(FakeBroker.message("a"))));
+    }
+
+    @Test
+    void anUnreachableBrokerIsTriedAgainAfterAGrowingPause() {
+        publisher();
+        broker.refuse = true;
+
+        assertFalse(publisher.ready(true));
         assertEquals(1, publisher.connectFailures());
+        assertFalse(publisher.ready(false));
+        assertEquals(1, publisher.connectFailures(), "not again inside the pause");
+
+        now.addAndGet(RabbitMqPublisher.RETRY_MILLIS);
+        assertFalse(publisher.ready(false));
+        assertEquals(2, publisher.connectFailures());
+
+        now.addAndGet(RabbitMqPublisher.RETRY_MILLIS);
+        assertFalse(publisher.ready(false));
+        assertEquals(2, publisher.connectFailures(), "the pause doubled to 10 s");
+        now.addAndGet(RabbitMqPublisher.RETRY_MILLIS);
+        assertFalse(publisher.ready(false));
+        assertEquals(3, publisher.connectFailures());
+
+        broker.refuse = false;
+        now.addAndGet(RabbitMqPublisher.MAX_RETRY_MILLIS);
+        assertTrue(publisher.ready(false));
+        assertTrue(publisher.connected());
+    }
+
+    @Test
+    void thePauseStopsAtAMinute() {
+        publisher();
+        broker.refuse = true;
+        for (int attempt = 0; attempt < 10; attempt++) {
+            now.addAndGet(RabbitMqPublisher.MAX_RETRY_MILLIS);
+            publisher.ready(false);
+        }
+        long failures = publisher.connectFailures();
+        now.addAndGet(RabbitMqPublisher.MAX_RETRY_MILLIS - 1);
+        publisher.ready(false);
+        assertEquals(failures, publisher.connectFailures());
+        now.addAndGet(1);
+        publisher.ready(false);
+        assertEquals(failures + 1, publisher.connectFailures());
+    }
+
+    @Test
+    void aConnectionMadeAfterClosingIsClosedAtOnce() {
+        publisher();
+        broker.beforeOpen = () -> publisher.close();
+
+        assertFalse(publisher.ready(true));
+        assertFalse(broker.connectionOpen());
+        assertFalse(publisher.connected());
+    }
+
+    @Test
+    void closingClosesTheConnection() {
+        publisher();
+        publisher.ready(true);
+
+        publisher.close();
+
+        assertFalse(broker.connectionOpen());
+        assertFalse(publisher.ready(false));
     }
 
     /** The WARN line's reason: each cause once, the root always, no repeated message. */
@@ -183,228 +250,5 @@ class RabbitMqPublisherTest {
         assertTrue(causes.startsWith("IOException: level 0 <- IOException: level 1 <- IOException: level 2 <- IOException: xxx"), causes);
         assertTrue(causes.endsWith("x…"), causes);
         assertEquals(RabbitMqPublisher.MESSAGE_CHARS, causes.substring(causes.lastIndexOf(": ") + 2).length() - 1);
-    }
-
-    @Test
-    void aBlockedBrokerGetsNothingUntilItUnblocks() throws Exception {
-        publisher = publisher(10);
-        publisher.offer(message("before"));
-        await(() -> published.size() == 1);
-
-        blockedCallback.get().handle("low on memory");
-        publisher.offer(message("while-blocked"));
-        await(() -> publisher.dropped() == 1);
-        assertEquals(1, published.size());
-        assertEquals(1, publisher.dropped(RabbitMqPublisher.Drop.BLOCKED));
-
-        unblockedCallback.get().handle();
-        publisher.offer(message("after"));
-        await(() -> published.size() == 2);
-        assertTrue(published.get(1).contains(" after "));
-    }
-
-    @Test
-    void aConnectionLostWhileBlockedIsReplacedAndPublishingGoesOn() throws Exception {
-        publisher = publisher(10);
-        publisher.offer(message("before"));
-        await(() -> published.size() == 1);
-
-        blockedCallback.get().handle("low on disk");
-        publisher.offer(message("while-blocked"));
-        await(() -> publisher.dropped() == 1);
-        // The alarm is still on, but its connection is gone (the broker restarted, the network
-        // dropped it): no connection.unblocked ever comes for it.
-        open.get(0).set(false);
-
-        publisher.offer(message("after-the-connection-was-lost"));
-        await(() -> published.size() == 2);
-        assertEquals(2, connections.get());
-        assertTrue(published.get(1).contains(" after-the-connection-was-lost "));
-        assertTrue(!publisher.blocked());
-    }
-
-    @Test
-    void aConnectionMadeAfterStoppingIsClosedAtOnce() throws Exception {
-        slowConnect = new CountDownLatch(1);
-        publisher = publisher(10);
-        publisher.offer(message("connects-slowly"));
-        await(() -> connections.get() == 1);
-
-        publisher.close();
-        assertEquals(0, open.size(), "no connection was made before close returned");
-        slowConnect.countDown();
-
-        await(() -> open.size() == 1 && !open.get(0).get());
-        assertEquals(List.of(), published);
-    }
-
-    @Test
-    void aFailedPublishClosesTheChannelAndTheNextOneOpensANewOne() {
-        failPublish = true;
-        publisher = publisher(10);
-        publisher.offer(message("fails"));
-        await(() -> publisher.dropped() == 1);
-        assertTrue(calls.contains("close"));
-        assertEquals(1, publisher.dropped(RabbitMqPublisher.Drop.PUBLISH_FAILED));
-
-        failPublish = false;
-        now.addAndGet(RabbitMqPublisher.RETRY_MILLIS);
-        publisher.offer(message("works"));
-        await(() -> published.size() == 1);
-        assertEquals(2, calls.stream().filter("createChannel"::equals).count());
-    }
-
-    @Test
-    void stoppingPublishesWhatIsQueued() {
-        publisher = publisher(10);
-        for (int i = 0; i < 5; i++) {
-            publisher.offer(message("queued-" + i));
-        }
-
-        publisher.close();
-
-        assertEquals(5, published.size());
-        assertEquals(0, publisher.dropped());
-        publisher.offer(message("after-stop"));
-        assertEquals(1, publisher.dropped());
-        assertEquals(1, publisher.dropped(RabbitMqPublisher.Drop.STOPPING));
-    }
-
-    @Test
-    void stoppingDoesNotWaitLongForAStuckBroker() {
-        hang = new CountDownLatch(1);
-        publisher = publisher(10);
-        publisher.offer(message("stuck"));
-        await(() -> calls.contains("basicPublish"));
-        publisher.offer(message("behind-it"));
-
-        long started = System.nanoTime();
-        publisher.close();
-        long tookMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-
-        assertTrue(tookMillis < RabbitMqPublisher.DRAIN_MILLIS + 1_500, "stopping took " + tookMillis + " ms");
-        assertTrue(calls.contains("abort"), "the connection of the stuck thread was not aborted");
-    }
-
-    private RabbitMqPublisher publisher(int capacity) {
-        return new RabbitMqPublisher("keycloak.events", this::connection, capacity, now::get);
-    }
-
-    private Connection connection() throws IOException {
-        connections.incrementAndGet();
-        CountDownLatch slow = slowConnect;
-        // A socket connect does not stop for an interrupt; neither does this one.
-        while (slow != null) {
-            try {
-                slow.await();
-                break;
-            } catch (InterruptedException interrupted) {
-                // keep waiting
-            }
-        }
-        if (refuseConnections) {
-            throw new IOException("connection refused");
-        }
-        AtomicBoolean isOpen = new AtomicBoolean(true);
-        open.add(isOpen);
-        Channel channel = proxy(Channel.class, (method, args) -> {
-            calls.add(method);
-            switch (method) {
-                case "isOpen":
-                    // A channel closes with its connection.
-                    return isOpen.get()
-                            && (!calls.contains("close") || calls.lastIndexOf("createChannel") > calls.lastIndexOf("close"));
-                case "basicPublish":
-                    CountDownLatch latch = hang;
-                    if (latch != null) {
-                        latch.await();
-                    }
-                    if (failPublish) {
-                        throw new IOException("channel closed");
-                    }
-                    AMQP.BasicProperties properties = (AMQP.BasicProperties) args[2];
-                    published.add(args[0] + " " + args[1] + " " + properties.getMessageId() + " "
-                            + new String((byte[]) args[3], StandardCharsets.UTF_8));
-                    return null;
-                default:
-                    return null;
-            }
-        });
-        return proxy(Connection.class, (method, args) -> {
-            switch (method) {
-                case "isOpen":
-                    return isOpen.get();
-                case "close":
-                    isOpen.set(false);
-                    return null;
-                case "createChannel":
-                    calls.add("createChannel");
-                    return channel;
-                case "addBlockedListener":
-                    if (args.length == 2) {
-                        blockedCallback.set((BlockedCallback) args[0]);
-                        unblockedCallback.set((UnblockedCallback) args[1]);
-                    }
-                    return null;
-                case "abort":
-                    calls.add("abort");
-                    isOpen.set(false);
-                    CountDownLatch latch = hang;
-                    if (latch != null) {
-                        latch.countDown();
-                    }
-                    return null;
-                default:
-                    return null;
-            }
-        });
-    }
-
-    private static RabbitMqPublisher.Message message(String routingKey) {
-        AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder().messageId("id-1").build();
-        return new RabbitMqPublisher.Message(routingKey, properties, "{\"id\":\"id-1\"}".getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static void await(BooleanSupplier condition) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!condition.getAsBoolean()) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("condition not reached in 5 s");
-            }
-            try {
-                Thread.sleep(10);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError(interrupted);
-            }
-        }
-    }
-
-    @FunctionalInterface
-    private interface Answer {
-        Object answer(String method, Object[] args) throws Exception;
-    }
-
-    private static <T> T proxy(Class<T> type, Answer answer) {
-        return type.cast(Proxy.newProxyInstance(
-                RabbitMqPublisherTest.class.getClassLoader(),
-                new Class<?>[] {type},
-                (target, method, args) -> {
-                    if (method.getDeclaringClass() == Object.class) {
-                        return switch (method.getName()) {
-                            case "hashCode" -> System.identityHashCode(target);
-                            case "equals" -> target == args[0];
-                            default -> type.getSimpleName();
-                        };
-                    }
-                    Object result = answer.answer(method.getName(), args == null ? new Object[0] : args);
-                    if (result == null && method.getReturnType() == boolean.class) {
-                        return false;
-                    }
-                    if (result == null && method.getReturnType() == int.class) {
-                        return 0;
-                    }
-                    return result;
-                }));
     }
 }

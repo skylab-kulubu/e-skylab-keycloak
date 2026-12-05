@@ -366,8 +366,9 @@ public final class EmailResource {
     }
 
     /**
-     * Whether the address is already the person's School or Personal e-mail, so there is nothing
-     * to prove. Keycloak {@code email} alone does not count: the primary is one of these two, and
+     * Whether the address is already the person's School or proven Personal e-mail, so there is
+     * nothing to prove; an unproven Personal e-mail gets its code. Keycloak {@code email} alone does
+     * not count: the primary is one of these two, and
      * a primary that is neither (set before v2) is exactly what a person proves with a code to make
      * it their Personal e-mail (A1c). It stays the primary ({@link #confirmedBecomesPrimary}).
      */

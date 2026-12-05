@@ -1482,8 +1482,9 @@ rabbit_api() {
 #     the IP; no Java type header. message-id and the body's id are the id Keycloak stored for the
 #     admin event.
 # The user events (REGISTER of a sign-up by e-mail code) are measured in tests/sign-up-by-email-code.sh.
-# keycloak-to-rabbit 3.3.0 and later publish from one thread on one channel, so after the group's events the
-# broker holds next to none; a provider that leaked one per event would hold dozens.
+# keycloak-to-rabbit 3.3.0 and later publish from one thread on one channel (3.6.0: the outbox relay's
+# confirm channel), so after the group's events the broker holds next to none; a provider that leaked
+# one per event would hold dozens.
 stage_rabbitmq_provider_contract() {
   CURRENT_STAGE='RabbitMQ provider contract'
   local attempt message_count channel_count provider_names user_uuid messages stored_id connections
@@ -1491,6 +1492,13 @@ stage_rabbitmq_provider_contract() {
   rabbit_api -X PUT -H 'content-type: application/json' \
     -d '{"type":"topic","durable":true,"auto_delete":false,"internal":false,"arguments":{}}' \
     http://localhost:15673/api/exchanges/%2F/keycloak.events >/dev/null
+  # 3.6.0: the catalog events of the earlier stages wait in the outbox, retried, while keycloak.events
+  # did not exist (the broker closed the channel, 404) or no queue took them (returned); they would
+  # reach this stage's queue now. The contract measures this stage's events only, so they go first
+  # (a DELETE waits for a pass in flight). In production keycloak.events is ops topology from the
+  # start and its alternate exchange takes what no queue binds.
+  "${COMPOSE[@]}" exec -T postgres psql -U keycloak -d keycloak -qtAc 'DELETE FROM sky_event_outbox' >/dev/null \
+    || fail 'the events of the earlier stages could not be cleared from the outbox'
   rabbit_api -X PUT -H 'content-type: application/json' \
     -d '{"durable":false,"auto_delete":true,"arguments":{}}' \
     http://localhost:15673/api/queues/%2F/keycloak-foundation-test >/dev/null
@@ -1731,22 +1739,66 @@ rabbit_assert_fast() {
   printf '    %s: user updates answered in%s s\n' "$2" "$times"
 }
 
-# B1 (review of #142, T1): the provider publishes from one background thread through a bounded queue,
-# so a request whose transaction made a catalog event never waits for RabbitMQ. Measured here with
-# the broker running, paused (it no longer reads its sockets: what a hung or unreachable broker looks
-# like to Keycloak) and blocked by a memory alarm (RabbitMQ blocks every publisher of the node);
-# afterwards the provider publishes again. Before this, a paused broker held the request in
-# createChannel up to the client's channelRpcTimeout (10 minutes).
+# The provider's outbox (keycloak-to-rabbit 3.6.0, ADR-0071 deviation 4 closed): a request whose
+# transaction made a catalog event writes it to Keycloak's SKY_EVENT_OUTBOX table and never waits for
+# RabbitMQ; the relay publishes with publisher confirms and deletes a row only once the broker
+# confirmed it. Measured here with the broker running, paused (it no longer reads its sockets: what a
+# hung or unreachable broker looks like to Keycloak), blocked by a memory alarm (RabbitMQ blocks every
+# publisher of the node) and stopped: the requests stay fast, the events wait in the outbox (none is
+# dropped), and once the broker is back every one of them arrives.
+
+# rabbit_outbox_rows: the rows waiting in the outbox (the table, in the fixture's PostgreSQL).
+rabbit_outbox_rows() {
+  "${COMPOSE[@]}" exec -T postgres psql -U keycloak -d keycloak -tAc 'SELECT COUNT(*) FROM sky_event_outbox' \
+    | tr -d '[:space:]'
+}
+
+# rabbit_outbox_drained SECONDS: true once the outbox is empty, within SECONDS.
+rabbit_outbox_drained() {
+  local attempt rows
+  for attempt in $(seq 1 "$1"); do
+    rows=$(rabbit_outbox_rows) || return 1
+    [[ $rows == 0 ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# rabbit_metrics: Keycloak's metrics, read whole (grep -q leaving early would end curl with SIGPIPE).
+rabbit_metrics() {
+  curl --fail --silent --show-error http://localhost:19000/metrics
+}
+
+# rabbit_user_update_ids USER_UUID SINCE_MS: the ids Keycloak stored for the user's Admin API USER
+# UPDATE events since SINCE_MS (the message-ids the provider publishes them under), one per line.
+rabbit_user_update_ids() {
+  kcadm get admin-events -r e-skylab-test -q operationTypes=UPDATE -q resourceTypes=USER \
+    -q "resourcePath=users/$1" -q max=200 -c | jq -r --argjson since "$2" '.[] | select(.time >= $since) | .id' | sort
+}
+
 stage_rabbitmq_unavailable_broker() {
-  CURRENT_STAGE='RabbitMQ provider: requests do not wait for an unavailable broker'
-  local user_uuid attempt found
+  CURRENT_STAGE='RabbitMQ provider: requests do not wait for the broker, events wait in the outbox'
+  local user_uuid attempt found metrics rows since expected arrived
   user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
   [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
   rabbit_assert_fast "$user_uuid" 'broker running'
+  rabbit_outbox_drained 30 || fail "the relay did not empty the outbox with the broker running ($(rabbit_outbox_rows) rows)"
+  metrics=$(rabbit_metrics) || fail 'Keycloak metrics (management port, /metrics) did not answer'
+  grep -Eq '^skylab_outbox_oldest_pending_seconds\{([^}]*,)?outbox="sky_event_outbox"(,[^}]*)?\} [0-9]' <<<"$metrics" \
+    || fail 'Keycloak metrics do not show the outbox families (skylab_outbox_oldest_pending_seconds{outbox="sky_event_outbox"})'
+  # The relay never gives up a row (as core's core_event_outbox): no given-up or dropped series.
+  if grep -Eq '^(skylab_outbox_given_up_total|keycloak_to_rabbitmq_events_dropped_total)\{' <<<"$metrics"; then
+    fail 'Keycloak metrics show a given-up or dropped series; the outbox never gives up an event'
+  fi
+  grep -Eq '^keycloak_to_rabbitmq_events_published_total [1-9]' <<<"$metrics" \
+    || fail 'Keycloak metrics do not count the confirmed events (keycloak_to_rabbitmq_events_published_total)'
+  printf '    broker running: the outbox drained, /metrics shows the outbox families\n'
 
   "${COMPOSE[@]}" pause rabbitmq >/dev/null
   rabbit_assert_fast "$user_uuid" 'broker paused'
   "${COMPOSE[@]}" unpause rabbitmq >/dev/null
+  rabbit_outbox_drained 90 || fail "the outbox did not drain after the broker was unpaused ($(rabbit_outbox_rows) rows)"
+  printf '    broker paused: the outbox drained once it read again\n'
 
   "${COMPOSE[@]}" exec -T rabbitmq rabbitmqctl -q set_vm_memory_high_watermark 0.00001 >/dev/null
   # The alarm is really on (the management API answers during it) ...
@@ -1757,48 +1809,56 @@ stage_rabbitmq_unavailable_broker() {
   rabbit_api http://localhost:15673/api/nodes | jq -e 'any(.[]; .mem_alarm == true)' >/dev/null \
     || fail 'the memory alarm did not go on; the blocked case was not tested'
   rabbit_assert_fast "$user_uuid" 'broker blocked by a memory alarm'
-  # ... and the provider saw it: the broker blocked its connection, events were dropped, not waited for.
+  # ... the provider saw it, and the events wait in the outbox instead of being dropped.
   found=''
-  for attempt in $(seq 1 15); do
+  for attempt in $(seq 1 20); do
     rabbit_timed_user_update "$user_uuid" "Blocked$attempt" >/dev/null
-    if "${COMPOSE[@]}" logs --no-color keycloak 2>&1 \
-      | grep -F 'keycloak-to-rabbitmq: the broker blocks publishing' >/dev/null \
-      && "${COMPOSE[@]}" logs --no-color keycloak 2>&1 \
-      | grep -F 'the broker blocks publishing (a resource alarm)' >/dev/null; then
+    rows=$(rabbit_outbox_rows)
+    if [[ ${rows:-0} -gt 0 ]] && "${COMPOSE[@]}" logs --no-color keycloak 2>&1 \
+      | grep -F 'keycloak-to-rabbitmq: the broker blocks publishing' >/dev/null; then
       found=yes
       break
     fi
     sleep 1
   done
-  [[ -n $found ]] || fail 'the provider did not report the blocked connection and a dropped event during the memory alarm'
-  printf '    memory alarm on; the provider reported the blocked connection and dropped events without waiting\n'
-  # ... and counted them where the watchdog reads (RabbitMQ audit 2026-12-04, S6): Keycloak's metrics
-  # on the management port, not only the WARN line.
-  # (read whole first: grep -q leaving early would end curl with SIGPIPE under pipefail)
-  local metrics
-  metrics=$(curl --fail --silent --show-error http://localhost:19000/metrics) \
-    || fail 'Keycloak metrics (management port, /metrics) did not answer'
-  grep -Eq '^keycloak_to_rabbitmq_events_dropped_total\{([^}]*,)?reason="blocked"(,[^}]*)?\} [1-9]' <<<"$metrics" \
-    || fail 'Keycloak metrics do not count the events dropped while the broker was blocked (keycloak_to_rabbitmq_events_dropped_total)'
-  printf '    /metrics counted them: keycloak_to_rabbitmq_events_dropped_total{reason="blocked"} > 0\n'
+  [[ -n $found ]] || fail 'the provider did not report the blocked connection with events waiting in the outbox'
+  if "${COMPOSE[@]}" logs --no-color keycloak 2>&1 | grep -F 'keycloak-to-rabbitmq dropped event' >/dev/null; then
+    fail 'the provider dropped an event while the broker was blocked'
+  fi
+  printf '    memory alarm on: the provider saw the block, %s events wait in the outbox, none dropped\n' "$rows"
   "${COMPOSE[@]}" exec -T rabbitmq rabbitmqctl -q set_vm_memory_high_watermark 0.4 >/dev/null
+  rabbit_outbox_drained 120 || fail "the outbox did not drain after the alarm ($(rabbit_outbox_rows) rows)"
+  printf '    alarm off: the outbox drained\n'
 
-  # Back to normal: a later update reaches the queue again (after the publisher's retry pause).
-  rabbit_api -X DELETE http://localhost:15673/api/queues/%2F/keycloak-foundation-test/contents >/dev/null
-  found=''
-  for attempt in $(seq 1 20); do
-    rabbit_timed_user_update "$user_uuid" "Recovered$attempt" >/dev/null
+  # Stopped: nothing is lost. A durable queue of its own (the contract queue is not durable) takes
+  # the user's updates across the restart; every event Keycloak stored arrives, each under its id.
+  rabbit_api -X PUT -H 'content-type: application/json' -d '{"durable":true,"auto_delete":false,"arguments":{}}' \
+    http://localhost:15673/api/queues/%2F/keycloak-outbox-test >/dev/null
+  rabbit_api -X POST -H 'content-type: application/json' \
+    -d '{"routing_key":"KK.EVENT.ADMIN.e-skylab-test.SUCCESS.USER.UPDATE","arguments":{}}' \
+    http://localhost:15673/api/bindings/%2F/e/keycloak.events/q/keycloak-outbox-test >/dev/null
+  since=$(( $(date +%s) * 1000 ))
+  "${COMPOSE[@]}" stop rabbitmq >/dev/null
+  rabbit_assert_fast "$user_uuid" 'broker stopped'
+  rows=$(rabbit_outbox_rows)
+  [[ ${rows:-0} -ge 3 ]] || fail "the outbox holds $rows rows with the broker stopped (expected the 3 updates)"
+  expected=$(rabbit_user_update_ids "$user_uuid" "$since")
+  [[ $(grep -c . <<<"$expected") == 3 ]] || fail "Keycloak stored $(grep -c . <<<"$expected") user updates (expected 3)"
+  "${COMPOSE[@]}" start rabbitmq >/dev/null
+  for attempt in $(seq 1 60); do
+    rabbit_api http://localhost:15673/api/overview >/dev/null 2>&1 && break
     sleep 2
-    if rabbit_api -X POST -H 'content-type: application/json' \
-      -d '{"count":50,"ackmode":"ack_requeue_false","encoding":"auto"}' \
-      http://localhost:15673/api/queues/%2F/keycloak-foundation-test/get \
-      | jq -e 'any(.[]; .routing_key == "KK.EVENT.ADMIN.e-skylab-test.SUCCESS.USER.UPDATE")' >/dev/null; then
-      found=yes
-      break
-    fi
   done
-  [[ -n $found ]] || fail 'the provider did not publish again after the broker came back'
-  printf '    the provider published again once the broker was back\n'
+  rabbit_outbox_drained 180 || fail "the outbox did not drain after the broker came back ($(rabbit_outbox_rows) rows)"
+  arrived=$(rabbit_api -X POST -H 'content-type: application/json' \
+    -d '{"count":100,"ackmode":"ack_requeue_false","encoding":"auto"}' \
+    http://localhost:15673/api/queues/%2F/keycloak-outbox-test/get | jq -r '.[].properties.message_id' | sort -u)
+  [[ $(comm -23 <(printf '%s\n' "$expected") <(printf '%s\n' "$arrived") | grep -c .) == 0 ]] \
+    || fail "events stored while the broker was stopped did not arrive: $(comm -23 <(printf '%s\n' "$expected") <(printf '%s\n' "$arrived") | tr '\n' ' ')"
+  [[ $(comm -13 <(printf '%s\n' "$expected") <(printf '%s\n' "$arrived") | grep -c .) == 0 ]] \
+    || fail 'the queue holds user updates Keycloak did not store'
+  rabbit_api -X DELETE http://localhost:15673/api/queues/%2F/keycloak-outbox-test >/dev/null
+  printf '    broker stopped: 3 events waited in the outbox and all arrived once it was back\n'
 }
 
 # The end of every run: of a group that stops before the last stage of the full run, of the spi

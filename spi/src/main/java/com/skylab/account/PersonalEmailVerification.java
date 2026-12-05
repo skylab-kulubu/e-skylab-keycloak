@@ -110,14 +110,16 @@ public final class PersonalEmailVerification {
     }
 
     /**
-     * Whether the address is already the person's School or Personal e-mail, so there is nothing
-     * to prove. Keycloak {@code email} alone does not count: the primary is one of these two, and
-     * a primary that is neither (set before v2) is exactly what a person proves with a code to make
-     * it their Personal e-mail (A1c).
+     * Whether the address is already the person's School e-mail or proven Personal e-mail, so there
+     * is nothing to prove. A Personal e-mail that was never proved (no {@code personalEmailVerifiedAt})
+     * is not theirs yet: its code is how they prove it. Keycloak {@code email} alone does not count:
+     * the primary is one of these two, and a primary that is neither (set before v2) is exactly what a
+     * person proves with a code to make it their Personal e-mail (A1c).
      */
     static boolean isOwnAddress(UserModel user, String address) {
         return address.equalsIgnoreCase(trimmed(user.getFirstAttribute(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE)))
-                || address.equalsIgnoreCase(trimmed(user.getFirstAttribute(IdentityResource.PERSONAL_EMAIL_ATTRIBUTE)));
+                || (address.equalsIgnoreCase(trimmed(user.getFirstAttribute(IdentityResource.PERSONAL_EMAIL_ATTRIBUTE)))
+                        && IdentityResource.isPersonalEmailVerified(user));
     }
 
     /**

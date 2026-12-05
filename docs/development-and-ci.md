@@ -62,6 +62,16 @@ iptal eder (yalnız en yeni ağaç yayınlanır, eskisi ara ağaçtır). Grup an
 push koşusu gece/elle/PR koşusunu iptal etmez; `production` push'u, gece ve elle koşular hiç
 iptal edilmez.
 
+**Maven önbelleği.** Maven çalıştıran her iş (SPI ve RabbitMQ sağlayıcısı derlemeleri ve
+keycloakify'ın tema jar'ı: `npm run build-keycloak-theme` `mvn` koşar) yerel Maven deposunu
+(`~/.m2/repository`) Actions önbelleğinden alır (`.github/actions/maven-repository`; anahtar
+pom'lar, temanın lockfile'ı ve işin ne derlediği; yeni anahtar en yeni eski önbellekten başlar).
+Maven Central GitHub koşucularına 429 (Too Many Requests) döndürüyor; her şeyi yeniden indiren
+işler rastgele düşüyordu (2026-12-03..05 düşen işlerin çoğu). SPI'yı kullanan sözleşme işleri
+jar'ı önbellekle bir kez derleyip betiğe yolunu verir (`*_SPI_JAR`; betikler jar'ı Dockerfile'ın
+Maven imajında boş depoyla derlemez). Sağlayıcıların birim testleri her koşuda `static` işinin
+imaj derlemesinde (`mvn verify`) koşar; sözleşme işleri onları yeniden koşmaz.
+
 **Test edilen baytlar terfi eder.** Tam koşuda `candidate` imajı bir kez derler, `docker save`
 ile kaydeder ve `keycloak-ci-candidate` artifact'i olarak 14 gün saklar (SHA-256'sı ve imaj
 kimliği işin çıktısıdır). Her `integration (<grup>)` işi bu tarball'ı indirir, SHA-256'sını ve

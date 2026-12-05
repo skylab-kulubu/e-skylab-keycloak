@@ -126,7 +126,7 @@ için iki ürün okuması `attributes(*)` yapıldı; realm haritası bütünüyl
 ON/KEEP idempotency, unrelated attribute korunumu, native action sırası, eski parola dalı ve kapalı
 yarım-swap onarımı/duplicate refusal geçti.
 
-Tarayıcı paketi henüz **geçmedi**. İlk yerel turlardaki locale ve mevcut StaySignedIn sorusunu
+Tarayıcı paketi CI'daki `after-sign-up-native` işinde **geçiyor** (tam koşular 2026-12-04'ten beri yeşil). Bu paragraf ve sonraki ikisi oraya varana kadarki turların kaydıdır. İlk yerel turlardaki locale ve mevcut StaySignedIn sorusunu
 tamamlamayan callback yardımcısı test kusurları düzeltildi; bu eski 0 başarılı / 1 başarısız / 1 kesilmiş /
 7 çalışmamış turlar korunur. Exact `8b900922` CI turu 9 senaryoda **4 başarılı / 5 başarısız** verdi:
 generic kayıt/ertele/atla/özgün PKCE dönüşü, native parola politikası ve sonraki giriş, sanal resident

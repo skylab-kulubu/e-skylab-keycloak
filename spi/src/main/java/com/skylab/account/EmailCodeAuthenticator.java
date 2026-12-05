@@ -441,15 +441,25 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
     /**
      * The address a person's mail from this step goes to, whether or not they may sign in: the
      * Primary e-mail, or the School e-mail of a Verified YTÜ account; null when there is neither.
+     * A Primary e-mail still on the club's domain ({@link ClubPrimaryChange#due}) is the club's shared
+     * mailbox and never receives a code: the School e-mail of a Verified YTÜ account does, else the
+     * proven Personal e-mail, else nothing. Signing in then shows the sky-club-primary step first.
      */
     static String mailbox(KeycloakSession session, RealmModel realm, UserModel user, String ytuIdpAlias) {
         String primary = trimmed(user.getEmail());
-        if (primary != null) {
+        boolean clubPrimary = primary != null && ClubPrimaryChange.due(user);
+        if (primary != null && !clubPrimary) {
             return primary;
         }
         String school = trimmed(user.getFirstAttribute(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE));
-        if (school != null && session.users().getFederatedIdentity(realm, user, ytuIdpAlias) != null) {
+        if (school != null && !ClubEmail.isClubDomain(school)
+                && session.users().getFederatedIdentity(realm, user, ytuIdpAlias) != null) {
             return school;
+        }
+        String personal = trimmed(user.getFirstAttribute(IdentityResource.PERSONAL_EMAIL_ATTRIBUTE));
+        if (clubPrimary && personal != null && !ClubEmail.isClubDomain(personal)
+                && IdentityResource.isPersonalEmailVerified(user)) {
+            return personal;
         }
         return null;
     }

@@ -101,6 +101,54 @@ class SkyResetCredentialChooseUserTest {
                 });
     }
 
+    // A Primary e-mail still on the club's domain is the club's shared mailbox: the person is cleared
+    // (the page still says "e-mail sent") on every path, typed or not.
+    @Test
+    void aClubDomainPrimaryIsMailedNoResetLink() {
+        UserModel ada = person("ada");
+        when(ada.getEmail()).thenReturn("ortak@yildizskylab.com");
+        when(users.getUserByUsername(realm, "ada")).thenReturn(ada);
+        when(context.getUser()).thenReturn(ada);
+
+        submit("ada");
+
+        verify(context).setUser(ada);
+        verify(context).clearUser();
+        verify(authSession).removeAuthNote(CHOSEN);
+        verify(context).success();
+        assertEquals(1, events.size());
+        verify(events.get(0).builder).detail(Details.REASON, SkyResetCredentialChooseUser.CLUB_DOMAIN_PRIMARY);
+        verify(events.get(0).builder).error(Errors.INVALID_EMAIL);
+    }
+
+    @Test
+    void aClubDomainPrimaryFoundByItsSchoolEmailIsMailedNothing() {
+        UserModel ada = person("ada");
+        when(ada.getEmail()).thenReturn("Ada@YildizSkyLab.com");
+        school(ada, "ada.kaya@std.yildiz.edu.tr");
+        ytuLinked(ada);
+        when(context.getUser()).thenReturn(ada);
+
+        submit("ada.kaya@std.yildiz.edu.tr");
+
+        verify(context).setUser(ada);
+        verify(context).clearUser();
+        verify(context).success();
+    }
+
+    @Test
+    void anOrdinaryPrimaryStaysChosen() {
+        UserModel ada = person("ada");
+        when(ada.getEmail()).thenReturn("ada@gmail.com");
+        when(users.getUserByUsername(realm, "ada")).thenReturn(ada);
+        when(context.getUser()).thenReturn(ada);
+
+        submit("ada");
+
+        assertChosen(ada, "ada");
+        verify(authSession, never()).removeAuthNote(CHOSEN);
+    }
+
     @Test
     void theUsernameIsKeycloaksOwnChoice() {
         UserModel ada = person("ada");

@@ -29,8 +29,10 @@ const errorKey = {
  * e-mail is on the club's domain picks another one before anything else. The choose stage offers the
  * School and the proven Personal e-mail the SPI hands over (each only when Account center would apply
  * it) and a field for a new Personal e-mail ("Kod gönder"); the code stage takes the code mailed to it.
- * There is no skip, and the club address is never on the page. The SPI decides the stage, the choices
- * and the error; the page only words them.
+ * There is no skip, and the club address is never on the page. The way out is "Farklı bir hesapla giriş
+ * yap" (Keycloak's restart of the flow, as Microsoft's "Use a different account"): it ends this sign-in
+ * and its session and goes back to the first screen; the step comes back at this account's next sign-in.
+ * The SPI decides the stage, the choices and the error; the page only words them.
  *
  * The choices are a form of their own: Enter in a field submits the field's form with its first submit
  * button, so the address field's form holds only "Kod gönder" (and the code field's "Doğrula"), and
@@ -167,6 +169,13 @@ export default function ClubPrimary(props: ClubPrimaryProps) {
           )}
         </div>
       </form>
+      {kcContext.url.loginRestartFlowUrl && (
+        <div className="sl-legacy-try-another-way">
+          <a id="sky-club-primary-other-account" className="sl-text-button" href={kcContext.url.loginRestartFlowUrl}>
+            {msgStr("restartLoginTooltip")}
+          </a>
+        </div>
+      )}
     </LegacyFrame>
   );
 }

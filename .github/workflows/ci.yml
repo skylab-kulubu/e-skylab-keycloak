@@ -1,19 +1,21 @@
 name: CI
 
 # Two sizes of the same workflow (job "scope (full|fast)" says which one a run is; mode decides):
-# - full: every job below. Pushes to main, the nightly schedule, a manual run (workflow_dispatch,
-#   also on a PR branch: gh workflow run ci.yml --ref <branch>), pull requests into main labelled
-#   full-ci (the label is read when the PR is opened or pushed to; adding it starts a manual run of
-#   the branch at once, full-ci.yml), and pull requests into and
-#   pushes to production whose tree no fully green full run has tested yet (a hotfix).
-# - fast: pull requests into main, and pull requests into and pushes to production whose tree a
-#   fully green full push, schedule or workflow_dispatch run already tested (the release PR and
-#   the release push after main's push run; tests/find-green-full-ci-run.sh). Static checks, the
+# - full: every job below. The nightly schedule, a manual run (workflow_dispatch, also on a PR
+#   branch: gh workflow run ci.yml --ref <branch>), pull requests into main labelled full-ci (the
+#   label is read when the PR is opened or pushed to; adding it starts a manual run of the branch at
+#   once, full-ci.yml), and pushes to main, pull requests into and pushes to production whose tree
+#   no fully green full run has tested yet (a hotfix on production).
+# - fast: pull requests into main, and pushes to main, pull requests into and pushes to production
+#   whose tree a fully green full push, schedule or workflow_dispatch run already tested (a pull
+#   request's branch that a manual full run tested and that is squashed onto main unchanged; the
+#   release PR and the release push after main's push run; tests/find-green-full-ci-run.sh): the
+#   same tree is not tested twice, and the release promotes that run's candidate. Static checks, the
 #   image build and the short contract jobs, each only when the paths it reads changed (scope);
 #   in a pull request into main a tests/ or config/ path runs only the jobs that read it, and also
 #   the whole suite's jobs its diff affects that fit a pull request's 15 minutes (tests/affected-
-#   jobs.sh --pull-request; the longer ones, PR_DEFERRED there, run on main's push). A fast
-#   production run runs none of the whole suite's jobs.
+#   jobs.sh --pull-request; the longer ones, PR_DEFERRED there, run on main's push). A fast push
+#   or production run runs none of the whole suite's jobs.
 # A full run builds the candidate image once (candidate); every integration group tests those
 # bytes and leaves a receipt, and release.yml promotes them instead of building and testing again.
 # One required check: gate. It fails when any job fails or is cancelled, and in a full run also
@@ -31,16 +33,20 @@ permissions:
   contents: read
 
 # A new push to a PR cancels that PR's older run, and a new push to main cancels main's older
-# push run: only main's newest tree is released, so the older one is an intermediate tree. The
-# event is part of the group, so a push run never cancels a schedule, manual or PR run (nor the
-# other way round); production pushes, the schedule and manual runs are never cancelled.
+# push run: only main's newest tree is released, so the older one is an intermediate tree. A new
+# manual run of a branch cancels that branch's older manual run (the full-ci label's run among
+# them): it tests the branch's newest head, the older one an earlier head or the same tree again
+# (2026-12-04: two manual full runs of one branch at once, 34 jobs each). The event is part of the
+# group, so a push run never cancels a schedule, manual or PR run (nor the other way round);
+# production pushes and the schedule are never cancelled.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || github.event_name == 'workflow_dispatch' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   # full or fast. Every run but a pull request into main without full-ci may be full (ELIGIBLE);
-  # a production one (PRODUCTION) is fast when a fully green full run already tested its tree.
+  # a push to main or a production one (PROMOTABLE) is fast when a fully green full run already
+  # tested its tree. The schedule and a manual run are always full.
   mode:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -55,12 +61,12 @@ jobs:
         id: mode
         env:
           ELIGIBLE: ${{ (github.event_name != 'pull_request' || github.base_ref != 'main' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'true' || 'false' }}
-          PRODUCTION: ${{ ((github.event_name == 'pull_request' && github.base_ref == 'production') || (github.event_name == 'push' && github.ref == 'refs/heads/production')) && 'true' || 'false' }}
+          PROMOTABLE: ${{ ((github.event_name == 'pull_request' && github.base_ref == 'production') || (github.event_name == 'push' && (github.ref == 'refs/heads/production' || github.ref == 'refs/heads/main'))) && 'true' || 'false' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           full=$ELIGIBLE
           promoted_from=''
-          if [[ $ELIGIBLE == true && $PRODUCTION == true ]]; then
+          if [[ $ELIGIBLE == true && $PROMOTABLE == true ]]; then
             tree=$(git rev-parse 'HEAD^{tree}')
             if promoted_from=$(bash tests/find-green-full-ci-run.sh "$tree") && [[ $promoted_from =~ ^[0-9]+$ ]]; then
               echo "tree $tree passed CI run $promoted_from in full: the fast set"
@@ -78,8 +84,9 @@ jobs:
   # affected (pull requests into main only): the jobs whose own tests a fast run's diff touches
   # (tests/affected-jobs.sh --pull-request): the fast set's jobs a tests/ or config/ path reaches,
   # and the whole suite's but PR_DEFERRED (their names go to the log and the run's summary; main's
-  # push run is full). A fast production run promotes a tree a full run already tested, so it runs
-  # none of the whole suite's jobs (affected is empty).
+  # push run is full unless a full run already tested its tree). A fast push or production run
+  # promotes a tree a full run already tested, so it runs none of the whole suite's jobs (affected
+  # is empty).
   scope:
     name: scope (${{ needs.mode.outputs.full == 'true' && 'full' || 'fast' }})
     needs: mode
@@ -95,15 +102,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           # A pull request checks out GitHub's merge commit: HEAD^1 is the base it merges into; a
-          # push to production its squash commit: HEAD^1 is the production it replaces.
+          # push to main or production its squash commit: HEAD^1 is the commit it replaces.
           fetch-depth: 2
 
       - name: Choose the full or the fast set
         id: scope
         env:
           FULL: ${{ needs.mode.outputs.full }}
-          # Only a pull request into main runs affected whole-suite jobs; a fast production run
-          # promotes a tree a full run already tested.
+          # Only a pull request into main runs affected whole-suite jobs; a fast push or production
+          # run promotes a tree a full run already tested.
           AFFECTED_RUN: ${{ (github.event_name == 'pull_request' && github.base_ref == 'main') && 'true' || 'false' }}
         run: |
           everything() {
@@ -911,8 +918,8 @@ jobs:
 
   # The one required check. Green when no job failed or was cancelled; a fast run may skip jobs, a
   # full run may not. mode's choice is checked against the event: only a run that may be full is
-  # full, and an eligible run is fast only on production, when the finder (run again here) still
-  # names a fully green full run of the tree. Pushes to main are always full.
+  # full, and an eligible run is fast only on a push to main or production, when the finder (run
+  # again here) still names a fully green full run of the tree.
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -943,21 +950,21 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           ELIGIBLE: ${{ (github.event_name != 'pull_request' || github.base_ref != 'main' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'true' || 'false' }}
-          PRODUCTION: ${{ ((github.event_name == 'pull_request' && github.base_ref == 'production') || (github.event_name == 'push' && github.ref == 'refs/heads/production')) && 'true' || 'false' }}
+          PROMOTABLE: ${{ ((github.event_name == 'pull_request' && github.base_ref == 'production') || (github.event_name == 'push' && (github.ref == 'refs/heads/production' || github.ref == 'refs/heads/main'))) && 'true' || 'false' }}
           FULL: ${{ needs.mode.outputs.full }}
           GH_TOKEN: ${{ github.token }}
         run: |
           jq -r 'to_entries[] | "\(.key)=\(.value.result)"' <<<"$NEEDS"
           test "$(jq -r '.mode.result' <<<"$NEEDS")" = success
           test "$(jq -r '.scope.result' <<<"$NEEDS")" = success
-          case "$ELIGIBLE/$PRODUCTION/$FULL" in
+          case "$ELIGIBLE/$PROMOTABLE/$FULL" in
             true/*/true | false/*/false) ;;
             true/true/false)
               run_id=$(bash tests/find-green-full-ci-run.sh "$(git rev-parse 'HEAD^{tree}')")
               [[ $run_id =~ ^[0-9]+$ ]]
               ;;
             *)
-              echo "mode chose full=$FULL for a run with eligible=$ELIGIBLE production=$PRODUCTION" >&2
+              echo "mode chose full=$FULL for a run with eligible=$ELIGIBLE promotable=$PROMOTABLE" >&2
               exit 1
               ;;
           esac

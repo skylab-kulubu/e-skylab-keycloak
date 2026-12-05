@@ -21,8 +21,8 @@
 # the fast set's jobs (FAST_ENTRIES but mode and gate) the diff reaches through a tests/ or config/
 # path; scope no longer counts tests/ and config/ as "other" there, so a change to one config script
 # runs only the jobs that read it. A tests/ or config/ path no job reaches runs every job a pull
-# request may run (--pull-request-all). PR_DEFERRED's jobs run in main's push run (always full),
-# the nightly run, a manual run and a pull request labelled full-ci.
+# request may run (--pull-request-all). PR_DEFERRED's jobs run in main's push run (full unless a
+# full run already tested its tree), the nightly run, a manual run and a pull request labelled full-ci.
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -68,8 +68,8 @@ FAST_ENTRIES=(
 )
 
 # Whole-suite jobs longer than a pull request's 15-minute budget: a pull request into main does not
-# run them even when its diff affects them (--pull-request names them on stderr); main's push run,
-# always full, does, before any release. Minutes on GitHub's runners, the shortest and the longest of the
+# run them even when its diff affects them (--pull-request names them on stderr); main's push run
+# (or the full run that already tested its tree) does, before any release. Minutes on GitHub's runners, the shortest and the longest of the
 # full runs of 2026-10-31 with the reconciliation session (config/reconcile-session.sh; #169, runs
 # 41213525020, 41213535701 and 41217584537): integration-group 10-19 (six groups). The whole-suite jobs
 # left run in a pull request when affected: role-groups 9 (a pull request's and a push's run; 24-25

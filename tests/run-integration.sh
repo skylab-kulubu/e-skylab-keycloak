@@ -1871,7 +1871,7 @@ rabbit_write_failures() {
 
 stage_rabbitmq_outbox_write_failure() {
   CURRENT_STAGE='RabbitMQ provider: a failed outbox write fails the request and rolls the change back'
-  local user_uuid group_uuid first_name body status failures_before failures_after groups
+  local user_uuid group_uuid first_name body status failures_before failures_after groups arrived
   user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
   [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
   first_name=$(kcadm get "users/$user_uuid" -r e-skylab-test -c | jq -r '.firstName // ""')
@@ -1879,6 +1879,14 @@ stage_rabbitmq_outbox_write_failure() {
   group_uuid=$(kcadm create groups -r e-skylab-test -i -s name=rabbitmq-write-failure)
   failures_before=$(rabbit_write_failures) \
     || fail 'Keycloak metrics do not show keycloak_to_rabbitmq_outbox_write_failures_total'
+  # A queue of its own takes the realm's admin events (the broker restart of the stage before took
+  # the non-durable contract queues, and the fixture's keycloak.events has no alternate exchange):
+  # the events of the requests that succeed arrive, none of the failed ones.
+  rabbit_api -X PUT -H 'content-type: application/json' -d '{"durable":false,"auto_delete":false,"arguments":{}}' \
+    http://localhost:15673/api/queues/%2F/keycloak-write-failure-test >/dev/null
+  rabbit_api -X POST -H 'content-type: application/json' \
+    -d '{"routing_key":"KK.EVENT.ADMIN.e-skylab-test.#","arguments":{}}' \
+    http://localhost:15673/api/bindings/%2F/e/keycloak.events/q/keycloak-write-failure-test >/dev/null
 
   "${COMPOSE[@]}" exec -T postgres psql -U keycloak -d keycloak -qtAc \
     'ALTER TABLE sky_event_outbox ADD CONSTRAINT sky_event_outbox_write_failure_test CHECK (false) NOT VALID' >/dev/null \
@@ -1914,7 +1922,15 @@ stage_rabbitmq_outbox_write_failure() {
   [[ $status == 204 ]] || fail "a group membership answered HTTP $status once the outbox took rows again"
   kcadm delete "groups/$group_uuid" -r e-skylab-test
   rabbit_outbox_drained 60 || fail "the outbox did not drain after the write failure test ($(rabbit_outbox_rows) rows)"
-  printf '    outbox writable again: the membership committed, the outbox drained\n'
+  arrived=$(rabbit_api -X POST -H 'content-type: application/json' \
+    -d '{"count":100,"ackmode":"ack_requeue_false","encoding":"auto"}' \
+    http://localhost:15673/api/queues/%2F/keycloak-write-failure-test/get | jq -r '.[].routing_key' | sort)
+  rabbit_api -X DELETE http://localhost:15673/api/queues/%2F/keycloak-write-failure-test >/dev/null
+  # One membership (the request that succeeded), no user update (the one that failed).
+  [[ $(grep -cxF 'KK.EVENT.ADMIN.e-skylab-test.SUCCESS.GROUP_MEMBERSHIP.CREATE' <<<"$arrived") == 1 ]] \
+    && ! grep -qxF 'KK.EVENT.ADMIN.e-skylab-test.SUCCESS.USER.UPDATE' <<<"$arrived" \
+    || fail "the broker got other than one membership and no user update: $(tr '\n' ' ' <<<"$arrived")"
+  printf '    outbox writable again: the membership committed, the outbox drained; the broker got its event and none of the failed requests\n'
 }
 
 # The end of every run: of a group that stops before the last stage of the full run, of the spi

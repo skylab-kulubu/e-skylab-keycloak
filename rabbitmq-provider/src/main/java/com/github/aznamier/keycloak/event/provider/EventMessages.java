@@ -9,7 +9,7 @@ import java.util.UUID;
 
 /**
  * The bodies the provider publishes: identifiers and what a consumer decides on, nothing else
- * (ADR-0071 decision 5 and 8, RabbitMQ SPEC §2.6 and §5). Keycloak's own event carries the IP
+ * (ADR-0071 decisions 5 and 8). Keycloak's own event carries the IP
  * address, the session and its details (the username and the e-mail address of a REGISTER, the
  * old and the new address of an UPDATE_EMAIL); an admin event carries who made it from where and,
  * with admin event details on, the whole user representation. None of it leaves Keycloak: a queue,

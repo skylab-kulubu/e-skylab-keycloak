@@ -867,8 +867,10 @@ isteğe bağlı, varsayılan `false`). Adres kırpılır ve `Locale.ROOT` ile k�
 çevrilir (Türkçe yerelin `I` → `ı` katlaması devreye girmez), Keycloak'ın kendi
 e-posta doğrulayıcısından (`EmailValidator`, realm SMTP ayarıyla birlikte) geçer.
 
-- Adres zaten kişinin kendi okul ya da kişisel adresiyse `400 invalid_request`
-  (`field: "address"`) — değiştirilecek bir şey yoktur. Keycloak `email` tek başına
+- Adres zaten kişinin kendi okul adresi ya da kanıtlı kişisel adresiyse `400 invalid_request`
+  (`field: "address"`) — değiştirilecek bir şey yoktur. Hesapta duran ama hiç
+  kanıtlanmamış kişisel adres (`personalEmailVerifiedAt` yok) reddedilmez: kodu gider,
+  `confirm` onu kanıtlı kişisel adres yapar. Keycloak `email` tek başına
   sayılmaz: birincil adres bu ikisinden biridir, ikisi de olmayan bir birincil (v2'den
   önce konmuş eski birincil) tam da kişinin kodla kanıtlayıp kişisel e-postası yapacağı
   adrestir (A1c). Kişinin kendi `email`'i olduğu için tekliği de engellemez.

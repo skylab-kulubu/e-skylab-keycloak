@@ -136,6 +136,25 @@ class SkyResetCredentialChooseUserTest {
         verify(context).success();
     }
 
+    // A reset link followed back into the flow (Keycloak's action token path) names the person
+    // without the form: a club-domain Primary is cleared there too.
+    @Test
+    void anActionTokenOfAClubDomainPrimaryChoosesNobody() {
+        UserModel ada = person("ada");
+        when(ada.getEmail()).thenReturn("ortak@yildizskylab.com");
+        when(authSession.getAuthNote(org.keycloak.models.DefaultActionTokenKey.ACTION_TOKEN_USER_ID)).thenReturn("ada");
+        when(users.getUserById(realm, "ada")).thenReturn(ada);
+        when(context.getUser()).thenReturn(ada);
+
+        step.authenticate(context);
+
+        verify(context).setUser(ada);
+        verify(context).clearUser();
+        verify(authSession).removeAuthNote(CHOSEN);
+        verify(context).success();
+        verify(events.get(0).builder).detail(Details.REASON, SkyResetCredentialChooseUser.CLUB_DOMAIN_PRIMARY);
+    }
+
     @Test
     void anOrdinaryPrimaryStaysChosen() {
         UserModel ada = person("ada");

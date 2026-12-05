@@ -5033,6 +5033,11 @@ Adımdan önceki yollar kulüp kutusuna posta göndermez (`ClubPrimaryChange.due
 - Giriş kodu: okul e-postasına (doğrulanmış YTÜ hesabı), yoksa kanıtlı kişisel e-postaya gider, ikisi de
   yoksa hiçbir yere; sayfa aynıdır. Kod kulüp adresini doğrulanmış saymaz.
 - Sudo e-posta kodu: sunulmaz (`sudoEmailCodeAvailable=false`, gönderim `409`).
+- Giriş kodu hiçbir yere gitmeyince olay `LOGIN_ERROR`, `sky_email_code=club_domain_primary`.
+- Destek: kulüp alanlı birincili olan, doğrulanmış YTÜ bağı ve kanıtlı kişisel e-postası olmayan, parolasını
+  unutmuş kişi kendi başına giremez (sayfa yine "gönderdik" der). Yönetici kişinin kimliğini doğrulayıp
+  Keycloak yönetim konsolunda birincil e-postayı kişinin kendi adresine çevirir; sonra "Şifremi unuttum"
+  çalışır. Prod'da böyle hesap yok (bilet 31 sayımı, 2026-12-04); yeni yazımları #204 engeller.
 
 Olaylar: `CUSTOM_REQUIRED_ACTION`, `custom_required_action=sky-club-primary`, ayrıntı
 `sky_club_primary` = `shown`, `code_sent`, `school`, `personal`, `added` (ve kodun hataları); seçimde

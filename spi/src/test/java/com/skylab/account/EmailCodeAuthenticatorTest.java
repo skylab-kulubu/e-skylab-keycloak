@@ -614,14 +614,19 @@ class EmailCodeAuthenticatorTest {
         person("unproven", "unproven-user", "ortak3@yildizskylab.com", PersonalEmailProof.ADDRESS_ATTRIBUTE + "=pending@example.org");
         person("unlinked", "unlinked-user", "ortak4@yildizskylab.com", IdentityResource.SCHOOL_EMAIL_ATTRIBUTE + "=old@std.yildiz.edu.tr");
 
-        new Browser("root-club-1", "203.0.113.7").send("ytu-user");
+        Browser school = new Browser("root-club-1", "203.0.113.7");
+        school.send("ytu-user");
         assertEquals(new Sent("ytu", "Yeni@std.yildiz.edu.tr", mail.last().code(), "login"), mail.last());
+        assertTrue(school.failures.isEmpty(), "a code that went somewhere is not a failure");
         new Browser("root-club-2", "203.0.113.7").send("own-user");
         assertEquals(new Sent("own", "own@example.org", mail.last().code(), "login"), mail.last());
         for (String typed : List.of("unproven-user", "unlinked-user")) {
             Browser nowhere = new Browser("root-club-" + typed, "203.0.113.7");
             nowhere.send(typed);
             assertEquals("code", nowhere.stage(), typed);
+            assertEquals(1, nowhere.failures.size(), typed);
+            verify(nowhere.failures.get(0)).error("invalid_email");
+            assertEquals(EmailCodeAuthenticator.CLUB_DOMAIN_PRIMARY, nowhere.lastFailure().get(EmailCodeAuthenticator.EVENT_DETAIL), typed);
         }
         assertEquals(2, mail.sent.size());
         assertTrue(mail.sent.stream().noneMatch(sent -> sent.address().endsWith("@yildizskylab.com")));

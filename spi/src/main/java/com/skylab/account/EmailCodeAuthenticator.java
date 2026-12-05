@@ -156,6 +156,8 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
     static final String SCHOOL_DOMAIN = "school_domain";
     /** An address on the club's domain ({@link ClubEmail#isClubDomain}): no sign-up code is mailed to it. */
     static final String CLUB_DOMAIN = "club_domain";
+    /** A person whose Primary e-mail is on the club's domain and who has nowhere else to take a code. */
+    static final String CLUB_DOMAIN_PRIMARY = "club_domain_primary";
     static final String SIGN_UP_TAKEN = "sign_up_taken";
     static final String SIGN_UP_OFF = "sign_up_off";
     static final String EXISTING_ACCOUNT = "existing_account";
@@ -400,6 +402,11 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
                 // request (AccountErasureNotice): the page and its time stay those of any code
                 // that is never mailed, and a person an administrator disabled still gets nothing.
                 mail.sendErasureNotice(context, user);
+            } else if (withinBudget && user != null && address == null && ClubPrimaryChange.due(user)) {
+                // The Primary e-mail is the club's shared mailbox and the person has neither a School
+                // nor a proven Personal e-mail to take the code instead: nothing is mailed, the page
+                // is the same, and the event says why (no address).
+                failure(context, user, CLUB_DOMAIN_PRIMARY, Errors.INVALID_EMAIL);
             }
         }
         remember(authSession, identifier);

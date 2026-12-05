@@ -161,6 +161,9 @@ source "$SCRIPT_DIR/core-service-roles.sh"
 # ADR 0100); stages called below.
 # shellcheck source=skymail-client.sh
 source "$SCRIPT_DIR/skymail-client.sh"
+# The API reference page's public client api-docs (ADR 0102); stages called below.
+# shellcheck source=api-docs-client.sh
+source "$SCRIPT_DIR/api-docs-client.sh"
 # The realm's user and admin event retention (account erasure ticket 09); stages called below.
 # shellcheck source=event-retention.sh
 source "$SCRIPT_DIR/event-retention.sh"
@@ -1757,7 +1760,7 @@ rabbit_user_update_ids() {
 
 stage_rabbitmq_unavailable_broker() {
   CURRENT_STAGE='RabbitMQ provider: requests do not wait for the broker, events wait in the outbox'
-  local user_uuid attempt found metrics rows since expected arrived
+  local user_uuid attempt found metrics rows before expected arrived
   user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
   [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
   rabbit_assert_fast "$user_uuid" 'broker running'
@@ -1816,12 +1819,15 @@ stage_rabbitmq_unavailable_broker() {
   rabbit_api -X POST -H 'content-type: application/json' \
     -d '{"routing_key":"KK.EVENT.ADMIN.e-skylab-test.SUCCESS.USER.UPDATE","arguments":{}}' \
     http://localhost:15673/api/bindings/%2F/e/keycloak.events/q/keycloak-outbox-test >/dev/null
-  since=$(( $(date +%s) * 1000 ))
+  # The updates of this phase are the ids Keycloak stored after the ones it held before it (a time
+  # bound in whole seconds also took the alarm phase's updates when both fell in one second:
+  # "stored 7 user updates (expected 3)", CI run 47448250614).
+  before=$(rabbit_user_update_ids "$user_uuid" 0)
   "${COMPOSE[@]}" stop rabbitmq >/dev/null
   rabbit_assert_fast "$user_uuid" 'broker stopped'
   rows=$(rabbit_outbox_rows)
   [[ ${rows:-0} -ge 3 ]] || fail "the outbox holds $rows rows with the broker stopped (expected the 3 updates)"
-  expected=$(rabbit_user_update_ids "$user_uuid" "$since")
+  expected=$(comm -13 <(printf '%s\n' "$before") <(rabbit_user_update_ids "$user_uuid" 0))
   [[ $(grep -c . <<<"$expected") == 3 ]] || fail "Keycloak stored $(grep -c . <<<"$expected") user updates (expected 3)"
   "${COMPOSE[@]}" start rabbitmq >/dev/null
   for attempt in $(seq 1 60); do
@@ -2156,6 +2162,7 @@ stage_core_roles_after_first_reconciliation
 stage_skynotify_roles_after_first_reconciliation
 stage_core_service_roles_after_first_reconciliation
 stage_skymail_after_first_reconciliation
+stage_api_docs_after_first_reconciliation
 stage_event_retention_after_first_reconciliation
 
 # Retiring account-center-browser deletes it, and Keycloak deletes a flow that something still
@@ -2428,7 +2435,7 @@ skyapp_scope_count=$(kcadm get client-scopes -r e-skylab-test -c \
 [[ $skyapp_scope_count == 1 ]] || fail "skyapp audience scope is missing or duplicated"
 
 built_in_scope_after=$(kcadm get client-scopes -r e-skylab-test -c \
-  | jq -c '[.[] | select(.name != "account-center-account-api" and .name != "account-center-core-claims" and .name != "skyapp-account-center-audience" and .name != "skyforms-forms-audience" and .name != "skyforms-groups" and .name != "skyforms-core-audience" and .name != "skyapp-core-audience" and .name != "frontend-main-core-audience" and .name != "frontend-arge-core-audience" and .name != "skycms-audience" and .name != "skynotify-api-audience" and .name != "skymail-api-audience" and .name != "admin-panel-api-audience") | {id, name}] | sort_by(.id)')
+  | jq -c '[.[] | select(.name != "account-center-account-api" and .name != "account-center-core-claims" and .name != "skyapp-account-center-audience" and .name != "skyforms-forms-audience" and .name != "skyforms-groups" and .name != "skyforms-core-audience" and .name != "skyapp-core-audience" and .name != "frontend-main-core-audience" and .name != "frontend-arge-core-audience" and .name != "skycms-audience" and .name != "skynotify-api-audience" and .name != "skymail-api-audience" and .name != "admin-panel-api-audience" and .name != "api-docs-api-audience" and .name != "api-docs-groups") | {id, name}] | sort_by(.id)')
 [[ $built_in_scope_after == "$built_in_scope_snapshot" ]] \
   || fail "a built-in client scope id or name was mutated"
 
@@ -2606,6 +2613,9 @@ if group_runs roles; then
   stage_skynotify_roles_seeded_by_operator
   # And SkyMail's: YK's two roles, DK's read role.
   stage_skymail_roles_seeded_by_operator
+  # api-docs: the SkyNotify role made by hand above enters its scope; real tokens of YK's roles, the
+  # refused flows, the 4 KiB bound in 30 groups and the overage marker in 31.
+  stage_api_docs_tokens
 elif group_runs roles-noop; then
   # What the roles group's operator stages leave, but core's service roles, which come next.
   setup_operator_state without-service-roles
@@ -2617,6 +2627,9 @@ if group_runs roles-noop; then
   stage_core_service_roles_granted_by_operator
   # SkyMail's service token, its old-name guard and its operator step from nothing (the sandbox path).
   stage_skymail_after_operator_steps
+  # api-docs' operator step from nothing (the sandbox path); the no-op run below then proves the full
+  # reconciliation leaves what it made.
+  stage_api_docs_operator_step
   # admin-token-authz K1: what core, forms and inscribed read survives the panel's token exchange
   # for a Privileged person (core's roles as seeded above), a Leader and a plain member.
   stage_admin_panel_exchange_claims

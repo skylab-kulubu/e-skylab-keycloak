@@ -84,7 +84,8 @@ tüketiciler işaretteki `endpoint`'e **hiçbir zaman kimlik bilgisi göndermez*
 istemci secret'ı); grupları kendi yapılandırılmış Keycloak adreslerinden ve kendi yetkileriyle
 sorarlar.
 
-**Hiçbir istemcide açık değil**: `admin`'de
+**Açık olduğu tek istemci `api-docs`** (API belge sayfası, runbook §39): core ekip haklarını token'daki
+`groups`'tan okur, grup aşımı (30) Microsoft Entra kalıbıyla (ADR-0058/0059) token'ı 4 KiB altında tutar. `admin`'de
 Group Membership mapper'ının yerini alması admin-token-authz 14'ün işi (core'un yedeği, panelin
 token'dan grup okumayı bırakması ve News rolünden sonra); site istemcilerinde inscribed işareti
 anlayana kadar açılmaz. Harness: JUnit (`SkyGroupOverageMapperTest`) ve `tests/group-overage-mapper.sh`

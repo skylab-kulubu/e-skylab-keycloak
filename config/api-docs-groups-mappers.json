@@ -1,0 +1,17 @@
+[
+  {
+    "name": "groups",
+    "protocol": "openid-connect",
+    "protocolMapper": "sky-group-overage-mapper",
+    "consentRequired": false,
+    "config": {
+      "claim.name": "groups",
+      "full.path": "true",
+      "overage.threshold": "30",
+      "access.token.claim": "true",
+      "id.token.claim": "false",
+      "userinfo.token.claim": "false",
+      "introspection.token.claim": "true"
+    }
+  }
+]

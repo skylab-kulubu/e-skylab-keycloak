@@ -149,7 +149,10 @@ class AsyncApiContractTest {
         return event;
     }
 
-    /** The example's admin event as AdminEventBuilder sends it with admin event details on. */
+    /**
+     * The example's admin event as AdminEventBuilder sends it with admin event details on: the
+     * representation, the author and (a user's and a membership's) username and e-mail address.
+     */
     private static AdminEvent adminEvent(Example example) {
         Map<String, Object> data = example.payload();
         AdminEvent event = new AdminEvent();
@@ -161,6 +164,7 @@ class AsyncApiContractTest {
         event.setResourcePath((String) data.get("resourcePath"));
         event.setTime(((Number) data.get("time")).longValue());
         event.setRepresentation("{\"username\":\"ayse.yilmaz\",\"email\":\"" + ADDRESS + "\"}");
+        event.setDetails(Map.of("username", "ayse.yilmaz", "email", ADDRESS));
         AuthDetails author = new AuthDetails();
         author.setRealmId("master-uuid");
         author.setClientId("admin-cli");
@@ -172,11 +176,13 @@ class AsyncApiContractTest {
 
     private static RabbitMqEventListenerProvider provider(List<Published> published,
             AtomicReference<KeycloakTransaction> afterCompletion) {
-        KeycloakTransactionManager transactions = proxy(KeycloakTransactionManager.class, (method, args) -> {
-            if ("enlistAfterCompletion".equals(method)) {
+        KeycloakTransactionManager transactions = proxy(KeycloakTransactionManager.class, (method, args) -> switch (method) {
+            case "enlistAfterCompletion" -> {
                 afterCompletion.set((KeycloakTransaction) args[0]);
+                yield null;
             }
-            return null;
+            case "isActive" -> true;
+            default -> null;
         });
         KeycloakContext context = proxy(KeycloakContext.class, (method, args) -> null);
         KeycloakSession session = proxy(KeycloakSession.class, (method, args) -> switch (method) {
@@ -186,9 +192,14 @@ class AsyncApiContractTest {
         });
         Map<String, String> config = new HashMap<>();
         config.put("exchange", "keycloak.events");
-        return new RabbitMqEventListenerProvider(message -> published.add(new Published(message.routingKey(),
-                message.properties(), new String(message.body(), StandardCharsets.UTF_8))),
-                session, RabbitMqConfig.from(config::get));
+        // What the relay publishes: the message as the outbox table gives it back (OutboxSql keeps the
+        // headers as JSON text and the body as it is).
+        return new RabbitMqEventListenerProvider((writing, message) -> {
+            OutboxMessage stored = new OutboxMessage(message.eventId(), message.routingKey(), message.time(),
+                    OutboxMessage.headers(message.headersJson()), message.body());
+            published.add(new Published(stored.routingKey(), stored.properties(),
+                    new String(stored.bodyBytes(), StandardCharsets.UTF_8)));
+        }, () -> { }, session, RabbitMqConfig.from(config::get));
     }
 
     @FunctionalInterface

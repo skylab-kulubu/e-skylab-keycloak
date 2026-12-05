@@ -62,10 +62,25 @@ class EmailResourceTest {
         when(user.getEmail()).thenReturn("ada@std.yildiz.edu.tr");
         when(user.getFirstAttribute(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE)).thenReturn("Ada@std.yildiz.edu.tr");
         when(user.getFirstAttribute(IdentityResource.PERSONAL_EMAIL_ATTRIBUTE)).thenReturn("ada@example.com");
+        when(user.getFirstAttribute(IdentityResource.PERSONAL_EMAIL_VERIFIED_AT_ATTRIBUTE))
+                .thenReturn("2026-09-21T13:10:41Z");
 
         assertTrue(EmailResource.isOwnAddress(user, "ada@std.yildiz.edu.tr"), "the school primary is already theirs");
-        assertTrue(EmailResource.isOwnAddress(user, "ada@example.com"), "the personal address is already theirs");
+        assertTrue(EmailResource.isOwnAddress(user, "ada@example.com"), "the proven personal address is already theirs");
         assertFalse(EmailResource.isOwnAddress(user, "ada.lovelace@example.com"));
+    }
+
+    // A Personal e-mail on the account that was never proved (written by an admin, or from before
+    // the proof) is not the person's yet: change-request mails its code, and the code proves it.
+    @Test
+    void aPersonalAddressThatWasNeverProvedIsNotYetTheirs() {
+        UserModel user = mock(UserModel.class);
+        when(user.getEmail()).thenReturn("ada@std.yildiz.edu.tr");
+        when(user.getFirstAttribute(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE)).thenReturn("ada@std.yildiz.edu.tr");
+        when(user.getFirstAttribute(IdentityResource.PERSONAL_EMAIL_ATTRIBUTE)).thenReturn("ada@example.com");
+
+        assertFalse(EmailResource.isOwnAddress(user, "Ada@Example.com"));
+        assertTrue(EmailResource.isOwnAddress(user, "ada@std.yildiz.edu.tr"));
     }
 
     // A1c: a primary set before v2 is neither the school nor the personal address; proving it with

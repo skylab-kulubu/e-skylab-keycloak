@@ -11,6 +11,34 @@ Merkezi aradan çıkar ve sıradan bir hedef olur.
 Taban adres: `https://e.yildizskylab.com/realms/e-skylab/sky-handoff/v1`
 (entegrasyon: `http://localhost:18080/realms/e-skylab-test/sky-handoff/v1`).
 
+## Genel bakış
+
+- `POST handoffs`: SkyApp bearer token'ı (çevrimiçi ya da offline oturum,
+  `azp=skyapp`, `sid`) ve `{target, path}` ile 45 saniyelik, tek kullanımlık kod
+  ve kod başına kanıt (`X-Sky-Handoff-Proof`) verir; kişi başına 30 / 5 dk.
+- `GET open?code=`: kanıtı denetler, kodu atomik tüketir, özgün `auth_time` ve
+  `sky.embed=skyapp` notlu yeni bir tarayıcı oturumu kurar (başka kişinin oturumu
+  varsa kapatır) ve hedefin giriş kapısına `303` ile gönderir; her hata
+  `v1/failed?reason=` sayfasına düşer: giriş temasının LegacyFrame tasarımında,
+  neden başına bir cümle ve "Uygulamaya dönüp tekrar dene.", form ve giriş
+  bağlantısı yok (tema sayfayı çizemezse yerleşik düz sayfa).
+- Hedefler istemci öznitelikleridir (`sky.handoff.enabled`, `signInPath`,
+  `returnParam`); köken her zaman `https://*.yildizskylab.com`.
+- `GET admin/targets` / `PUT admin/targets/{clientId}`: superadmin sayfasının
+  kullandığı dar yönetim uçları; yalnız `/ADMIN` grubunun üyeleri (alt grup
+  üyeliği de sayılır), yalnız superadmin'in `admin` istemcisinin (`azp`) çevrimiçi
+  token'ıyla. Grup `KC_SPI_REALM_RESTAPI_EXTENSION__SKY_HANDOFF__ADMIN_GROUP` ya da
+  `SKY_HANDOFF_ADMIN_GROUP`, istemci `..._ADMIN_CLIENT` ya da
+  `SKY_HANDOFF_ADMIN_CLIENT` ile değişir; grup yoksa herkes `403` alır. Yalnız üç
+  öznitelik yazılır, her değişiklik eski → yeni değerli bir yönetim olayı bırakır.
+
+Entegrasyon testi (`tests/sky-handoff-contract.sh`, `tests/run-integration.sh`
+tarafından çağrılır) kodu alma, kanıtsız/yanlış
+kanıtlı açılış, sayfasız `account-center` girişi ve özgün `auth_time`, tekrar
+(`used`), 45 saniye (`expired`), kapatılan hedef, devre dışı kişi, iptal edilen
+offline oturum, başka kişinin oturumunun değiştirilmesi, hız sınırı, olaylar ve
+kod/kanıt/yolun günlüğe düşmemesini gerçek Keycloak üzerinde doğrular.
+
 ## Akış
 
 1. Uygulama `POST handoffs` ile kod ister (SkyApp bearer token'ı + hedef + göreli yol).

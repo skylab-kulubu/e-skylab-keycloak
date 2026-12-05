@@ -10,6 +10,159 @@ OTP politikaları, credential sağlayıcıları, event builder) kullanır.
 Taban adres: `https://e.yildizskylab.com/realms/e-skylab/sky-account/v1`
 (entegrasyon: `http://localhost:18080/realms/e-skylab-test/sky-account/v1`).
 
+## Genel bakış
+
+- Yalnız `account-center` kullanıcı token'ı kabul edilir (`azp=account-center`,
+  `aud ∋ account`, `manage-account` rolü, canlı oturum); her şey kişinin kendi
+  hesabıyla sınırlıdır, yönetim işlemi yoktur.
+- Uç noktalar: `GET identity`; `PATCH identity/name` (Doğrulanmış YTÜ hesabında
+  kilitli); `POST identity/username` (14 gün bekleme, teklik); `POST sudo/password`,
+  `POST sudo/totp`, `POST sudo/webauthn/options|verify` (passkey ile sudo);
+  `POST sudo/authentication` (parolası, TOTP'si ve passkey'i olmayan kişi için
+  Microsoft ile yeniden girişin ID token'ıyla sudo);
+  `POST credentials/password` (`logoutOtherSessions` ile);
+  `POST credentials/totp/setup|confirm`; `POST credentials/webauthn/options|register`
+  (passkey kaydı); `DELETE credentials/{id}` (OTP ve passkey; parola asla);
+  `POST email/change-request|confirm|primary`, `GET email/pending`, `DELETE email/personal`
+  (kişisel e-posta ve birincil adres).
+- Kişisel e-posta (ADR-0044): `POST email/change-request` adresi Keycloak'ın kendi
+  e-posta doğrulayıcısıyla sınar, küçük harfe çevirir, kişinin kendi adreslerini,
+  üniversite alan adını ve her alt alan adını (`400 email_school_domain`, `field: "address"`;
+  `confirm` de yeniden bakar), kulüp alan adını (`SKY_CLUB_EMAIL_DOMAIN`, varsayılan
+  `yildizskylab.com`) ve her alt alan adını (`400 email_club_domain`, `field: "address"`; Unicode
+  benzerleri dahil, IDNA `toASCII` sonrası; `confirm` ve `primary` de bakar, birincil için
+  `field: "which"`) ve başkasında olan adresleri (kullanıcı adı, `email`, `schoolEmail`,
+  `personalEmail`, `clubEmail`; büyük/küçük harf gözetmeden) reddeder (`409 email_taken`), kişiye hiçbir şey yazmadan
+  **6 haneli bir kod** üretir ve kişi başına tek bir bekleyen değişiklik olarak
+  Keycloak'ın single-use deposuna 10 dakikalığına koyar (yalnız tuzlu SHA-256 özeti;
+  yeni istek eskisinin yerini alır). Kodu Keycloak'ın kendi `EmailTemplateProvider`'ıyla,
+  bu uzantının `theme-resources` içindeki `sky-personal-email-confirm` şablonu ve
+  Türkçe/İngilizce mesaj anahtarlarıyla gönderir (tema değişikliği gerekmez; postada
+  link yoktur). Bütçe: her istek bir `mutation` yuvası, sudo doğrulandıktan sonra
+  ayrıca saatte 3 istekle sınırlı `email-change` yuvası. `POST email/confirm {code}`
+  sudo istemez ama bearer ister ve kodu **yalnız çağıranın kendi** bekleyen
+  değişikliğiyle karşılaştırır: kod başka bir hesaba adres bağlayamaz. Yanlış kod
+  `400 invalid_email_code` (`attemptsLeft`), beşinci yanlışta kod ölür; bekleyen
+  değişiklik yoksa `404 no_pending_email_change`. `GET email/pending` bekleyen
+  değişikliği tüketmeden okur (adres, bitiş, kalan hak; kod asla), sayfa yenilense de
+  kod kutusu geri gelsin diye. Onayda `personalEmail` + `personalEmailVerifiedAt`
+  yazılır; `makePrimary` istendiyse, hiç `email` yoksa ya da birincil kişisel adresin
+  yerini alıyorsa Keycloak `email` alanını taşır. `POST email/primary` seçilen adres kanıtlıysa onu birincil
+  yapar (okul adresi için YTÜ bağlantısı şarttır, `409 email_not_verified`); öteki
+  adresin var olması gerekmez. `DELETE email/personal` adresi kaldırır ve birincilse
+  YTÜ bağlantılı okul adresine düşer (`409 no_fallback_email` yoksa). `GET identity`
+  `personalEmailVerified` alanını da verir. Posta realm SMTP ayarını kullanır (yoksa
+  `503 email_not_sent`).
+- Passkey (WebAuthn passwordless): ceremony `my.` tarayıcısında çalışır; SPI realm
+  passwordless politikasından `navigator.credentials.create/get` seçeneklerini üretir
+  ve sonucu Keycloak'ın kendi webauthn4j makinesiyle (`WebAuthnRegistrationManager`,
+  `WebAuthnPasswordlessCredentialProvider`) doğrular — `WebAuthnRegister` /
+  `WebAuthnAuthenticator` yollarının aynısı: origin + `extraOrigins`, RP ID,
+  challenge, kullanıcı doğrulaması (sudo'da politikadan bağımsız her zaman
+  zorunlu), imza ve sayaç. `GET identity` yalnız `webauthn-passwordless`
+  kimlik bilgilerini passkey sayar. `my.`'de kaydedilen passkey `e.` girişinde
+  de çalışır (RP ID her origin'de aynı).
+- Sudo modu: parola, doğrulama kodu ya da passkey kanıtı, Keycloak'ın iç HMAC
+  anahtarıyla (`HS512`, Keycloak dışında doğrulanamaz) imzaladığı beş dakikalık,
+  `sub`+`sid` bağlı bir sudo token verir (`X-Sky-Sudo` başlığı; BFF için opak). Token tek kullanımlık değildir; başka oturumun
+  bearer'ıyla çalışmaz, süresi dolunca `sudo_expired` döner. `aud`
+  `["sky-account","core"]`'dur: core hesap silmede kanıtı kendi gizli
+  istemcisiyle Keycloak introspection'ına sorar (Keycloak yalnız audience'taki
+  istemciye cevap verir). Her başarılı
+  kanıt `CUSTOM_REQUIRED_ACTION` (`action=sky-sudo`,
+  `method=password|totp|passkey|authentication`) olayı bırakır.
+- Taze giriş kanıtı: üç kimlik bilgisinden hiçbiri olmayan kişi Keycloak'ta
+  (Microsoft) yeniden giriş yapar; BFF callback'te aldığı ID token'ı
+  `POST sudo/authentication` ile sunar. SPI token'ı Keycloak'ın `TokenVerifier`
+  yolu ve realm anahtarlarıyla doğrular (`typ=ID`, `iss`, `aud`/`azp` yalnız
+  `account-center`, bearer'ın `sub` ve `sid` değerleri, `iat`/`exp`,
+  not-before) ve `auth_time` 300 saniyeden eskiyse `401 authentication_stale`,
+  diğer her rette `401 sudo_required` döner. Sudo token'ın penceresi girişten
+  başlar (`exp = auth_time + 300`), `amr=["idp"]`, olay `method=authentication`.
+  Brute-force koruyucusu devreye girmez; denemeler `sudo` bütçesinden düşer.
+- Brute-force koruması realm'de açıksa her parola/TOTP sudo denemesi Keycloak'ın
+  kendi koruyucusuna bildirilir (kapalıysa açılışta tek bir uyarı günlüğe düşer;
+  uzlaştırıcı korumayı ve parola politikasını açar). Keycloak 26.7.4 passkey
+  kategorisini saymaz: başarısız passkey denemesi brute-force sayacını
+  artırmaz, başarılısı temizlemez; mevcut kilit yine passkey ile sudo'yu da
+  engeller. Passkey denemelerinin kısıtı kendi `sudo-passkey` bütçesidir.
+  Kullanıcı başına atomik hız sınırları: sudo 10 / 15 dk, passkey sudo 10 / 15
+  dk, TOTP onayı 10 / 15 dk, değişiklikler 30 / 15 dk, e-posta değişiklik isteği
+  3 / 1 saat.
+- Realm User Profile'ı yönetilmeyen öznitelikleri kişiye açıyorsa
+  (`unmanagedAttributePolicy=ENABLED`) değişiklik uçları `503` ile kapanır,
+  okuma sürer.
+- Hatalar RFC 7807 (`application/problem+json`): İngilizce `code`, Türkçe
+  `detail`. Parola, kod, sır ve token günlüğe yazılmaz.
+- YTÜ Microsoft IdP alias'ı `SKY_ACCOUNT_YTU_IDP_ALIAS` ortam değişkeniyle
+  (varsayılan `OBS`) ayarlanır.
+- Kulüp e-postası (ADR-0100 2026-12-03 eki, ortak-kutu 29): `clubEmail` özniteliği.
+  User Profile'da kişi ve yönetici görür, kimse düzenleyemez (`edit: []`; Admin REST
+  oluştururken düşürür, değiştirmeyi `error-user-attribute-read-only` ile reddeder, aynı
+  değeri taşıyan ya da hiç taşımayan oku-değiştir-yaz geçer ve değeri korur). Yalnız
+  eklentinin `sky-club-email` ucu yazar (ortak-kutu 30, [sky-club-email API](sky-club-email-api.md)). Kulüp adresi (ASCII, küçük harfe
+  çevrilerek karşılaştırılır, tam olarak `SKY_CLUB_EMAIL_DOMAIN`, varsayılan
+  `yildizskylab.com`) giriş tanımlayıcısıdır:
+  parola formu, giriş kodu ve "Şifremi unuttum" kişiyi bulur; iki hesapta aynı değer,
+  alan adı dışındaki değer ve servis hesabı sayılmaz. Sıfırlama bağlantısı ve giriş kodu
+  Primary'ye (giriş kodunda yoksa YTÜ bağlı okul adresine) gider, kulüp adresine hiçbir
+  posta gitmez (istisna: Primary'si kural öncesinden kulüp alan adında kalmış hesabın postası,
+  kişi sonraki girişinde zorunlu `sky-club-primary` adımında Primary'sini değiştirene dek
+  Primary olarak oraya gider; runbook §38). Kulüp alan adı ve alt alan adları (Unicode benzerleri dahil, IDNA `toASCII`
+  sonrası) kişisel e-posta, kayıt adresi (kod gönderilmez, sayfa aynı, olay `club_domain`),
+  ilk YTÜ girişi önerisi ve yeni birincil adres olamaz (`email_club_domain`; zaten doğrulanmış
+  birincil olanı yeniden seçmek değişiklik yapmaz). `GET identity`
+  `clubEmail` alanını döner; token'a claim eklenmez.
+
+Entegrasyon testi (`tests/sky-account-contract.sh`, `tests/run-integration.sh`
+tarafından çağrılır) gerçek Keycloak üzerinde bearer korumasını, YTÜ kilidini,
+brute-force sayımını ve kilidi, sudo oturum bağını, sudo token'ın `core`
+istemcisiyle introspection'ını (audience dışındaki `account-center` ve kapanmış
+oturumun token'ı `active:false` alır), taze giriş kanıtını (ID
+token ile sudo → parola belirleme; başka oturumun/kişinin ID token'ı, bozuk imza
+ve access token reddedilir), parola politikasını,
+diğer oturumların kapatılmasını, TOTP kurulum/onay/giriş/silme akışını,
+kullanıcı adı kurallarını, hız sınırını, passkey uçlarının şeklini ve sudo
+kapısını, ve olay kayıtlarını doğrular. Kişisel e-posta akışı uçtan uca sınanır:
+istek → postanın harness posta kutusunda (`mailpit` servisi, yalnız fixture ağında)
+yakalanması → postadaki kodla onay → `personalEmailVerified` → birincil seçimi →
+başka bir istemcinin taze token'ındaki `email` claim'i → kaldırmada YTÜ bağlantılı okul
+adresine düşüş; yanlış kod (kalan hak), kullanılmış kod, başka oturumdan denenen kod,
+YTÜ bağlantısız okul adresi, doğrulanmamış adres, başkasında olan adres, geri
+düşülecek adresin olmaması ve saatlik bütçe reddedilir. Passkey ceremony'si ayrı bir Playwright
+adımıyla (`theme/tests/integration/webauthn-passkey.spec.ts`,
+`tests/webauthn-page.mjs` üzerinden `http://localhost:18081`) sanal authenticator
+ile uçtan uca sınanır: seçenek → oluştur → kaydet → `GET identity`'de görünür →
+Keycloak'ın kendi giriş sayfasında o passkey ile giriş (RP ID uyumu) → passkey
+assertion ile sudo → yeniden oynatılan challenge, gerileyen sayaç, izinsiz
+origin'den assertion ve kayıt reddedilir. Ceremony iki kez koşar: önce her şey
+`localhost`'ta, sonra üretimdeki üst alan adı ilişkisiyle (K3b-t): passkey
+`http://my.yildizskylab.test:18081`'de kaydedilir, Keycloak'a
+`http://e.yildizskylab.test:18080`'den (yalnız bu koşuda realm frontend URL'si)
+girilir, RP ID `yildizskylab.test`'tir. Kardeş alt alan adı
+(`other.yildizskylab.test`) sunucuda, başka bir kayıtlı alan adındaki sayfa
+(`my.attacker.test`) tarayıcıda reddedilir. Bu adlar yalnız Chromium içinde
+`--host-resolver-rules` ile `127.0.0.1`'e çözülür ve güvenli bağlam sayılır
+(üretimde TLS var). Tek etiketli bir üst ad (`my.localtest` için RP ID
+`localtest`) olmaz: tarayıcı RP ID olarak yalnız kayıtlı bir alan adı kabul eder.
+
+## E-posta koduyla Sudo (SPI 1.27.0)
+
+Hesap Merkezi’nde parola, passkey ve TOTP’si olmayan kişi doğrulanmış birincil
+adresine altı haneli kod alıp hassas işlemi onaylayabilir. YTÜ bağlantılı kişiye
+Microsoft yedeği de sunulur. `identity.sudoEmailCodeAvailable` capability’si
+uygunluğu bildirir; send ve verify uygunluğu ayrıca yeniden kontrol eder.
+Kod realm/kullanıcı/oturuma ve o anki birincile bağlı, 10 dakika, 5 yanlışta
+geçersiz, tek kullanımlıdır. Gönderim 3/saat, doğrulama Sudo bütçesi ve mevcut
+brute-force korumasıyla sınırlıdır.
+
+Sözleşme: [sky-account API](sky-account-api.md),
+[yerel/sandbox kabul planı](sudo-email-code-test-plan.md).
+Önce SkyNotify `keycloak.login-code` şablonunun `purpose=sudo` dalı hazır olmalı;
+ardından Keycloak, sonra account-center yayımlanır. Bu sürüm kayıt ayarını
+kendiliğinden açmaz. Endpoint’lerin yüklenmesi uygun mevcut hesaplara API’de
+e-posta Sudo imkânı verir; bağımsız aç/kapat ayarı yoktur.
+
 ## Kimlik doğrulama (her istek)
 
 `Authorization: Bearer <access_token>` — yalnız `account-center` istemcisine verilmiş
@@ -349,9 +502,9 @@ tarayıcıya ve sonucu SPI'ye taşıyan BFF'dir.
   (ASCII, küçük harfe çevrilerek karşılaştırılır, tam olarak kulüp alan adı
   `SKY_CLUB_EMAIL_DOMAIN`, varsayılan `yildizskylab.com`) `null`; değer küçük harfle
   döner. Token'a claim olarak girmez; Hesap Merkezi bu alanı okur. Girişte kullanıcı adı
-  alanına yazılabilir; hiçbir hesap postası oraya gitmez (istisna, ortak-kutu 36'ya kadar:
-  Primary'si kural öncesinden kulüp alan adında kalmış hesabın postası Primary olarak oraya
-  gider).
+  alanına yazılabilir; hiçbir hesap postası oraya gitmez (istisna: Primary'si kural
+  öncesinden kulüp alan adında kalmış hesabın postası, kişi sonraki girişinde zorunlu
+  `sky-club-primary` adımında Primary'sini değiştirene dek Primary olarak oraya gider).
 - `primary`: Keycloak `email` alanı okul adresine eşitse `school`, kişisel adrese
   eşitse `personal`, ikisine de eşit değilse `none` (büyük/küçük harf duyarsız).
 - `verifiedYtu`: YTÜ Microsoft IdP'sine (varsayılan alias `OBS`) federated identity
@@ -714,8 +867,10 @@ isteğe bağlı, varsayılan `false`). Adres kırpılır ve `Locale.ROOT` ile k�
 çevrilir (Türkçe yerelin `I` → `ı` katlaması devreye girmez), Keycloak'ın kendi
 e-posta doğrulayıcısından (`EmailValidator`, realm SMTP ayarıyla birlikte) geçer.
 
-- Adres zaten kişinin kendi okul ya da kişisel adresiyse `400 invalid_request`
-  (`field: "address"`) — değiştirilecek bir şey yoktur. Keycloak `email` tek başına
+- Adres zaten kişinin kendi okul adresi ya da kanıtlı kişisel adresiyse `400 invalid_request`
+  (`field: "address"`) — değiştirilecek bir şey yoktur. Hesapta duran ama hiç
+  kanıtlanmamış kişisel adres (`personalEmailVerifiedAt` yok) reddedilmez: kodu gider,
+  `confirm` onu kanıtlı kişisel adres yapar. Keycloak `email` tek başına
   sayılmaz: birincil adres bu ikisinden biridir, ikisi de olmayan bir birincil (v2'den
   önce konmuş eski birincil) tam da kişinin kodla kanıtlayıp kişisel e-postası yapacağı
   adrestir (A1c). Kişinin kendi `email`'i olduğu için tekliği de engellemez.

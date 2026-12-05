@@ -7,7 +7,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,6 +41,28 @@ class EmailCodeMessagesTest {
                 assertFalse(sentence.isBlank(), locale + ": emailCodeError." + problem.value);
             }
         }
+    }
+
+    // Every code the SPI mails (Login, sign-up, e-mail change) has the same length; a sentence that
+    // names a length says that one, and the admin console's help text too (it once said eight).
+    @Test
+    void everySentenceNamesTheCodesRealLength() throws IOException {
+        assertEquals(LoginCodes.DIGITS, PendingEmailChanges.DIGITS);
+        Pattern length = Pattern.compile("(\\d+)(?: haneli|-digit)");
+        for (String locale : new String[] {"tr", "en"}) {
+            Properties properties = messages(locale);
+            for (String key : properties.stringPropertyNames()) {
+                Matcher named = length.matcher(properties.getProperty(key));
+                while (named.find()) {
+                    assertEquals(String.valueOf(LoginCodes.DIGITS), named.group(1), locale + ": " + key);
+                }
+            }
+            assertTrue(length.matcher(properties.getProperty("sky-email-code-help-text")).find(),
+                    locale + ": the help text names the length");
+        }
+        String helpText = new EmailCodeAuthenticatorFactory().getHelpText();
+        assertTrue(helpText.contains(LoginCodes.DIGITS + "-digit code"), helpText);
+        assertFalse(helpText.toLowerCase().contains("eight"), helpText);
     }
 
     // Self-registration (eskylab-login-ux 09): the fallback sign-up page words every error and stage,

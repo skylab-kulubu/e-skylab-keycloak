@@ -38,9 +38,11 @@ for group in "${group_list[@]}"; do
   required_artifacts+=("keycloak-ci-tested-$group")
 done
 
+# Success is filtered here, not with the API's status= filter: that list leaves some green runs out
+# for hours (2026-12-04), and a release would then find no run of a tested tree.
 runs=$(gh api --paginate -X GET "repos/$repository/actions/workflows/ci.yml/runs" \
-  -f status=success -f "created=>=$since" -f per_page=100 \
-  --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"')
+  -f "created=>=$since" -f per_page=100 \
+  --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.head_sha)"')
 
 # head_sha -> tree, as "sha:tree " (a nightly run repeats main's head; bash 3.2 has no maps).
 tree_cache=' '

@@ -783,7 +783,7 @@ assert_affected_jobs(root, File.join(root, "tests/affected-jobs.sh"))
 def assert_finder(finder)
   text = File.read(finder, encoding: "UTF-8")
   ['gh api --paginate -X GET "repos/$repository/actions/workflows/ci.yml/runs"',
-   '-f status=success',
+   'select(.status == "completed" and .conclusion == "success")',
    'select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch")',
    'head_tree=$(gh api "repos/$repository/git/commits/$head_sha" --jq .tree.sha)',
    '[[ $head_tree == "$tree" ]] || continue',
@@ -792,6 +792,8 @@ def assert_finder(finder)
     abort "#{finder} is missing #{required}" unless text.include?(required)
   end
   abort "#{finder} must never accept pull_request runs" if text.include?('.event == "pull_request"')
+  # The API's status= filter leaves some green runs out (2026-12-04); success is filtered in jq.
+  abort "#{finder} must not use the API's status= filter" if text.include?("-f status=")
   # Not found is a failure, and a run whose candidate or a receipt expired is no evidence.
   unless text.lines.map(&:strip).reject(&:empty?).last == "exit 1"
     abort "#{finder} must exit 1 when no run is found"

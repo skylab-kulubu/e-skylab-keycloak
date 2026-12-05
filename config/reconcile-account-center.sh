@@ -307,7 +307,7 @@ RECONCILE_ONLY=${KEYCLOAK_RECONCILE_ONLY:-}
 # role-groups, leader-app-roles and tohum-atamalar steps (§26, §27, §33) and of the default-roles step
 # (§33): it prints "would ..." for each change and writes nothing. Of the whole reconciliation (the
 # reconciler identity, no KEYCLOAK_RECONCILE_ONLY) and of the operator's core-roles, broker-flows
-# (§22) and login-clients (§21) steps: every write
+# (§22), login-clients (§21), news-publisher, skymail (§37) and api-docs (§39) steps: every write
 # is withheld (see kcadm below): each one is a "[reconcile] would kcadm VERB PATH ..." line instead,
 # the step's own lines say what a real run would log, and the run ends with "... is checked; nothing
 # was written (N write(s) withheld)." A step that reads back what it would have written (a flow it
@@ -343,11 +343,11 @@ RABBITMQ_EVENTS=${KEYCLOAK_RABBITMQ_EVENTS:-keep}
 RABBITMQ_EVENT_LISTENER=keycloak-to-rabbitmq
 ACCOUNT_ROLE_ALLOWLIST=(manage-account view-profile manage-account-links)
 case $RECONCILE_ONLY in
-  '' | admin-panel-client | login-clients | core-roles | service-roles | news-publisher | skymail | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
+  '' | admin-panel-client | login-clients | core-roles | service-roles | news-publisher | skymail | api-docs | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
   # The step's name before core's service roles became a list (core-internal-auth ticket 03).
   media-attach) RECONCILE_ONLY=service-roles ;;
   *)
-    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, news-publisher, skymail, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
+    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, news-publisher, skymail, api-docs, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
     exit 2
     ;;
 esac
@@ -356,8 +356,8 @@ case $RECONCILE_CHECK in
   true)
     # The whole reconciliation (the reconciler identity) or one operator step that has a dry run.
     if [[ -n $RECONCILE_ONLY ]] \
-      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
-      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
+      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|api-docs|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
+      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, api-docs, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
       exit 2
     fi
     ;;
@@ -546,7 +546,7 @@ BASE_URL=$(normalize_account_center_base_url \
 # placeholder answers an empty list (an empty object for one resource or a mapping set, nothing in
 # CSV), so that a step goes on as if the thing were made and empty. Anything else is read live.
 CHECK_WRITES=false
-if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail)$ ) ]]; then
+if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail|api-docs)$ ) ]]; then
   CHECK_WRITES=true
 fi
 CHECK_ID_PREFIX=checked-not-created-
@@ -3118,9 +3118,12 @@ mappers_write_groups() {
 # The claim groups out of one client's tokens (ADR-0059: an app whose APIs read no groups gets none,
 # Entra's "groups assigned to the application"): every default or optional scope with a mapper that
 # writes group data is detached from this client only, and such a mapper of the client is deleted.
+# KEEP_SCOPE, when given, is the client's own groups scope: it stays, and every other writer of the
+# claim goes (api-docs: only its own bounded groups claim, see reconcile_api_docs_client).
 remove_groups_claim() {
-  local client_id=$1 client_uuid=$2
-  local kind scopes_csv scope_id scope_name mappers_csv id type claim name changed=''
+  local client_id=$1 client_uuid=$2 keep_scope=${3:-}
+  local kind scopes_csv scope_id scope_name mappers_csv id type claim name changed='' label=none
+  [[ -z $keep_scope ]] || label="only $keep_scope"
   for kind in default optional; do
     scopes_csv=$(kcadm get "clients/$client_uuid/$kind-client-scopes" -r "$TARGET_REALM" \
       --fields id,name \
@@ -3128,6 +3131,7 @@ remove_groups_claim() {
       --noquotes)
     while IFS=, read -r scope_id scope_name; do
       [[ -n $scope_id ]] || continue
+      [[ -z $keep_scope || ${scope_name%$'\r'} != "$keep_scope" ]] || continue
       if mappers_write_groups "client-scopes/$scope_id/protocol-mappers/models"; then
         kcadm delete "clients/$client_uuid/$kind-client-scopes/$scope_id" -r "$TARGET_REALM" >/dev/null
         changed="$changed -$kind scope $scope_name"
@@ -3146,9 +3150,9 @@ remove_groups_claim() {
     fi
   done <<<"$mappers_csv"
   if [[ -z $changed ]]; then
-    log "groups claim of $client_id (none): unchanged"
+    log "groups claim of $client_id ($label): unchanged"
   else
-    log "groups claim of $client_id (none): updated (${changed# })"
+    log "groups claim of $client_id ($label): updated (${changed# })"
   fi
 }
 
@@ -5549,6 +5553,141 @@ verify_erasure_client() {
   fi
 }
 
+# api-docs: the login client of the API reference page (e-skylab ADR 0102 decision 9), the page at
+# the root of api.yildizskylab.com (sandbox-api. in the sandbox realm) whose "Dene" (try it) button
+# calls core and SkyNotify with the person's own token. The page is static and keeps no secret, so the
+# client is public (OAuth 2.0 for browser-based apps; RFC 9700). The contract:
+#   - public, the authorization code flow alone with PKCE S256 required: no implicit flow, no password
+#     grant, no service account, no device grant, no CIBA, no token exchange, no front-channel logout,
+#     no consent screen (a first-party page);
+#   - the addresses: the page's root as the only redirect URI (exact match) and post-logout redirect
+#     URI, its origin as the only web origin (not "+"), rootUrl the origin, baseUrl its root page;
+#   - fullScopeAllowed=false; the role scope is every role of core and skynotify and nothing else
+#     (reconcile_role_scope): the token carries the person's own roles of the two APIs, so the page
+#     tries an endpoint with exactly the rights the person has elsewhere and opens none; no realm
+#     role, no other client's role. An Application permission (a service account's role) is in the
+#     scope too but no person holds one: those endpoints answer 403 to a person's token (ADR-0101);
+#   - aud core and skynotify for everyone from its own default scope api-docs-api-audience (two
+#     Audience mappers, access token and introspection only; config/api-docs-api-audience-mappers.json):
+#     both APIs refuse a token whose aud does not name them, and a person without a role of one keeps
+#     its aud (audience-resolve adds nothing once the full scope is off);
+#   - the person's groups as full paths from its own default scope api-docs-groups: the SPI's group
+#     overage mapper (ADR-0059) with core's threshold 30, access token and introspection only
+#     (config/api-docs-groups-mappers.json). core reads team rights from the groups claim; past 30
+#     groups the token carries the overage marker instead and core reads the groups from Keycloak, so
+#     the token stays under ADR 0058's 4 KiB. Every other default or optional scope writing groups
+#     (microprofile-jwt among Keycloak's) is detached from api-docs alone (remove_groups_claim);
+#   - the default scopes API_DOCS_LOGIN_SCOPES kept: basic (sub), roles (resource_access), profile and
+#     email (core's just-in-time account reads the name and the address);
+#   - no offline_access, neither default nor optional: the page gets no offline token. The token
+#     lifespans are the realm's (no client override).
+# Made by the reconciler identity (manage-clients) in every realm it runs in, and by the operator's
+# api-docs step (the sandbox realm has no reconciler identity); every run puts the contract back.
+# Forms and inscribed are not in it: their owners decide whether the page lists them.
+API_DOCS_CLIENT_ID=api-docs
+API_DOCS_CLIENT_NAME='API belge sayfası'
+API_DOCS_CLIENT_DESCRIPTION="API belge sayfasında deneme girişi (ADR 0102): kişi core ve SkyNotify uçlarını kendi token'ıyla dener, yeni hak doğmaz. Public, PKCE S256; config/reconcile-account-center.sh yapar."
+API_DOCS_SCOPE_NAME=api-docs-api-audience
+API_DOCS_GROUPS_SCOPE_NAME=api-docs-groups
+API_DOCS_API_CLIENTS=("$CORE_CLIENT_ID" "$SKYNOTIFY_CLIENT_ID")
+API_DOCS_LOGIN_SCOPES=(basic roles profile email)
+API_DOCS_DETACHED_SCOPES=(offline_access)
+if [[ $TARGET_REALM == e-skylab-sandbox ]]; then
+  API_DOCS_ORIGIN=https://sandbox-api.yildizskylab.com
+else
+  API_DOCS_ORIGIN=https://api.yildizskylab.com
+fi
+
+reconcile_api_docs_client() {
+  local client_id=$API_DOCS_CLIENT_ID client_uuid desired_file="$WORK_DIR/client-$API_DOCS_CLIENT_ID.json"
+  if ! client_uuid=$(optional_lookup client_id_by_client_id "$client_id"); then
+    return 2
+  fi
+  if [[ -z $client_uuid ]]; then
+    # Made without a redirect URI, so no login can start until the contract below is written; the
+    # flags that matter are set at once: no moment with a full scope or a grant besides the code.
+    client_uuid=$(kcadm create clients -r "$TARGET_REALM" -i \
+      -s "clientId=$client_id" \
+      -s enabled=true \
+      -s protocol=openid-connect \
+      -s publicClient=true \
+      -s bearerOnly=false \
+      -s standardFlowEnabled=true \
+      -s implicitFlowEnabled=false \
+      -s directAccessGrantsEnabled=false \
+      -s serviceAccountsEnabled=false \
+      -s fullScopeAllowed=false)
+    log "client $client_id: created"
+  fi
+  cat >"$desired_file" <<JSON
+{
+  "clientId": "$client_id",
+  "name": "$API_DOCS_CLIENT_NAME",
+  "description": "$API_DOCS_CLIENT_DESCRIPTION",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": true,
+  "bearerOnly": false,
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "authorizationServicesEnabled": false,
+  "consentRequired": false,
+  "frontchannelLogout": false,
+  "fullScopeAllowed": false,
+  "rootUrl": "$API_DOCS_ORIGIN",
+  "baseUrl": "$API_DOCS_ORIGIN/",
+  "redirectUris": ["$API_DOCS_ORIGIN/"],
+  "webOrigins": ["$API_DOCS_ORIGIN"],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "post.logout.redirect.uris": "$API_DOCS_ORIGIN/",
+    "oauth2.device.authorization.grant.enabled": "false",
+    "oidc.ciba.grant.enabled": "false",
+    "standard.token.exchange.enabled": "false"
+  }
+}
+JSON
+  apply_fields_if_changed "client $client_id ($API_DOCS_ORIGIN/)" "$desired_file" "clients/$client_uuid" -r "$TARGET_REALM"
+  ensure_default_audience_scope "$client_id" "$client_uuid" "$API_DOCS_SCOPE_NAME" \
+    "$CONFIG_DIR/api-docs-api-audience-mappers.json"
+  remove_groups_claim "$client_id" "$client_uuid" "$API_DOCS_GROUPS_SCOPE_NAME"
+  ensure_default_audience_scope "$client_id" "$client_uuid" "$API_DOCS_GROUPS_SCOPE_NAME" \
+    "$CONFIG_DIR/api-docs-groups-mappers.json"
+  reconcile_role_scope "$client_id" "$client_uuid" "${API_DOCS_API_CLIENTS[@]}"
+  ensure_login_client_default_scopes "$client_id" "$client_uuid" "${API_DOCS_LOGIN_SCOPES[@]}"
+  detach_client_scopes "$client_id" "$client_uuid" "${API_DOCS_DETACHED_SCOPES[@]}"
+}
+
+# detach_client_scopes CLIENT UUID SCOPE...: each realm scope SCOPE out of the client's default and
+# optional scopes. The realm scope itself and every other client keep it.
+detach_client_scopes() {
+  local client_id=$1 client_uuid=$2
+  shift 2
+  local kind scopes_csv scope_id scope_name scope changed=''
+  for kind in default optional; do
+    scopes_csv=$(kcadm get "clients/$client_uuid/$kind-client-scopes" -r "$TARGET_REALM" \
+      --fields id,name \
+      --format csv \
+      --noquotes | tr -d '\r')
+    while IFS=, read -r scope_id scope_name; do
+      [[ -n $scope_id ]] || continue
+      for scope in "$@"; do
+        if [[ $scope_name == "$scope" ]]; then
+          kcadm delete "clients/$client_uuid/$kind-client-scopes/$scope_id" -r "$TARGET_REALM" >/dev/null
+          changed="$changed -$kind:$scope_name"
+        fi
+      done
+    done <<<"$scopes_csv"
+  done
+  if [[ -z $changed ]]; then
+    log "client scopes of $client_id without $*: unchanged"
+  else
+    log "client scopes of $client_id without $*: updated (${changed# })"
+  fi
+}
+
 if [[ -z $OPERATOR_KCADM_CONFIG ]]; then
   authenticate
 fi
@@ -5733,6 +5872,18 @@ if [[ $RECONCILE_ONLY == skymail ]]; then
   fi
   exit 0
 fi
+# The API reference page's client alone (§39): the sandbox realm has no reconciler identity, so this is
+# how api-docs gets there; in production the full reconciliation makes it. KEYCLOAK_RECONCILE_CHECK=true:
+# a dry run (every kcadm write withheld); a second real run: every line unchanged.
+if [[ $RECONCILE_ONLY == api-docs ]]; then
+  reconcile_api_docs_client
+  if [[ $CHECK_WRITES == true ]]; then
+    printf 'API docs client is checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
+  else
+    printf 'API docs client is reconciled.\n'
+  fi
+  exit 0
+fi
 if [[ $RECONCILE_ONLY == service-roles ]]; then
   reconcile_core_service_roles
   if [[ $RECONCILE_CHECK == true ]]; then
@@ -5814,6 +5965,9 @@ reconcile_skymail_service_client
 reconcile_skymail_exchange_worker_client
 # Also before the admin panel's step: a core service role created here enters its scope in this run.
 reconcile_core_service_roles
+# The API reference page's client (§39), after every step that creates a core or SkyNotify role, so
+# that each enters its role scope in this run; before the admin panel's step, which may stop the run.
+reconcile_api_docs_client
 # Last: a public admin panel client stops the run, and every other step is done by then; core and
 # forms roles made by earlier steps are already in place to enter the panel's scope.
 reconcile_admin_panel_client

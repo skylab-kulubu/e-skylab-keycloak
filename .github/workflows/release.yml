@@ -1,11 +1,11 @@
 name: Release
 
+# Only production publishes. A release vX.Y.Z (ADR 0103) is a GitHub Release whose surum.yml adds the
+# version tags to the image published here; a v* git tag rebuilds and publishes nothing.
 on:
   push:
     branches:
       - production
-    tags:
-      - 'v*'
 
 # One release at a time; a queued run waits instead of cancelling the one in progress. Each run
 # still checks before its gate and before publishing that it points at current production.
@@ -29,6 +29,7 @@ jobs:
     outputs:
       version: ${{ steps.get_version.outputs.VERSION }}
       ci-run: ${{ steps.ci_run.outputs.run-id }}
+      tested-sha: ${{ steps.ci_run.outputs.head-sha }}
       image-id: ${{ steps.candidate.outputs.image-id }}
       image-sha256: ${{ steps.candidate.outputs.image-sha256 }}
     env:
@@ -58,12 +59,18 @@ jobs:
           run_id=$(bash tests/find-green-full-ci-run.sh "$tree")
           [[ $run_id =~ ^[0-9]+$ ]]
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+          # The commit that run tested (main's, for a release squash): its sha-<7> names the image too.
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .head_sha)
+          [[ $head_sha =~ ^[0-9a-f]{40}$ ]]
+          echo "head-sha=$head_sha" >> "$GITHUB_OUTPUT"
 
       - name: Verify Keycloak and fixture image pins
         run: |
           bash tests/check-version-consistency.sh
           bash tests/check-fresh-runner.sh
 
+      # The Keycloak version the image is built on (Dockerfile's pinned base), recorded with the
+      # candidate. It is not the product's release version (vX.Y.Z, surum.yml).
       - name: Extract and validate version
         id: get_version
         run: |
@@ -71,24 +78,16 @@ jobs:
             's|^ARG KEYCLOAK_IMAGE=.*keycloak:\([^@]*\)@sha256:.*|\1|p' \
             Dockerfile)
 
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            version=${GITHUB_REF#refs/tags/v}
-            if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "The Keycloak release tag must contain a semantic version." >&2
-              exit 1
-            fi
-            if [[ "$version" != "$approved_version" ]]; then
-              echo "Tag version $version does not match image version $approved_version." >&2
-              exit 1
-            fi
-          elif [[ "$GITHUB_REF" == "refs/heads/production" ]]; then
-            version=$approved_version
-          else
-            echo "Only the production branch and semantic version tags may publish Keycloak." >&2
+          if [[ "$GITHUB_REF" != "refs/heads/production" ]]; then
+            echo "Only the production branch may publish Keycloak." >&2
+            exit 1
+          fi
+          if [[ ! $approved_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Dockerfile's Keycloak base image has no semantic version ($approved_version)." >&2
             exit 1
           fi
 
-          echo "VERSION=$version" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$approved_version" >> "$GITHUB_OUTPUT"
 
       - name: Download the tested candidate of that run
         uses: actions/download-artifact@v5
@@ -226,8 +225,7 @@ jobs:
 
   # Re-runs of a failed publish (gh run rerun --failed) run only this job, so it checks again that
   # the release still points at current production and binds the bytes to keycloak-build's outputs.
-  # In the keycloak-production environment (deployments only from the production branch and v*
-  # tags): its secrets, the Dokploy deploy hook among them, reach no job of another branch.
+  # In the keycloak-production environment (deployments only from the production branch): its secrets, the Dokploy deploy hook among them, reach no job of another branch.
   keycloak-publish:
     needs: [keycloak-build, keycloak-package]
     runs-on: ubuntu-latest
@@ -238,6 +236,7 @@ jobs:
       PUBLISH_IMAGE: ghcr.io/skylab-kulubu/e-skylab-keycloak
       IMAGE_ID: ${{ needs.keycloak-build.outputs.image-id }}
       IMAGE_SHA256: ${{ needs.keycloak-build.outputs.image-sha256 }}
+      TESTED_SHA: ${{ needs.keycloak-build.outputs.tested-sha }}
     steps:
       - uses: actions/checkout@v7
 
@@ -293,10 +292,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # sha-<40> and production as before; sha-<7> of the production commit and of the main commit CI
+      # tested (the commit a release vX.Y.Z points at, ADR 0103), which surum.yml looks the image up by.
+      # The version tags (vX.Y.Z, vX.Y, vX, latest) are added only by surum.yml, never here.
       - name: Publish the tested image bytes
-        env:
-          VERSION: ${{ needs.keycloak-package.outputs.version }}
         run: |
+          [[ $TESTED_SHA =~ ^[0-9a-f]{40}$ ]]
           commit_image="$PUBLISH_IMAGE:sha-$GITHUB_SHA"
           production_image="$PUBLISH_IMAGE:production"
           candidate_id=$(docker image inspect --format '{{.Id}}' "$KEYCLOAK_TEST_IMAGE")
@@ -304,13 +305,10 @@ jobs:
           published_images=(
             "$commit_image"
             "$production_image"
+            "$PUBLISH_IMAGE:sha-${GITHUB_SHA::7}"
           )
-
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            published_images+=(
-              "$PUBLISH_IMAGE:$VERSION"
-              "$PUBLISH_IMAGE:latest"
-            )
+          if [[ $TESTED_SHA != "$GITHUB_SHA" ]]; then
+            published_images+=("$PUBLISH_IMAGE:sha-${TESTED_SHA::7}")
           fi
 
           for image in "${published_images[@]}"; do
@@ -330,10 +328,10 @@ jobs:
             echo
             echo "\`$commit_image@$commit_digest\`"
             echo
-            echo "Production alias: \`production\`"
-            if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            echo "Aliases: \`production\`, \`sha-${GITHUB_SHA::7}\`"
+            if [[ $TESTED_SHA != "$GITHUB_SHA" ]]; then
               echo
-              echo "Version aliases: \`$VERSION\`, \`latest\`"
+              echo "Tested main commit: \`sha-${TESTED_SHA::7}\`"
             fi
             echo
             echo "Candidate commit: \`$GITHUB_SHA\`"

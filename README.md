@@ -159,7 +159,7 @@ flowchart LR
 ├── tests/                        # entegrasyon harness'i, sözleşme betikleri, fixture realm
 ├── scripts/                      # setup-production-webhook.sh
 ├── docs/                         # ayrıntılı belgeler
-└── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, release.yml
+└── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, release.yml, surum.yml, pr.yml, tarama.yml
 ```
 
 | Parça | Sorumluluğu |
@@ -290,7 +290,8 @@ Ayrıntı ve doğrulama sırası: [docs/development-and-ci.md](docs/development-
   her gece (01:23 UTC) ve elle tam takım. Tek zorunlu kontrol `gate`'tir.
 - `full-ci.yml`: `full-ci` etiketli PR'da dalın başında tam koşu başlatır.
 - `integration-all.yml`: bütün aşamaları tek Keycloak'ta, haftada bir (pazartesi 03:17 UTC) ve elle.
-- `release.yml`: `production` dalı ve `v*` etiketleri; derlemez, CI'da test edilmiş aynı imajı yayımlar.
+- `release.yml`: `production` dalı; derlemez, CI'da test edilmiş aynı imajı yayımlar (`production`, `sha-<40>`, `sha-<7>`).
+- `surum.yml`: yayımlanan GitHub Release `vX.Y.Z` aynı imaja `vX.Y.Z`, `vX.Y`, `vX`, `latest` ekler; derlemez (ADR 0103). `pr.yml`: PR başlığı Conventional Commits. `tarama.yml`: haftalık Trivy taraması.
 - Dependabot bağımlılık güncellemelerini açar (`.github/dependabot.yml`).
 
 Ayrıntı: [docs/development-and-ci.md](docs/development-and-ci.md).

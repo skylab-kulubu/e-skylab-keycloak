@@ -181,7 +181,7 @@ stage_api_docs_after_first_reconciliation() {
 # SR_APPROVE_ROLE by hand.
 stage_api_docs_tokens() {
   CURRENT_STAGE='API docs: a role made on SkyNotify outside the reconciler enters the role scope with the next run'
-  local output user_id core skynotify groups size root_id paths body
+  local output user_id core skynotify groups size root_id paths path n
   AD_ENDPOINT="http://localhost:18080/realms/$V2_REALM/protocol/openid-connect/token"
   output=$(ad_operator) || { printf '%s\n' "$output" >&2; fail 'the api-docs step failed'; }
   csr_expect_lines "$output" 'the api-docs step after a new SkyNotify role' \
@@ -247,17 +247,23 @@ stage_api_docs_tokens() {
 
   CURRENT_STAGE='API docs: a person in 30 group paths with YK'"'"'s roles gets a token within 4 KiB'
   # 29 team-like paths of production's length under one root, and /UYELER/YK (YK's core, SkyNotify,
-  # SkyMail and Forms roles), in one partial import; a 30th team path for the overage step.
-  body=$(jq -n -c --arg root "$AD_SIZE_ROOT" \
-    '{ifResourceExists: "FAIL", groups: [{name: $root, subGroups: [range(1; 31) | {name: "EKIP-\(if . < 10 then "0" else "" end)\(.)-LIDERLERI"}]}]}')
-  kcadm create partialImport -r "$V2_REALM" -f - >/dev/null <<<"$body"
+  # SkyMail and Forms roles); a 30th team path for the overage step. Made one by one with the admin API,
+  # as the other stages make their people (a partial import of the groups and a user created with its
+  # groups and password answered unknown_error in CI run 47508633979).
+  root_id=$(kcadm create groups -r "$V2_REALM" -i -s "name=$AD_SIZE_ROOT")
+  [[ -n $root_id ]] || fail "the group $AD_SIZE_ROOT was not created"
+  for n in $(seq -w 1 30); do
+    kcadm create "groups/$root_id/children" -r "$V2_REALM" -s "name=EKIP-$n-LIDERLERI" >/dev/null
+  done
   paths=$(jq -n -c --arg root "$AD_SIZE_ROOT" '[range(1; 30) | "/\($root)/EKIP-\(if . < 10 then "0" else "" end)\(.)-LIDERLERI"] + ["/UYELER/YK"]')
-  user_id=$(jq -n -c --arg u "$AD_SIZE_USER" --arg p "$AD_SIZE_PASSWORD" --argjson g "$paths" \
-    '{username: $u, enabled: true, emailVerified: true, firstName: "Api", lastName: "Belge",
-      email: ($u + "@example.invalid"), groups: $g,
-      credentials: [{type: "password", value: $p, temporary: false}]}' \
-    | kcadm create users -r "$V2_REALM" -i -f -)
+  user_id=$(kcadm create users -r "$V2_REALM" -i -s "username=$AD_SIZE_USER" -s enabled=true \
+    -s "email=$AD_SIZE_USER@example.invalid" -s emailVerified=true -s firstName=Api -s lastName=Belge)
   [[ -n $user_id ]] || fail 'the 30-group person was not created'
+  kcadm set-password -r "$V2_REALM" --userid "$user_id" --new-password "$AD_SIZE_PASSWORD" >/dev/null
+  while IFS= read -r path; do
+    kcadm update "users/$user_id/groups/$(kcadm get "group-by-path$path" -r "$V2_REALM" -c | jq -r .id)" \
+      -r "$V2_REALM" -n -b '{}' >/dev/null
+  done < <(jq -r '.[]' <<<"$paths")
   groups=$(kcadm get "users/$user_id/groups" -r "$V2_REALM" -q max=100 -c | jq -c '[.[].path] | sort')
   json_assert "$groups" 'length == $n' "the size fixture person is not in $AD_GROUP_LIMIT groups: $groups" --argjson n "$AD_GROUP_LIMIT"
   lca_login "$AD_CLIENT" "$AD_REDIRECT" '' "$AD_SIZE_USER" "$AD_SIZE_PASSWORD" openid

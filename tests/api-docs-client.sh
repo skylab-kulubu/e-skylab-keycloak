@@ -260,10 +260,11 @@ stage_api_docs_tokens() {
     -s "email=$AD_SIZE_USER@example.invalid" -s emailVerified=true -s firstName=Api -s lastName=Belge)
   [[ -n $user_id ]] || fail 'the 30-group person was not created'
   kcadm set-password -r "$V2_REALM" --userid "$user_id" --new-password "$AD_SIZE_PASSWORD" >/dev/null
-  while IFS= read -r path; do
+  # A for loop, not "while read": kcadm runs docker exec, which would read the rest of the list.
+  for path in $(jq -r '.[]' <<<"$paths"); do
     kcadm update "users/$user_id/groups/$(kcadm get "group-by-path$path" -r "$V2_REALM" -c | jq -r .id)" \
       -r "$V2_REALM" -n -b '{}' >/dev/null
-  done < <(jq -r '.[]' <<<"$paths")
+  done
   groups=$(kcadm get "users/$user_id/groups" -r "$V2_REALM" -q max=100 -c | jq -c '[.[].path] | sort')
   json_assert "$groups" 'length == $n' "the size fixture person is not in $AD_GROUP_LIMIT groups: $groups" --argjson n "$AD_GROUP_LIMIT"
   lca_login "$AD_CLIENT" "$AD_REDIRECT" '' "$AD_SIZE_USER" "$AD_SIZE_PASSWORD" openid

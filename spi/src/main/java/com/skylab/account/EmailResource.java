@@ -12,13 +12,11 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 import org.keycloak.common.util.Time;
-import org.keycloak.connections.jpa.JpaConnectionProvider;
 import org.keycloak.events.Details;
 import org.keycloak.events.Errors;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.events.EventType;
 import org.keycloak.models.KeycloakSession;
-import org.keycloak.models.ModelDuplicateException;
 import org.keycloak.models.UserModel;
 import org.keycloak.util.JsonSerialization;
 
@@ -315,8 +313,9 @@ public final class EmailResource {
      * nothing and is therefore allowed even when this extension cannot prove it, which keeps
      * members whose school address was imported before the YTÜ link from being refused a no-op.
      * The same no-op holds for a verified primary already on the club's domain (from before the
-     * rule; ortak-kutu 36 asks the person to change it); any other choice of an address on the
-     * club's domain is refused, and the rule never touches an address off it.
+     * rule; {@link ClubPrimaryChange} asks the person to change it at the next sign-in); any other
+     * choice of an address on the club's domain is refused, and the rule never touches an address
+     * off it.
      */
     static PrimaryChoice choosePrimary(String chosen, boolean proven, String currentEmail, boolean emailVerified) {
         if (chosen == null) {
@@ -332,40 +331,20 @@ public final class EmailResource {
     }
 
     /**
-     * Writes Keycloak {@code email} (the Primary e-mail) and flushes it at once, so a
-     * concurrent claim on the same address surfaces here as {@link ModelDuplicateException}
-     * (a clean 409) instead of failing the commit after the response was built.
+     * Writes Keycloak {@code email} (the Primary e-mail) through {@link PrimaryEmail#write}, the write
+     * the club-domain Primary step shares: a final ownership check under the transaction lock, then
+     * the address flushed at once, so a concurrent claim on the same address surfaces as a clean 409
+     * instead of failing the commit after the response was built.
      */
     private void applyPrimary(Caller caller, UserModel user, String address) {
-        String previous = user.getEmail();
-        if (address.equalsIgnoreCase(previous) && user.isEmailVerified()) {
-            return;
-        }
-        if (ClubEmail.isClubDomain(address)) {
+        EventBuilder event = request.event(caller).detail(Details.CONTEXT, PROFILE_CONTEXT);
+        switch (PrimaryEmail.write(request.session(), request.realm(), user, address, event)) {
             // No address on the club's domain becomes the primary: account mail would land in the
             // club's shared mailbox (ADR-0100's addendum of 2026-12-03, decision 6).
-            throw Problems.primaryClubDomain().exception();
+            case CLUB_DOMAIN -> throw Problems.primaryClubDomain().exception();
+            case TAKEN -> throw Problems.emailTaken().exception();
+            case UNCHANGED, WRITTEN -> { }
         }
-        requireFreeAddressForWrite(user, address);
-        EventBuilder event = request.event(caller)
-                .event(EventType.UPDATE_EMAIL)
-                .detail(Details.CONTEXT, PROFILE_CONTEXT)
-                .detail(Details.PREVIOUS_EMAIL, previous)
-                .detail(Details.UPDATED_EMAIL, address);
-        KeycloakSession session = request.session();
-        try {
-            user.setEmail(address);
-            user.setEmailVerified(true);
-            JpaConnectionProvider jpa = session.getProvider(JpaConnectionProvider.class);
-            if (jpa != null) {
-                jpa.getEntityManager().flush();
-            }
-        } catch (ModelDuplicateException exception) {
-            session.getTransactionManager().setRollbackOnly();
-            event.clone().error(Errors.EMAIL_IN_USE);
-            throw Problems.emailTaken().exception();
-        }
-        event.success();
     }
 
     /** A final ownership check under the transaction lock, before the first ownership write. */
@@ -387,8 +366,9 @@ public final class EmailResource {
     }
 
     /**
-     * Whether the address is already the person's School or Personal e-mail, so there is nothing
-     * to prove. Keycloak {@code email} alone does not count: the primary is one of these two, and
+     * Whether the address is already the person's School or proven Personal e-mail, so there is
+     * nothing to prove; an unproven Personal e-mail gets its code. Keycloak {@code email} alone does
+     * not count: the primary is one of these two, and
      * a primary that is neither (set before v2) is exactly what a person proves with a code to make
      * it their Personal e-mail (A1c). It stays the primary ({@link #confirmedBecomesPrimary}).
      */

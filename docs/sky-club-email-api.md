@@ -10,6 +10,35 @@ Taban adres: `https://e.yildizskylab.com/realms/e-skylab/sky-club-email/v1`
 (entegrasyon: `http://localhost:18080/realms/e-skylab-test/sky-club-email/v1`). SkyMail
 çağrısı kenardan geçmez, Docker DNS üzerinden yapılır (ADR-0016).
 
+## Genel bakış
+
+- **Uygulama izni** (e-skylab ADR 0101): yalnız `skymail-service`'in client credentials token'ı
+  (`azp` = `client_id`, kullanıcısı istemcinin kendi servis hesabı) ve `skymail-service`'in kendi
+  rolü `club-email:write` (`resource_access.skymail-service`; servis hesabı hâlâ tutmalı). Kişinin
+  token'ı rolü taşısa da, başka servis hesabının token'ı da `403`; token yoksa `401`. İstemci
+  `KC_SPI_REALM_RESTAPI_EXTENSION__SKY_CLUB_EMAIL__CLIENT_ID` ya da `SKY_CLUB_EMAIL_CLIENT_ID` ile
+  değişir; çağıran istemci başına dakikada 600 istek.
+- `PUT users/{sub}` `{"address": …}`: `204` (yazıldı ya da aynı; eski farklı değerin üstüne yazar),
+  `?check=true` yazmaz. `404 user_not_found` (yok ya da servis hesabı), `422 invalid_address`,
+  `409 address_taken` (başka hesabın kullanıcı adı, birincil, okul, kişisel ya da kulüp e-postası),
+  `409 address_is_primary` / `address_is_personal` (kişinin kendi birincil ya da kişisel e-postası),
+  `503 ownership_unavailable` (sahiplik kilidi alınamadı, `Retry-After`). Gövde bekçiden sonra ve en
+  çok 1 KiB okunur: token'sız her istek `401`.
+- `DELETE users/{sub}?address=…`: koşullu; `204` (silindi, yok ya da kişi yok),
+  `409 club_email_changed` (değer başka, dokunulmaz).
+- `GET users?after=&max=`: `[{"sub", "address"}]`, `after`'dan sonraki en çok `max` hesap, `sub`
+  sırasıyla (keyset), servis hesapları hariç; boş sayfa son.
+- Yazım ve silme `UserModel` ile tek öznitelik, e-posta sahipliği realm kilidi altında; hesap kilitten
+  sonra önbellek atlanarak veritabanından okunur; değer küçük harf ASCII. sky-account'un User Profile bekçisinden geçmez: kayma anında da SkyMail'in
+  yazımları sürer (bırakılan adres hesaptan kalkar). Günlükte `sub` ve sonuç var, adres yok.
+- `skymail-service`'e Keycloak yönetim rolü verilmez.
+
+Entegrasyon testi (`tests/sky-club-email-contract.sh`, `tests/run-integration.sh` `spi` grubu)
+izni (401/403, rol geri alınınca eski token'ın reddi), her hata kodunu, `check`'in yazmamasını,
+iki kişiye eşzamanlı iki yazımda tek kazananı, bir kişiye eşzamanlı silme ve yazımın yazımla
+bitmesini, koşullu silmeyi, keyset sayfalı listeyi ve günlükte adres olmamasını gerçek Keycloak
+üzerinde doğrular.
+
 ## İzin: Uygulama izni (Application permission)
 
 | | |

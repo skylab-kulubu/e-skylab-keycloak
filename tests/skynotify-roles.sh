@@ -4,10 +4,10 @@
 # and cr_group_id, cr_operator_reconcile and CR_ATTRIBUTE from core-roles.sh.
 #
 # SkyNotify's Privileged roles (runbook §25): skynotify:system-mails:read (skynotify-backend #61, the
-# content of single system mails) and skynotify:mails:tracking:read (iletisim-servisi 14b/17, T2) are
-# made by the reconciler on every run (it only warns while they are unseeded); the operator's
-# core-roles step grants them once to ADMIN, YK and DK and marks them, the same way as core's resource
-# roles. skynotify:audit:read (who opened a masked mail's content; skymail-frontend-rewrite 32, Yusuf
+# content of single system mails) is made by the reconciler on every run (it only warns while it is
+# unseeded); the operator's core-roles step grants it once to ADMIN, YK and DK and marks it, the same
+# way as core's resource roles. skynotify:mails:tracking:read left the list when skynotify-backend #157
+# removed it: it is made nowhere and seeded nowhere. skynotify:audit:read (who opened a masked mail's content; skymail-frontend-rewrite 32, Yusuf
 # 2026-11-22: an audit role of its own, as Purview's Audit Reader) is made the same way and goes to
 # DK alone: ADMIN and YK, who may open the content, do not read its record. skynotify:suppressions:manage (ADR 0073, skymail-bounce-isleme 06) and
 # skynotify:unsubscribes:reactivate (ADR 0072 decision 7, abonelik-cikisi 10) are made the same way and
@@ -22,7 +22,8 @@
 # left the list (ticket 03, D-1): it is made nowhere and seeded nowhere.
 
 SR_ROLE=skynotify:system-mails:read
-SR_TRACK_ROLE=skynotify:mails:tracking:read
+# Removed by skynotify-backend #157: made nowhere, seeded nowhere.
+SR_TRACK_GONE_ROLE=skynotify:mails:tracking:read
 # The audit role (skymail-frontend-rewrite 32), seeded to DK alone.
 SR_AUDIT_ROLE=skynotify:audit:read
 # The two write roles the reconciler makes (descriptions), seeded to ADMIN and YK alone.
@@ -65,31 +66,29 @@ sr_effective_roles() {
 stage_skynotify_roles_after_first_reconciliation() {
   CURRENT_STAGE='skynotify Privileged roles: created by the first reconciliation, not granted'
   local log="$TEST_STATE_DIR/reconcile-first.log" roles path role
-  grep -Fq "[reconcile] Privileged roles of skynotify (12): created ($SR_ROLE, $SR_TRACK_ROLE, $SR_AUDIT_ROLE, $SR_SUPPRESS_ROLE, $SR_REACTIVATE_ROLE); not in the realm, the application makes them, seeded once they exist: $SR_ABSENT" "$log" \
-    || fail "the first reconciliation did not create $SR_ROLE, $SR_TRACK_ROLE, $SR_AUDIT_ROLE, $SR_SUPPRESS_ROLE and $SR_REACTIVATE_ROLE alone, or did not name SkyNotify's absent roles"
-  grep -Fq "[reconcile] WARNING: skynotify roles not yet granted to the Privileged groups: $SR_ROLE $SR_TRACK_ROLE $SR_AUDIT_ROLE $SR_SUPPRESS_ROLE $SR_REACTIVATE_ROLE skynotify:access skynotify:lists:read" "$log" \
+  grep -Fq "[reconcile] Privileged roles of skynotify (11): created ($SR_ROLE, $SR_AUDIT_ROLE, $SR_SUPPRESS_ROLE, $SR_REACTIVATE_ROLE); not in the realm, the application makes them, seeded once they exist: $SR_ABSENT" "$log" \
+    || fail "the first reconciliation did not create $SR_ROLE, $SR_AUDIT_ROLE, $SR_SUPPRESS_ROLE and $SR_REACTIVATE_ROLE alone, or did not name SkyNotify's absent roles"
+  grep -Fq "[reconcile] WARNING: skynotify roles not yet granted to the Privileged groups: $SR_ROLE $SR_AUDIT_ROLE $SR_SUPPRESS_ROLE $SR_REACTIVATE_ROLE skynotify:access skynotify:lists:read" "$log" \
     || fail 'the first reconciliation did not report the unseeded skynotify roles'
   roles=$(kcadm get "clients/$(lca_client_uuid skynotify)/roles" -r "$V2_REALM" -c)
   json_assert "$roles" '[.[] | select(.name == $r) | .description] == ["Tekil sistem postalarının (doğrulama, bildirim) içeriğini görür (skynotify-backend #61)"]' \
     "$SR_ROLE was not created with its description" --arg r "$SR_ROLE"
-  json_assert "$roles" '[.[] | select(.name == $r) | (.description | startswith("Her gönderimin kişi bazındaki açılma ve tıklama raporunu görür")) and .composite == false] == [true]' \
-    "$SR_TRACK_ROLE was not created with its description or was created as a composite" --arg r "$SR_TRACK_ROLE"
   json_assert "$roles" '[.[] | select(.name == $r) | (.description | startswith("Maskeli içeriği kimin açtığını görür")) and .composite == false] == [true]' \
     "$SR_AUDIT_ROLE was not created with its description or was created as a composite" --arg r "$SR_AUDIT_ROLE"
   json_assert "$roles" '[.[] | select(.name == $r) | (.description | startswith("SkyNotify: bastırma listesini görür")) and .composite == false] == [true]' \
     "$SR_SUPPRESS_ROLE was not created with its description or was created as a composite" --arg r "$SR_SUPPRESS_ROLE"
   json_assert "$roles" '[.[] | select(.name == $r) | (.description | startswith("SkyNotify: kimliği olmayan adresin kendi çıkışını")) and .composite == false] == [true]' \
     "$SR_REACTIVATE_ROLE was not created with its description or was created as a composite" --arg r "$SR_REACTIVATE_ROLE"
-  for role in $SR_ABSENT "$SR_GONE_ROLE"; do
+  for role in $SR_ABSENT "$SR_GONE_ROLE" "$SR_TRACK_GONE_ROLE"; do
     [[ $role == skynotify:mails:send ]] && continue
     json_assert "$roles" '[.[] | select(.name == $r)] | length == 0' "the reconciler created SkyNotify's own role $role" --arg r "$role"
   done
-  [[ -z $(sr_seed_mark) && -z $(sr_seed_mark "$SR_TRACK_ROLE") && -z $(sr_seed_mark "$SR_AUDIT_ROLE") && -z $(sr_seed_mark "$SR_SUPPRESS_ROLE") \
+  [[ -z $(sr_seed_mark) && -z $(sr_seed_mark "$SR_AUDIT_ROLE") && -z $(sr_seed_mark "$SR_SUPPRESS_ROLE") \
     && -z $(sr_seed_mark skynotify:access) ]] \
     || fail 'the reconciler identity marked a skynotify role as seeded'
   for path in "${SR_PRIVILEGED[@]}"; do
-    json_assert "$(sr_group_roles "$path")" 'index($r) == null and index($t) == null and index($s) == null and index($a) == null and index("skynotify:access") == null' \
-      "the reconciler identity granted a skynotify Privileged role to $path" --arg r "$SR_ROLE" --arg t "$SR_TRACK_ROLE" --arg s "$SR_SUPPRESS_ROLE" \
+    json_assert "$(sr_group_roles "$path")" 'index($r) == null and index($s) == null and index($a) == null and index("skynotify:access") == null' \
+      "the reconciler identity granted a skynotify Privileged role to $path" --arg r "$SR_ROLE" --arg s "$SR_SUPPRESS_ROLE" \
       --arg a "$SR_AUDIT_ROLE"
   done
 }
@@ -102,8 +101,6 @@ stage_skynotify_roles_seeded_by_operator() {
   skynotify_uuid=$(lca_client_uuid skynotify)
   [[ $(sr_seed_mark) =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ /ADMIN,/UYELER/YK,/UYELER/DK$ ]] \
     || fail "$SR_ROLE lacks its seed mark after the operator step (got: $(sr_seed_mark))"
-  [[ $(sr_seed_mark "$SR_TRACK_ROLE") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ /ADMIN,/UYELER/YK,/UYELER/DK$ ]] \
-    || fail "$SR_TRACK_ROLE lacks its seed mark after the operator step (got: $(sr_seed_mark "$SR_TRACK_ROLE"))"
   # Unmarked until now, so seeded with its whole set at once: no seed addition after it.
   [[ $(sr_seed_mark "$SR_SEAT_ROLE") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ /ADMIN,/UYELER/YK,/UYELER/DK$ ]] \
     || fail "$SR_SEAT_ROLE was not seeded to ADMIN, YK and DK at once (got: $(sr_seed_mark "$SR_SEAT_ROLE"))"
@@ -111,7 +108,7 @@ stage_skynotify_roles_seeded_by_operator() {
     [[ $(sr_seed_mark "$role") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ /ADMIN,/UYELER/YK$ ]] \
       || fail "$role was not seeded to ADMIN and YK alone (got: $(sr_seed_mark "$role"))"
   done
-  [[ -z $(sr_seed_mark "$SR_GONE_ROLE") ]] || fail "$SR_GONE_ROLE was seeded"
+  [[ -z $(sr_seed_mark "$SR_GONE_ROLE") && -z $(sr_seed_mark "$SR_TRACK_GONE_ROLE") ]] || fail "$SR_GONE_ROLE or $SR_TRACK_GONE_ROLE was seeded"
   # The audit role: DK alone (the core-roles stage's /UYELER/DK); neither ADMIN nor YK, nor the YK
   # member (want below has no audit role).
   [[ $(sr_seed_mark "$SR_AUDIT_ROLE") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ /UYELER/DK$ ]] \
@@ -120,7 +117,7 @@ stage_skynotify_roles_seeded_by_operator() {
     json_assert "$(sr_group_roles "$path")" 'index($a) == null' "$path got $SR_AUDIT_ROLE (DK alone reads the record)" \
       --arg a "$SR_AUDIT_ROLE"
   done
-  want=$(printf '%s\n' "$SR_ROLE" "$SR_TRACK_ROLE" "$SR_SEAT_ROLE" "${SR_ADMIN_YK_ROLES[@]}" | jq -R . | jq -sc .)
+  want=$(printf '%s\n' "$SR_ROLE" "$SR_SEAT_ROLE" "${SR_ADMIN_YK_ROLES[@]}" | jq -R . | jq -sc .)
   for path in "${SR_PRIVILEGED[@]}"; do
     json_assert "$(sr_group_roles "$path")" '. as $held | $want | all(. as $r | $held | index($r) != null)' \
       "$path did not get the skynotify code area roles" --argjson want "$want"
@@ -165,14 +162,14 @@ stage_skynotify_roles_seeded_by_operator() {
   json_assert "$(sr_group_roles /ADMIN)" 'index($r) == null' "/ADMIN got $SR_APPROVE_ROLE (YK alone approves)" --arg r "$SR_APPROVE_ROLE"
   json_assert "$(sr_group_roles /DK)" 'length == 0' "/DK got a skynotify role"
 
-  CURRENT_STAGE='skynotify Privileged roles: mails:tracking:read goes to DK too (a reading role)'
-  kcadm update "clients/$skynotify_uuid/roles/$SR_TRACK_ROLE" -r "$V2_REALM" -s 'attributes={}' >/dev/null
+  CURRENT_STAGE='skynotify Privileged roles: system-mails:read goes to DK too (a reading role)'
+  kcadm update "clients/$skynotify_uuid/roles/$SR_ROLE" -r "$V2_REALM" -s 'attributes={}' >/dev/null
   output=$(cr_operator_reconcile) || { printf '%s\n' "$output" >&2; fail 'the operator step failed'; }
-  grep -F "[reconcile] skynotify role $SR_TRACK_ROLE: seeded once to " <<<"$output" | grep -Fq '(granted to: /DK)' \
-    || { printf '%s\n' "$output" >&2; fail "the unmarked $SR_TRACK_ROLE was not seeded to /DK (ADMIN and YK already held it)"; }
-  [[ $(sr_seed_mark "$SR_TRACK_ROLE") == *,/DK* || $(sr_seed_mark "$SR_TRACK_ROLE") == *\ /DK,* ]] \
-    || fail "the seed mark of $SR_TRACK_ROLE does not name /DK: $(sr_seed_mark "$SR_TRACK_ROLE")"
-  json_assert "$(sr_group_roles /DK)" '. == [$t]' "/DK does not hold exactly $SR_TRACK_ROLE" --arg t "$SR_TRACK_ROLE"
+  grep -F "[reconcile] skynotify role $SR_ROLE: seeded once to " <<<"$output" | grep -Fq '(granted to: /DK)' \
+    || { printf '%s\n' "$output" >&2; fail "the unmarked $SR_ROLE was not seeded to /DK (ADMIN and YK already held it)"; }
+  [[ $(sr_seed_mark "$SR_ROLE") == *,/DK* || $(sr_seed_mark "$SR_ROLE") == *\ /DK,* ]] \
+    || fail "the seed mark of $SR_ROLE does not name /DK: $(sr_seed_mark "$SR_ROLE")"
+  json_assert "$(sr_group_roles /DK)" '. == [$t]' "/DK does not hold exactly $SR_ROLE" --arg t "$SR_ROLE"
   kcadm delete "groups/$dk_id" -r "$V2_REALM" >/dev/null
 }
 

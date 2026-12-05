@@ -36,3 +36,33 @@ set.
 `keycloak_to_rabbitmq_events_dropped_total{reason}`,
 `keycloak_to_rabbitmq_events_published_total`,
 `keycloak_to_rabbitmq_queued_events` and `keycloak_to_rabbitmq_blocked`.
+
+3.5.0 (ADR-0071 TLS addendum) trusts the broker by a PEM file of one or more
+CA certificates (`KK_TO_RMQ_CA_CERT_FILE`, an in-memory trust store without a
+password; the JKS `KK_TO_RMQ_TRUST_STORE` is used only when it is not set),
+always verifies the server name (`KK_TO_RMQ_URL` against the certificate's
+subject alternative names), offers TLS 1.3 and 1.2 only and defaults the port
+to 5671 when TLS is on. Settings that cannot be used (TLS files that cannot be
+read, `use_tls` other than true or false, TLS on plain AMQP's port 5672) stop
+Keycloak at start-up; a broker that cannot be reached does not. The publisher
+connects at start-up in the background and logs the outcome (INFO, or WARN
+with the failure's short cause chain), and Keycloak's metrics gain
+`keycloak_to_rabbitmq_connected` and
+`keycloak_to_rabbitmq_connect_failures_total`. The event contract
+(`asyncapi.json`) is unchanged.
+
+3.6.0 (ADR-0071, deviation 4 closed) replaces the in-memory queue with a
+transactional outbox. The listener writes each catalog event to the
+`SKY_EVENT_OUTBOX` table with one INSERT on the JDBC connection of the
+Keycloak transaction that made the event (a `JpaEntityProvider` applies the
+table's Liquibase changelog; there is no entity class); a write that fails
+rolls the transaction back. A relay thread takes the due rows
+(`FOR UPDATE SKIP LOCKED`), publishes them on a confirm channel with
+`mandatory` set and, in the same database transaction, deletes the rows the
+broker confirmed and puts the others off (1 s doubling to 5 minutes). A row
+is never given up: it stays until the broker confirms it. Keycloak's metrics
+gain the `skylab_outbox_*` families (`outbox="sky_event_outbox"`; no
+`skylab_outbox_given_up_total`), `keycloak_to_rabbitmq_publish_failures_total{reason}`
+and `keycloak_to_rabbitmq_outbox_write_failures_total`;
+`keycloak_to_rabbitmq_events_dropped_total` and
+`keycloak_to_rabbitmq_queued_events` are gone.

@@ -1,8 +1,10 @@
 # Keycloak olayları RabbitMQ'ya (ADR-0071 karar 8, RabbitMQ R07)
 
 İmajdaki `keycloak-to-rabbitmq` olay dinleyicisi (`rabbitmq-provider/`,
-`keycloak-to-rabbit-3.4.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
+`keycloak-to-rabbit-3.6.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
 **yalnız olay kataloğundakileri**, **yalnız kimliklerle** RabbitMQ'ya yayımlar.
+Olay, onu doğuran Keycloak işleminde giden kutusuna yazılır ve broker onaylayana
+dek orada bekler (3.6.0, aşağıda "Giden kutusu ve aktarıcı").
 Tüketici core'dur: her kullanıcı olayında `usersync.Wake()` çağırır, verinin
 kendisini Keycloak'tan okur (ADR-0008, core-backend #270). Olay yalnız
 eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
@@ -17,9 +19,11 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
 | `DELETE_ACCOUNT` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.DELETE_ACCOUNT` | Hesap konsolundan silme (bizde kapalı olmalı; gelirse core uyarı yazar) |
 | admin `USER` `CREATE`, `UPDATE`, `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.USER.<CREATE\|UPDATE\|DELETE>` | Admin API'siyle kullanıcı yazımı |
 | admin `GROUP` yalnız `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP.DELETE` | Konsoldan ya da Admin API'siyle grup (alt grup dahil) silindi |
+| admin `GROUP_MEMBERSHIP` `CREATE`, `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.<CREATE\|DELETE>` | Konsoldan ya da Admin API'siyle kullanıcı gruba eklendi ya da gruptan çıkarıldı |
 
 - **Katalog kaynak başına işlem kümesidir** (`RabbitMqConfig.CATALOG_ADMIN_OPERATIONS`):
-  `USER` → `CREATE`, `UPDATE`, `DELETE`; `GROUP` → yalnız `DELETE`. `GROUP`
+  `USER` → `CREATE`, `UPDATE`, `DELETE`; `GROUP` → yalnız `DELETE`;
+  `GROUP_MEMBERSHIP` → `CREATE` (katıldı), `DELETE` (ayrıldı). `GROUP`
   `CREATE`/`UPDATE` çıkmaz: core her grup yazımında (öznitelik, rol, ad) `GROUP
   UPDATE` üretir, bağı olmadığı için `unrouted`'a düşer ve R06 alarmı çalardı.
 - **core `GROUP.DELETE` ile ne yapar** (RabbitMQ olayları bilet 06): olayı
@@ -28,12 +32,34 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   24 saatlik tur kaçanı kapatır (ADR-0071 sapma 4). Bağ:
   `KK.EVENT.ADMIN.{keycloak_realm}.SUCCESS.GROUP.DELETE` → `core.keycloak`
   (bilet 04; production'da dinleyici açılmadan önce kurulu olmalı).
+- **`GROUP_MEMBERSHIP` neden var** (RabbitMQ denetimi S3): üyelik değişikliği
+  tüketiciye saatlik ya da gecelik tur yerine hemen ulaşsın. Olay uyandırıcıdır,
+  kişinin üyeliklerini taşımaz: tüketici yalnız `resourcePath` =
+  `users/<kullanıcı id>/groups/<grup id>`'yi alır, kişinin güncel üyeliklerini
+  Keycloak'tan (ya da core'dan) okur; periyodik tur kaçanı kapatır (ADR-0071
+  sapma 4). Grubun adı ve yolu (`/UYELER/YK` gibi), kullanıcının adı ve
+  e-postası gitmez: Keycloak dinleyiciye bütün grubu temsil, kullanıcı adını ve
+  e-postayı ayrıntı olarak verir, sağlayıcı ikisini de yayımlamaz. Keycloak
+  26.7.4 üyelik olayını yalnız `PUT`/`DELETE users/<id>/groups/<id>` uçlarında
+  üretir (konsol da onları çağırır). `PUT` kişi grubun doğrudan üyesiyse olay
+  üretmez (`isDirectMember`); yalnız alt grubundaysa doğrudan üyelik ekler ve
+  `CREATE` üretir. `DELETE` kişi gruba ne doğrudan ne alt grup yoluyla bağlıysa
+  olay üretmez (`isMemberOf`); kişi yalnız bir alt gruptaysa üst gruptan silme
+  hiçbir üyeliği değiştirmez (`leaveGroup` doğrudan satır bulamaz) ama yine de
+  `DELETE` üretir. Bu boş `DELETE` tüketici için zararsızdır: olay yalnız
+  uyandırır, tüketici kişinin üyeliklerini yeniden okur ve aynısını bulur.
+  Gruplarıyla açılan kullanıcı yalnız `USER.CREATE`, IdP eşleyicisinin
+  girişte verdiği üyelik hiç admin olayı üretmez, grup silinince üyeler için
+  ayrıca olay çıkmaz (onu `GROUP.DELETE` söyler); bunları periyodik tur kapatır. Bağ:
+  `KK.EVENT.ADMIN.{keycloak_realm}.SUCCESS.GROUP_MEMBERSHIP.*` → `core.keycloak`
+  (ops'un RabbitMQ topolojisi); production'da
+  `KK_TO_RMQ_ADMIN_RESOURCES`'a eklenmeden önce kurulu olmalı (aşağıda "Ayarlar").
 - Keycloak admin olaylarını realm'in admin olay kaydı (`adminEventsEnabled`)
   kapalıyken de dinleyicilere verir; entegrasyon testi silmeyi kayıt kapalıyken
   yapıp mesajı ölçer.
 
 - Başka hiçbir tür çıkmaz: `LOGIN`, `CODE_TO_TOKEN`, `*_ERROR`, admin `REALM`,
-  `CLIENT`, `GROUP_MEMBERSHIP`, `GROUP` `CREATE`/`UPDATE`, `USER ACTION` (eylem postası, parola sıfırlama)
+  `CLIENT`, `REALM_ROLE_MAPPING`, `CLIENT_ROLE_MAPPING`, `GROUP` `CREATE`/`UPDATE`, `USER ACTION` (eylem postası, parola sıfırlama)
   dinleyicide, kanal açılmadan düşer. Katalog koddadır
   (`RabbitMqConfig.CATALOG_*`); genişletmek kod, inceleme ve ADR işidir.
 - Yalnız başarılı olaylar çıkar. Hatalı olayların türü zaten ayrıdır
@@ -57,9 +83,9 @@ bağlamanın beklediği yer orası.
 | `cloudEvents_specversion` | `1.0` |
 | `cloudEvents_id` | Keycloak'ın olay kimliği (gövdedeki `id`, `message-id`) |
 | `cloudEvents_source` | Realm'in issuer adresi: `https://e.yildizskylab.com/realms/<realm>` (realm'in jetonlarındaki `iss`) |
-| `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`) |
+| `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`, `…admin.group_membership.create`) |
 | `cloudEvents_time` | Olay zamanı, RFC 3339, UTC |
-| `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP` gelince `users/<id>/groups/<id>`) |
+| `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP`'te `users/<id>/groups/<id>`) |
 | `cloudEvents_dataschema` | `tag:yildizskylab.com,2026:schema:keycloak.user-event:1` ya da `…:keycloak.admin-event:1` (son sayı şema sürümü) |
 
 Sözleşme makinece okunur: [`rabbitmq-provider/asyncapi.json`](../rabbitmq-provider/asyncapi.json)
@@ -93,6 +119,13 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
 {"id":"7d02…","realmId":"5b0e…","resourceType":"GROUP","operationType":"DELETE","resourcePath":"groups/9e3c…","time":1792656000000}
 ```
 
+Grup üyeliği de aynı biçimdedir; yalnız kullanıcının ve grubun kimliği gider
+(`asyncapi.json`'daki `group-membership-create` örneği):
+
+```json
+{"id":"a3e1f7c9-2d4b-4e8a-b6c0-1f5d9e3a7b28","realmId":"5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45","resourceType":"GROUP_MEMBERSHIP","operationType":"CREATE","resourcePath":"users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30/groups/9e3c1d7a-5b2f-4a6e-8c0d-3f1b7e9a2c54","time":1796385600000}
+```
+
 - **Yayımlanmayanlar:** IP adresi, `sessionId`, `details` (kayıtta kullanıcı
   adı ve e-posta, `UPDATE_EMAIL`'de eski ve yeni adres), admin temsili (admin
   olay ayrıntıları açık olduğu için Keycloak dinleyiciye bütün kullanıcıyı
@@ -110,48 +143,85 @@ Grup silme aynı biçimdedir; grubun adı ve yolu (`/Ekipler/…`) gitmez:
   değildi), `delivery-mode` = 2 (kalıcı),
   `timestamp` = olay zamanı, `headers` = yukarıdaki `cloudEvents_*`. Tüketici
   tekrarı bu kimlikle eler.
-- Yayın Keycloak işlemi commit edildikten sonra, giden kutusu ve publisher
-  confirms olmadan yapılır (SPEC §3.1 Keycloak istisnası).
+- Olay Keycloak işleminde giden kutusuna yazılır, broker'ın onayından sonra
+  silinir (3.6.0, aşağıda). Teslim en az bir kezdir: aynı olay aynı kimlikle
+  yeniden gelebilir, tüketici `(source, id)` ile eler.
 
-## Yayın isteği bekletmez (3.3.0)
+## Giden kutusu ve aktarıcı (3.6.0)
 
-İstek thread'i ağa hiç dokunmaz: commit'ten sonra mesajı sınırlı bir kuyruğa
-(1000 olay) bırakır ve döner. Broker'la tek bir arka plan thread'i
-(`keycloak-to-rabbitmq-publisher`) konuşur; tek bağlantı, tek kanal kullanır.
+ADR-0071 karar 6'nın kalıbı (transactional outbox + publisher confirms); sapma 4
+kapandı. core'un `core_event_outbox` aktarıcısıyla aynı kurallar.
 
-- **Olay düşer, istek beklemez:** kuyruk doluysa, broker yayını engelliyorsa
-  (kaynak alarmı, `connection.blocked`), bağlantı yoksa ya da yayın hata
-  verirse olay düşer. Her yeni nedenin ilk düşüşünde ve sonra en çok dakikada
-  bir WARN satırı yazılır: `keycloak-to-rabbitmq dropped event <routing key>:
-  <neden>; N dropped since start`. Satırda yalnız routing key vardır. 3.4.0'dan
-  beri her düşüş nedeniyle birlikte Keycloak metriklerinde de sayılır
-  (aşağıda "Metrikler"); bekçi oradan okur. Açığı core'un 5 dakikalık eşitleme
-  turu kapatır (ADR-0071 sapma 4 ve 12).
-- Bağlantı alarm sürerken koparsa (broker alarmı çözmek için yeniden
-  başlatıldıysa, ağ kesildiyse) bloklu durum o bağlantıyla birlikte biter;
-  sonraki olay yeni bağlantıdan gider.
-- **WARN'sız kayıp:** publisher confirms olmadığı için şu durumlarda olay
-  WARN yazılmadan ve sayılmadan kaybolur: exchange yoksa (broker kanalı 404
-  ile kapatır; o mesaj ve kapanma fark edilene kadar yayımlananlar), bağlantı
-  koptuğunda TCP tamponunda bekleyen mesajlar, hiçbir kuyruğa bağlanmayan
-  mesaj (`mandatory` yok; topolojide `unrouted` alternatif exchange'ine düşer,
-  R06 alarmı görür).
-- **Kısa zaman aşımları:** bağlantı 2 sn, el sıkışma 3 sn, kanal RPC 3 sn,
-  kapanış 1 sn, heartbeat 30 sn. İstemcinin otomatik kurtarması kapalıdır;
-  yayıncı bağlantıyı kendisi yeniden açar, başarısız denemeden sonra en erken
-  5 sn sonra.
-- **Kapanış:** Keycloak dururken kuyrukta kalanlar en çok 2 sn yayımlanır,
-  kalanı düşer; yanıt vermeyen broker'da bağlantı kesilir (abort).
-- Entegrasyon testi broker çalışırken, duraklatılmışken (`docker compose
-  pause`: soketini okumayan, yanıtsız broker) ve bellek alarmıyla
-  bloklanmışken Admin API kullanıcı güncellemesinin (katalog olayı, kaydın
-  `REGISTER`'ıyla aynı yayın yolu) 2 sn'nin altında yanıtlandığını ölçer.
-  Bloklu aşamada alarmın açıldığını (`/api/nodes` `mem_alarm`) ve sağlayıcının
-  bloklu bağlantıyı görüp olayı düşürdüğünü (Keycloak günlüğü) ve
-  `/metrics`'te `reason="blocked"` sayacının arttığını denetler; broker dönünce
-  yayının sürdüğünü doğrular.
+**Yazım (isteğin işleminde).** Dinleyici katalogdaki olayı, onu doğuran Keycloak
+işleminin JDBC bağlantısında tek `INSERT` ile `SKY_EVENT_OUTBOX` tablosuna yazar:
+kayıt, e-posta ya da profil değişikliği, Admin API yazımı commit olursa olay da
+olur; geri alınırsa olay da gider. İstek ağa dokunmaz, broker'ı beklemez. Katalog
+dışı olay (giriş dahil) tabloya hiç yazılmaz: **giriş giden kutusuna yazmaz.**
+İşlem commit olunca aktarıcı uyandırılır (gecikme milisaniyeler).
 
-## Metrikler (3.4.0)
+- Yazım başarısızsa iş de geri alınır (değişiklik olaysız kalmaz): PostgreSQL
+  başarısız `INSERT`'ten sonra işlemi zaten iptal eder, istek commit'te hata
+  verir; SQL'e varmadan oluşan hata için işlem geri almaya işaretlenir. Satır:
+  `ERROR keycloak-to-rabbitmq could not write event <routing key> to the outbox
+  (<neden>); its transaction is rolled back`, sayaç
+  `keycloak_to_rabbitmq_outbox_write_failures_total`. Keycloak'ın kendi olay deposu
+  da aynı işlemde yazılır ve isteği aynı biçimde düşürür; veritabanı kapalıyken
+  Keycloak zaten çalışmaz.
+
+**Tablo.** Sağlayıcının Liquibase değişiklik seti
+(`META-INF/sky-event-outbox-changelog.xml`, `JpaEntityProvider` `sky-event-outbox`);
+Keycloak açılışta kendi göç adımında, DB kilidi altında uygular ve geçmişi
+`DATABASECHANGELOG_SKY_EVENT_` tablosunda tutar. Varlık sınıfı yoktur: satırlar
+Keycloak işleminin JDBC bağlantısında düz SQL'le yazılır ve okunur.
+`KC_DB_SCHEMA` ayarlıysa tablo o şemadadır.
+
+| Sütun | |
+| --- | --- |
+| `ID` | satırın kimliği (UUID) |
+| `EVENT_ID` | Keycloak'ın olay kimliği: `message-id`, `cloudEvents_id`, gövdedeki `id` |
+| `ROUTING_KEY`, `HEADERS`, `BODY`, `EVENT_TIME` | mesaj (başlıklar ve gövde JSON; yalnız kimlikler) |
+| `CREATED_AT`, `ATTEMPTS`, `NEXT_ATTEMPT_AT`, `LAST_ERROR` | ms; son hatanın sözcüğü |
+
+**Aktarıcı (arka plan, düğüm başına bir iş parçacığı:
+`keycloak-to-rabbitmq-relay`).** Uyandırılınca ve 2 sn'de bir zamanı gelen en çok
+50 satırı bir veritabanı işleminde alır (en eskisi önce, `FOR UPDATE SKIP LOCKED`:
+iki Keycloak düğümü aynı satırı aynı anda yayımlamaz), hepsini tek confirm
+kanalında art arda yayımlar (sıra garanti değildir, ADR-0071 karar 5), onayları en
+çok 5 sn bekler ve aynı işlemde:
+
+- `basic.ack` gelen ve geri dönmeyen satırı siler;
+- ötekini erteler: `ATTEMPTS + 1`, `NEXT_ATTEMPT_AT` 1 sn'den ikiye katlanarak en
+  çok 5 dk, `LAST_ERROR`: `nack`, `returned` (`mandatory`: hiçbir kuyruğa gitmedi;
+  topolojide `unrouted` alternatif exchange'i olduğu için olmaz), `timeout` (5 sn'de
+  onay yok: bağlantı kesilir, yeniden açılır), `closed` (kanal kapandı: exchange
+  yok 404, izin yok 403, bağlantı koptu), `blocked` (yayın sırasında broker
+  engelledi).
+
+Onaydan sonra silme kaybolursa (commit düşerse) satır aynı `EVENT_ID` ile bir daha
+yayımlanır; tüketici tekrarı eler. Broker kapalıyken ya da bağlantıyı
+engellerken (`connection.blocked`) aktarıcı veritabanına dokunmaz, satırlar bekler.
+Bağlantı başarısız denemeden sonra en erken 5 sn, sonra 10, 20, 40 ve en çok 60 sn
+sonra yeniden açılır. Keycloak dururken bekleyen satırlar tabloda kalır, sonraki
+açılışta gider. Aktarıcının veritabanı işi Keycloak göçünü bitirince
+(`PostMigrationEvent`) başlar; açılış bir şey beklemez.
+
+**Vazgeçme yok.** Yalnız broker'ın onayladığı satır silinir. Aktarıcı hiçbir
+satırdan vazgeçmez: onaylanmayan satır, ne kadar sürerse sürsün, en çok 5 dakikada
+bir yeniden denenir (core'un `core_event_outbox`'ı gibi). Olay kaybı yerine alarm:
+en eski bekleyen bir saati geçince bekçi uyarır
+(`skylab_outbox_oldest_pending_seconds`).
+
+**Kısa zaman aşımları:** bağlantı 2 sn, el sıkışma 3 sn, kanal RPC 3 sn, kapanış
+1 sn, heartbeat 30 sn, onay 5 sn. İstemcinin otomatik kurtarması kapalıdır.
+
+Entegrasyon testi (`tests/run-integration.sh`) broker çalışırken, duraklatılmışken
+(`docker compose pause`: soketini okumayan, yanıtsız broker), bellek alarmıyla
+bloklanmışken ve durdurulmuşken Admin API kullanıcı güncellemesinin 2 sn'nin altında
+yanıtlandığını ölçer; olayların tabloda beklediğini, hiçbirinin düşmediğini, broker
+dönünce tablonun boşaldığını ve durdurma sırasında Keycloak'ın kaydettiği her olayın
+kuyruğa kendi kimliğiyle geldiğini denetler.
+
+## Metrikler (3.6.0)
 
 Sağlayıcı sayılarını Keycloak'ın kendi metriklerine verir (Micrometer, Keycloak'ın
 genel kaydı; imajda `KC_METRICS_ENABLED=true`). Yönetim arayüzündedir:
@@ -160,19 +230,38 @@ bağlı değildir, dışarıdan okunmaz. Etiketler sabit sözcüklerdir: olay, r
 key, realm ya da kişi yoktur. Sayaçlar düğüm başınadır, Keycloak yeniden
 başlayınca 0'dan başlar (Prometheus sayacı; artış `increase()` ile okunur).
 
+Giden kutusu, bütün SKY LAB giden kutularının ailesinde (core
+`docs/outbox-metrics.md`), `outbox="sky_event_outbox"`:
+
 | Metrik | Tür | Anlamı |
 |---|---|---|
-| `keycloak_to_rabbitmq_events_dropped_total{reason}` | sayaç | Düşen olaylar. `reason`: `queue_full` (1000'lik kuyruk dolu), `blocked` (broker kaynak alarmıyla engelliyor), `no_connection` (bağlantı yok ya da yeniden deneme aralığında), `publish_failed` (yayın hata verdi), `stopping` (Keycloak dururken). Her neden açılıştan beri 0'la durur. |
-| `keycloak_to_rabbitmq_events_published_total` | sayaç | Broker'a verilen olaylar. |
-| `keycloak_to_rabbitmq_queued_events` | gösterge | Şu an kuyrukta bekleyen olaylar. |
-| `keycloak_to_rabbitmq_blocked` | gösterge | Broker yayını engellerken 1. |
+| `skylab_outbox_pending{outbox}` | gösterge | Son okumada bekleyen satır (30 sn'de bir okunur; ilk iyi okumadan önce `NaN`) |
+| `skylab_outbox_oldest_pending_seconds{outbox}` | gösterge | En eski bekleyenin yaşı; bekleyen yoksa 0 |
+| `skylab_outbox_read_errors_total` | sayaç | İki göstergenin başarısız okumaları |
+| `skylab_outbox_last_read_timestamp_seconds` | gösterge | Son iyi okumanın Unix zamanı; öncesinde 0 |
 
-**Alarm eşiği:** `keycloak_to_rabbitmq_events_dropped_total` herhangi bir
-nedenle artarsa (`stopping` hariç: Keycloak'ın kendi yeniden başlatması) uyarı;
-her düşüş kayıp bir olaydır, eşitleme turu kapatsa da sayısı ve süresi bilinmeli.
-Bekçi: `ops/wizards/rabbitmq/watch/skylab-rabbitmq-watch.sh` (15 dakikada bir;
-`KEYCLOAK_SERVICE` ayarlıysa düğümlerin `/metrics`'ini konteynerin içinden okur).
-WARN'sız kayıplar (yukarıda) bu sayaçta da yoktur.
+Sağlayıcının kendileri:
+
+| Metrik | Tür | Anlamı |
+|---|---|---|
+| `keycloak_to_rabbitmq_events_published_total` | sayaç | Broker'ın onayladığı olaylar |
+| `keycloak_to_rabbitmq_publish_failures_total{reason}` | sayaç | Başarısız yayın denemeleri (`nack`, `returned`, `timeout`, `closed`, `blocked`); satır kalır, yeniden denenir |
+| `keycloak_to_rabbitmq_outbox_write_failures_total` | sayaç | Giden kutusuna yazılamayan olaylar; her biri işlemini geri aldı |
+| `keycloak_to_rabbitmq_blocked` | gösterge | Broker yayını engellerken 1 |
+| `keycloak_to_rabbitmq_connected` | gösterge | Sağlayıcının broker'a açık bağlantısı varken 1. Sağlayıcı açılışta, ilk olayı beklemeden arka planda bağlanır. |
+| `keycloak_to_rabbitmq_connect_failures_total` | sayaç | Başarısız bağlantı denemeleri, açılıştaki dahil: broker kapalı, ulaşılamıyor ya da TLS sertifikası geçmiyor. |
+
+`skylab_outbox_given_up_total` yoktur: aktarıcı vazgeçmez (core
+`docs/outbox-metrics.md`'de `core_event_outbox` gibi, neden "none"). 3.5.0'daki
+`keycloak_to_rabbitmq_queued_events` (bellekteki kuyruk) ve
+`keycloak_to_rabbitmq_events_dropped_total` kalktı: olay artık düşmez, giden
+kutusunda bekler.
+
+**Alarm eşikleri** (core'un giden kutularıyla aynı):
+`skylab_outbox_oldest_pending_seconds > 3600` uyarı (bir olay bir saattir
+bekliyor: broker kapalı, engelli, ulaşılamıyor ya da topoloji eksik);
+`skylab_outbox_last_read_timestamp_seconds` birkaç dakikadan eskiyse ya da
+`skylab_outbox_read_errors_total` artıyorsa göstergeler bayattır.
 
 ## Ayarlar (`KK_TO_RMQ_*`)
 
@@ -184,22 +273,79 @@ yayımlayacağını bir satırda söyler.
 
 | Değişken | Varsayılan | Production | Not |
 | --- | --- | --- | --- |
-| `KK_TO_RMQ_URL` | `localhost` | RabbitMQ'nun `sky-lab-production-events` ağındaki servis adı | Ad "URL" ama değer yalnız ana makine adıdır |
-| `KK_TO_RMQ_PORT` | `5672` | `5672` | |
-| `KK_TO_RMQ_USERNAME` | `guest` | OpenBao'daki Keycloak ağacından referans (`kv/prod/keycloak/…`, SPEC §4.2): `keycloak_a` ya da `keycloak_b` | `_a`/`_b` dönüşümlü, pazar gecesi (SPEC §4.3) |
-| `KK_TO_RMQ_PASSWORD` | `guest` | Aynı ağaçtan referans | Kayda yazılmaz |
+| `KK_TO_RMQ_URL` | `localhost` | RabbitMQ'nun olay ağındaki (`<events-network>`) servis adı (`<rabbitmq-service>`) | Ad "URL" ama değer yalnız ana makine adıdır; TLS'te sertifikanın SAN'ı bu addır ve her zaman doğrulanır |
+| `KK_TO_RMQ_PORT` | TLS kapalıyken `5672`, açıkken `5671` | Geçişten sonra `5671` (düz değer; KV'deki `5672` referansının yerine) | Boş değer ayarlanmamış sayılır; TLS açıkken `5672` (düz AMQP'nin portu) Keycloak'ı açmaz |
+| `KK_TO_RMQ_USERNAME` | `guest` | Sır deposu referansı (`<secret-store-reference>`) | Kullanıcı dönüşümlü olabilir; değer her zaman referanstan gelir |
+| `KK_TO_RMQ_PASSWORD` | `guest` | Sır deposu referansı (`<secret-store-reference>`) | Kayda yazılmaz |
 | `KK_TO_RMQ_VHOST` | `/` | `skylab` | |
 | `KK_TO_RMQ_EXCHANGE` | `amq.topic` | `keycloak.events` | Topolojiyi ops kurar; Keycloak kullanıcısında `configure` izni yok |
-| `KK_TO_RMQ_USE_TLS` | `false` | `false` | İç ağda TLS ilk sürümde yok (SPEC §4.4) |
-| `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile (JKS) |
+| `KK_TO_RMQ_USE_TLS` | `false` | Geçişten sonra `true` | Yalnız `true` ya da `false` (boş: `false`); başka değer Keycloak'ı açmaz. Aşağıda "TLS (3.5.0)" |
+| `KK_TO_RMQ_CA_CERT_FILE` | boş | Geçişten sonra konteynere bağlanan kök CA dosyasının yolu | Bir ya da daha çok sertifikalı PEM; doluysa trust store kullanılmaz |
+| `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile ve `KK_TO_RMQ_CA_CERT_FILE` boşken (JKS); ikisi de boşsa JVM'in varsayılan güven deposu |
 | `KK_TO_RMQ_KEY_STORE`, `KK_TO_RMQ_KEY_STORE_PASS` | boş | — | Yalnız TLS istemci sertifikasıyla (PKCS12) |
 | `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
-| `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP` | RabbitMQ olayları bilet 07'ye kadar `USER`, sonra `USER,GROUP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan `USER,GROUP` olduğu için ayarsız açılan dinleyici `GROUP.DELETE` de yayımlar; bilet 04'ün bağı yokken o mesaj `unrouted`'a düşer (R06 alarmı) |
+| `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP,GROUP_MEMBERSHIP` | Bugün `USER,GROUP`; `GROUP_MEMBERSHIP` bağı production'da kurulunca `USER,GROUP,GROUP_MEMBERSHIP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan bütün katalog olduğu için ayarsız açılan dinleyici `GROUP.DELETE` ve `GROUP_MEMBERSHIP` de yayımlar; bağı yokken o mesaj `unrouted`'a düşer (R06 alarmı). Açık liste yeni kaynağı kendiliğinden almaz: `USER,GROUP` yazılı ortamda üyelik olayı, değer değişene kadar çıkmaz |
 
 Production Keycloak bir Dokploy Application'dır: değerler env sekmesine
-`${{vault.bao-prod.…}}` referansıyla birebir yazılır, repo compose'unun
-varsayılanları uygulanmaz. Keycloak'ın `sky-lab-production-events` ağına da
+sır deposu referansıyla (`<secret-store-reference>`) birebir yazılır, repo compose'unun
+varsayılanları uygulanmaz. Keycloak'ın olay ağına (`<events-network>`) da
 üye olması gerekir (ADR-0061, Dokploy Networks alanı).
+
+## TLS (3.5.0)
+
+RabbitMQ bağlantıları TLS'le şifrelenir (ADR-0071 TLS eki). `KK_TO_RMQ_USE_TLS=true`
+iken sağlayıcı:
+
+- broker'ın zincirini `KK_TO_RMQ_CA_CERT_FILE`'daki CA'ya (PEM; bellekte parolasız
+  güven deposu) göre doğrular; dosya boşsa eski JKS `KK_TO_RMQ_TRUST_STORE`'a,
+  o da boşsa JVM'in varsayılan deposuna;
+- sunucu adını **her zaman** doğrular: `KK_TO_RMQ_URL` sertifikanın SAN'ında
+  olmalı (RabbitMQ Java istemcisinde ad doğrulaması ayrı bir anahtardır);
+  sertifikada olmayan ad ya da IP ile bağlantı kurulmaz;
+- port ayarlanmamışsa 5671'e bağlanır; yalnız TLS 1.3 ve 1.2 sunar (kodda sabit,
+  JVM'in izin verdiği eski sürümler sunulmaz; broker'ın `ssl_options.versions`'ı da
+  bu ikisidir);
+- istemci sertifikası istemez (broker'da yok); `KK_TO_RMQ_KEY_STORE` (PKCS12) yine
+  desteklenir.
+
+Açılışta INFO satırı yazar: `keycloak-to-rabbitmq connects to <ad>:<port> with
+TLS (TLSv1.3, TLSv1.2), verifying the server name <ad> and its chain against CA
+file <yol>` (TLS kapalıyken `connects to <ad>:<port> without TLS`).
+
+**Bozuk ayar Keycloak'ı açmaz; ulaşılamayan broker açar.** Ayar hatası her
+açılışta aynıdır (deterministik): Keycloak onunla açılırsa bütün olaylar sessizce
+düşerdi; açılmazsa yayın sihirbazı deploy anında yakalar ve geri alır. Bu yüzden
+şunlar açılışı durdurur: CA dosyası yok, okunamıyor, sertifikasız ya da bozuk;
+güven/anahtar deposu açılmıyor (`ERROR … the TLS settings are invalid (<neden>);
+Keycloak does not start until they are fixed`, sırsız); `KK_TO_RMQ_USE_TLS`
+`true`/`false` dışında; TLS açıkken port `5672`; port sayı değil ya da 1–65535
+dışında. Broker'a ulaşılamaması (kapalı, ağ, süresi dolmuş ya da adı tutmayan
+sertifika) ise açılışı durdurmaz, girişi bekletmez: sağlayıcı açılışta arka planda
+bağlanmayı dener ve sonucu yazar, olaylar giden kutusunda bekler, bağlantı kurulunca
+gider.
+
+Açılış denemesinin ve sonraki bağlantıların satırları (sihirbaz ve bekçi bunları
+arar):
+
+- `INFO  keycloak-to-rabbitmq connected to the broker at start-up` (sonraki
+  bağlantılarda `at start-up` olmadan);
+- `WARN  keycloak-to-rabbitmq could not connect to the broker at start-up: <neden
+  zinciri>; authentication remains available, events wait in the outbox until it
+  connects, the next attempt not before 5 s` (3.6.0; süre 5 sn'den 60 sn'ye katlanır).
+  Neden zinciri kısadır: dıştan içe `Tür: ileti`, aynı ileti bir kez, kök neden her
+  zaman (ör. `SSLHandshakeException: PKIX path validation failed: … <-
+  CertificateExpiredException: NotAfter: …`, `SSLHandshakeException: No subject
+  alternative DNS name matching <ad> found. <- CertificateException`,
+  `ConnectException: Connection refused`).
+
+Metriklerde `keycloak_to_rabbitmq_connected` ve
+`keycloak_to_rabbitmq_connect_failures_total` (yukarıda). `asyncapi.json`'ın sunucu
+tanımı TLS'tir (`amqps`, 5671).
+
+Entegrasyon testi broker'ı 5671'de TLS'le (atılabilir CA, SAN `rabbitmq`) ve
+5672'de düz açar; Keycloak TLS'le bağlanır ve sözleşme aşaması broker'daki
+bağlantının `ssl=true` olduğunu denetler. Düz yol `tests/sign-up-by-email-code.sh`'te
+sınanır.
 
 ## Realm'de açma: `KEYCLOAK_RABBITMQ_EVENTS`
 
@@ -214,7 +360,7 @@ açılan dinleyici sürüklenir.
 | `off` | Yalnız `keycloak-to-rabbitmq`'yu çıkarır (geri alma) |
 
 - Yazım yalnız alan değişecekse, tek realm PUT'uyla olur (manage-realm yeter).
-- **Sandbox realm'i hiçbir broker'a bağlanmaz** (Yusuf, 2026-10-21; SPEC §5):
+- **Sandbox realm'i hiçbir broker'a bağlanmaz**:
   `KEYCLOAK_REALM=e-skylab-sandbox` ile `on` girişten önce reddedilir (çıkış 2,
   hiçbir şey okunmaz ya da yazılmaz). Sağlayıcının ayarı örnek başınadır ve tek
   Keycloak iki realm'i taşır; sandbox'ta açılan dinleyici olayları production
@@ -224,11 +370,11 @@ açılan dinleyici sürüklenir.
 
 ## Açılış sırası (R15)
 
-1. Production broker ve `keycloak_a`/`keycloak_b` kullanıcıları hazır (R04, R05);
+1. Production broker ve Keycloak'ın iki RabbitMQ kullanıcısı hazır;
    `keycloak.events` exchange'i ve `core.keycloak` bağları topolojide.
 2. Keycloak env sekmesine yukarıdaki `KK_TO_RMQ_*` referansları
    (`KK_TO_RMQ_ADMIN_RESOURCES=USER`; `USER,GROUP` yalnız bilet 07'de), Keycloak
-   `sky-lab-production-events` ağında, bu imaj (3.3.0 ya da sonrası) yayında. Keycloak
+   olay ağında (`<events-network>`), bu imaj (3.3.0 ya da sonrası) yayında. Keycloak
    sürümü Touch ID kapısından geçer.
 3. Reconciler `e-skylab` realm'i için bir kez, koşu başına
    `-e KEYCLOAK_RABBITMQ_EVENTS=on` ile koşar; dinleyici yalnız orada açılır.
@@ -241,8 +387,14 @@ açılan dinleyici sürüklenir.
    düşürür, `unrouted` boş kalır.
 
 **Geri alma:** reconciler `KEYCLOAK_RABBITMQ_EVENTS=off` ile koşar (dinleyici
-kalkar, olay çıkmaz). `KK_TO_RMQ_*` değerleri kalabilir: dinleyici yokken
-sağlayıcı bağlantı bile açmaz.
+kalkar, olay çıkmaz). `KK_TO_RMQ_*` değerleri kalabilir: dinleyici yokken olay
+yayımlanmaz; 3.5.0'dan beri sağlayıcı açılışta bağlantıyı yine açar (boşta,
+yalnız kalp atışı).
+
+**3.6.0'dan 3.5.0'a dönüş:** eski imaj giden kutusunu tanımaz; `SKY_EVENT_OUTBOX`
+ve `DATABASECHANGELOG_SKY_EVENT_` tabloları yerinde kalır, dokunulmaz. Dönüş
+sırasında bekleyen satırlar ileri yayında aynı kimlikle gider (tüketici tekrarı
+eler). Tabloları silmek gerekmez.
 
 ## Testler
 
@@ -250,25 +402,60 @@ sağlayıcı bağlantı bile açmaz.
   başlıkları ve `asyncapi.json`'daki her örneğin birebir üretilmesi
   (`AsyncApiContractTest`, örnekler bütün kataloğu kapsar), katalog,
   daraltma, boş liste, hata olayları, gövdenin alanları, `message-id`, admin
-  temsilinin ve yazarının gitmemesi, geri alınan işlemde yayın olmaması;
-  `GROUP DELETE` yayımlanır, `GROUP` `CREATE`/`UPDATE`/`ACTION` ve
-  `GROUP_MEMBERSHIP` yayımlanmaz, `KK_TO_RMQ_ADMIN_RESOURCES=USER` grup
-  silmeyi kapatır;
-  yayıncı: takılmış broker'a teklif beklemez ve dolu kuyruk düşürür, ulaşılamayan
-  broker yeniden deneme aralığından önce denenmez, bloklu broker'a yayın yok,
-  başarısız yayın kanalı yeniler, alarm sürerken kopan bağlantının yerine yenisi
-  açılır, kapanış kuyruğu boşaltır, takılmış broker'da uzun beklemez ve
-  kapanıştan sonra açılan bağlantıyı hemen kapatır; her düşüş nedeniyle sayılır.
-  Metrikler (`RabbitMqMetricsTest`): her neden açılışta 0'la Prometheus
-  çıktısında, düşüş nedeninin sayacını artırır, çıktıda routing key, realm ya da
-  kişi yok, kapanışta sayaçlar kayıttan çıkar.
+  temsilinin ve yazarının gitmemesi, olayın işlemde yazılıp aktarıcının commit'ten
+  sonra (geri almada hiç) uyandırılması, mesajın giden kutusu satırından birebir geri
+  kurulması;
+  `GROUP DELETE` yayımlanır, `GROUP` `CREATE`/`UPDATE`/`ACTION` yayımlanmaz,
+  `KK_TO_RMQ_ADMIN_RESOURCES=USER` grup silmeyi kapatır; `GROUP_MEMBERSHIP`
+  `CREATE` ve `DELETE` yayımlanır (yalnız `users/<id>/groups/<id>`, grubun adı
+  ve yolu yok), öteki işlemleri ve hatalısı yayımlanmaz, `USER,GROUP` listesi
+  üyeliği kapatır;
+  giden kutusu yazımı (`OutboxWriterTest`): tek `INSERT`, Keycloak şeması, hata
+  işlemi geri alır; PostgreSQL'de `SKIP LOCKED`, öteki veritabanında standart SQL;
+  yayıncı (`RabbitMqPublisherTest`): tek confirm kanalı, kalıcı ve `mandatory`
+  mesaj, karışık partide her mesaja kendi sonucu (ack, nack, return), onaysız
+  partide zaman aşımı ve bağlantının kesilmesi, kapanan kanal (404), bloklu broker'a
+  yayın yok, parti ortasında blok, alarm sürerken kopan bağlantının yerine yenisi,
+  yeniden bağlanma aralığı 5 sn'den 60 sn'ye, kapanıştan sonra açılan bağlantının
+  kapatılması; aktarıcı (`OutboxRelayTest`): onaylanan satır silinir, başarısız
+  satır nedeniyle ve artan aralıkla bekler, silmesi kaybolan satır aynı kimlikle
+  yeniden gider, broker kapalı ya da bloklu iken veritabanına dokunulmaz ve dönünce
+  hepsi gider, uyandırma hemen geçiş başlatır, göstergeler, 30 günlük satırdan
+  vazgeçilmez ve onaylanınca gider.
+  TLS (`RabbitMqTlsTest`, JVM içinde, ağ ve Docker yok): iki sertifikalı PEM iki
+  kök verir; doğru adla el sıkışma geçer ve AMQP başlığı TLS'ten akar, SAN'da
+  olmayan adla ad doğrulaması, başka CA'yla zincir, süresi dolmuş sertifika
+  düşer ve nedenleri WARN satırına girer; yalnız TLS 1.3 ve 1.2 sunulur (ad
+  doğrulaması korunur), 1.2'lik sunucuyla 1.2 anlaşılır; boş, metin, bozuk,
+  eksik CA dosyası ve dizin, bilinmeyen `use_tls` ve TLS'te 5672 Keycloak'ın
+  `init`'ini durdurur; ulaşılamayan broker durdurmaz ve beklemez.
+  Ayarlar (`RabbitMqConfigTest`): TLS'te varsayılan port 5671, TLS'siz 5672,
+  ayarlanan port korunur, TLS'te 5672 ve `true`/`false` dışı `use_tls` reddedilir.
+  Metrikler (`RabbitMqMetricsTest`): `skylab_outbox_*` aileleri ve her neden
+  açılışta Prometheus çıktısında (göstergeler ilk okumadan önce `NaN`; vazgeçme ve
+  düşme ailesi yok), bekleyen, yaş ve yayın hataları sayılır, çıktıda routing key, realm ya da kişi
+  yok, kapanışta sayaçlar kayıttan çıkar.
+- Gerçek PostgreSQL ve RabbitMQ (`OutboxPostgresBrokerTest`; ikisi ortam
+  değişkeniyle verilince koşar, imaj derlemesinde atlanır): Liquibase değişiklik
+  seti bir kez uygulanır, iki işlem aynı satırı almaz (`SKIP LOCKED`), broker
+  kapalıyken satırlar bekler ve açılınca hepsi bir kez gider, silmesi kaybolan
+  satır aynı `message-id` ile yeniden gelir (tüketici bir kez işler), yönlendirilemeyen
+  mesaj geri döner, olmayan exchange kanalı kapatır, göstergeler ve 30 günlük
+  satırdan vazgeçilmez (yayımlanır).
 - `tests/run-integration.sh` RabbitMQ sözleşmesi (her grup): realm güncellemesi
   yayımlanmaz, Admin API'siyle açılan kullanıcı tek bir `USER CREATE` mesajı
   olarak gelir; gövde yalnız kimlik, `message-id` olay deposundaki kimlik,
   `cloudEvents_*` başlıkları (ikili kip),
   adres/ad/IP yok; alt grup açılıp adı değiştirilince kuyruk boş kalır, realm'in
   admin olay kaydı kapalıyken silinen alt grup tek bir `GROUP.DELETE`
-  (`resourcePath` = `groups/<silinen id>`) olarak gelir; kanal sızıntısı yok.
+  (`resourcePath` = `groups/<silinen id>`) olarak gelir; kullanıcı gruba
+  eklenince tek bir `GROUP_MEMBERSHIP.CREATE`, çıkarılınca tek bir
+  `GROUP_MEMBERSHIP.DELETE` gelir (`resourcePath` ve `cloudEvents_subject` =
+  `users/<id>/groups/<id>`, `message-id` olay deposundaki kimlik, grubun ve
+  kullanıcının adı yok); kanal sızıntısı yok. Ardından giden kutusu: broker
+  çalışırken, duraklatılmışken, bellek alarmıyla bloklanmışken ve durdurulmuşken
+  istekler 2 sn'nin altında, olaylar tabloda bekler, düşmez, broker dönünce tablo
+  boşalır, durdurma sırasında kaydedilen her olay kendi kimliğiyle gelir.
 - `tests/sign-up-by-email-code.sh`: e-posta koduyla kayıt (ADR-0063) tek bir
   `REGISTER` mesajı üretir (`KK.EVENT.CLIENT.e-skylab.SUCCESS.<istemci>.REGISTER`,
   `message-id` = depolanan `REGISTER` olayının kimliği); kayıttan sonraki

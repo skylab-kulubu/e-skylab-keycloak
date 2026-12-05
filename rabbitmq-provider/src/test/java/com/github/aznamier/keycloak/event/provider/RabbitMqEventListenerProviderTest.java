@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,18 +35,36 @@ class RabbitMqEventListenerProviderTest {
 
     private final List<Published> published = new ArrayList<>();
     private final AtomicReference<KeycloakTransaction> afterCompletion = new AtomicReference<>();
+    private final AtomicInteger wakes = new AtomicInteger();
+    private final AtomicBoolean active = new AtomicBoolean(true);
 
     private record Published(String routingKey, AMQP.BasicProperties properties, String body) {
     }
 
     @Test
-    void nothingIsHandedOnBeforeTheCommit() {
+    void theEventIsWrittenInTheTransactionAndTheRelayIsWokenAfterTheCommit() {
         RabbitMqEventListenerProvider provider = provider();
 
         provider.onEvent(userAdminEvent(OperationType.CREATE), false);
         provider.onEvent(userEvent(EventType.REGISTER));
 
-        assertEquals(List.of(), published);
+        // In the transaction: the outbox rows commit or roll back with the change they report.
+        assertEquals(2, published.size());
+        assertEquals(0, wakes.get(), "the relay is woken only after the commit");
+        commit();
+        assertEquals(1, wakes.get(), "one wake for the transaction, not one per event");
+    }
+
+    @Test
+    void aListenerOutsideATransactionWakesTheRelayAtOnce() {
+        active.set(false);
+        RabbitMqEventListenerProvider provider = provider();
+
+        provider.onEvent(userEvent(EventType.UPDATE_PROFILE));
+
+        assertEquals(1, published.size());
+        assertEquals(null, afterCompletion.get(), "nothing to enlist without a transaction");
+        assertEquals(1, wakes.get());
     }
 
     @Test
@@ -193,7 +213,7 @@ class RabbitMqEventListenerProviderTest {
     }
 
     @Test
-    void anAdminEventIsCopiedWhenItIsKeptForTheCommit() throws Exception {
+    void anAdminEventIsWrittenAsItWasWhenItCame() throws Exception {
         RabbitMqEventListenerProvider provider = provider();
         AdminEvent event = userAdminEvent(OperationType.CREATE);
         String id = event.getId();
@@ -217,9 +237,10 @@ class RabbitMqEventListenerProviderTest {
         realm.setResourceTypeAsString("REALM");
         realm.setResourcePath("realms/e-skylab");
         provider.onEvent(realm, true);
-        AdminEvent membership = userAdminEvent(OperationType.CREATE);
-        membership.setResourceTypeAsString("GROUP_MEMBERSHIP");
-        provider.onEvent(membership, true);
+        AdminEvent roles = userAdminEvent(OperationType.CREATE);
+        roles.setResourceTypeAsString("REALM_ROLE_MAPPING");
+        roles.setResourcePath("users/user-uuid/role-mappings/realm");
+        provider.onEvent(roles, true);
         AdminEvent failed = userAdminEvent(OperationType.DELETE);
         failed.setError("unknown_error");
         provider.onEvent(failed, true);
@@ -257,13 +278,69 @@ class RabbitMqEventListenerProviderTest {
         provider.onEvent(groupAdminEvent(OperationType.CREATE), true);
         provider.onEvent(groupAdminEvent(OperationType.UPDATE), true);
         provider.onEvent(groupAdminEvent(OperationType.ACTION), true);
-        AdminEvent membership = groupAdminEvent(OperationType.DELETE);
-        membership.setResourceTypeAsString("GROUP_MEMBERSHIP");
-        membership.setResourcePath("users/user-uuid/groups/group-uuid");
-        provider.onEvent(membership, true);
         AdminEvent failed = groupAdminEvent(OperationType.DELETE);
         failed.setError("unknown_error");
         provider.onEvent(failed, true);
+        provider.onEvent(groupAdminEvent(OperationType.DELETE), true);
+
+        commit();
+
+        assertEquals(List.of("KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP.DELETE"), routingKeys());
+    }
+
+    @Test
+    void aGroupMembershipCarriesTheUserAndTheGroupIdsOnly() throws Exception {
+        RabbitMqEventListenerProvider provider = provider();
+        AdminEvent event = membershipAdminEvent(OperationType.CREATE);
+
+        provider.onEvent(event, true);
+        commit();
+
+        assertEquals(List.of("KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP_MEMBERSHIP.CREATE"), routingKeys());
+        Published message = published.get(0);
+        Map<?, ?> body = JsonSerialization.readValue(message.body(), Map.class);
+        assertEquals(List.of("id", "realmId", "resourceType", "operationType", "resourcePath", "time"),
+                List.copyOf(body.keySet()));
+        assertEquals("GROUP_MEMBERSHIP", body.get("resourceType"));
+        assertEquals("CREATE", body.get("operationType"));
+        assertEquals("users/user-uuid/groups/group-uuid", body.get("resourcePath"));
+        assertEquals(event.getId(), message.properties().getMessageId());
+        Map<String, Object> headers = message.properties().getHeaders();
+        assertEquals("com.yildizskylab.keycloak.admin.group_membership.create", headers.get("cloudEvents_type"));
+        assertEquals("users/user-uuid/groups/group-uuid", headers.get("cloudEvents_subject"));
+        assertEquals("tag:yildizskylab.com,2026:schema:keycloak.admin-event:1", headers.get("cloudEvents_dataschema"));
+        for (String text : List.of(message.body(), headers.toString())) {
+            assertNoPersonalData(text);
+            assertFalse(text.contains("Ekip"), "the group's name or path");
+            assertFalse(text.contains("admin-uuid"), "the author of the change");
+        }
+    }
+
+    @Test
+    void joiningAndLeavingAGroupArePublishedNothingElseOfAMembership() {
+        RabbitMqEventListenerProvider provider = provider();
+        provider.onEvent(membershipAdminEvent(OperationType.UPDATE), true);
+        provider.onEvent(membershipAdminEvent(OperationType.ACTION), true);
+        AdminEvent failed = membershipAdminEvent(OperationType.CREATE);
+        failed.setError("unknown_error");
+        provider.onEvent(failed, true);
+        provider.onEvent(membershipAdminEvent(OperationType.CREATE), true);
+        provider.onEvent(membershipAdminEvent(OperationType.DELETE), true);
+
+        commit();
+
+        assertEquals(List.of(
+                "KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP_MEMBERSHIP.CREATE",
+                "KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP_MEMBERSHIP.DELETE"), routingKeys());
+        assertEquals("com.yildizskylab.keycloak.admin.group_membership.delete",
+                published.get(1).properties().getHeaders().get("cloudEvents_type"));
+    }
+
+    @Test
+    void aResourceListWithoutGroupMembershipPublishesNoMembership() {
+        RabbitMqEventListenerProvider provider = provider(Map.of("admin_resources", "USER,GROUP"));
+        provider.onEvent(membershipAdminEvent(OperationType.CREATE), true);
+        provider.onEvent(membershipAdminEvent(OperationType.DELETE), true);
         provider.onEvent(groupAdminEvent(OperationType.DELETE), true);
 
         commit();
@@ -299,6 +376,7 @@ class RabbitMqEventListenerProviderTest {
         RabbitMqEventListenerProvider provider = provider(Map.of("admin_resources", ""));
         provider.onEvent(userAdminEvent(OperationType.DELETE), true);
         provider.onEvent(groupAdminEvent(OperationType.DELETE), true);
+        provider.onEvent(membershipAdminEvent(OperationType.CREATE), true);
         provider.onEvent(userEvent(EventType.DELETE_ACCOUNT));
 
         commit();
@@ -322,7 +400,7 @@ class RabbitMqEventListenerProviderTest {
     }
 
     @Test
-    void nothingIsPublishedWhenTheTransactionRollsBack() {
+    void theRelayIsNotWokenWhenTheTransactionRollsBack() {
         RabbitMqEventListenerProvider provider = provider();
         provider.onEvent(userEvent(EventType.REGISTER));
         provider.onEvent(userAdminEvent(OperationType.CREATE), true);
@@ -331,6 +409,17 @@ class RabbitMqEventListenerProviderTest {
         transaction.begin();
         transaction.rollback();
 
+        // The rows went with the database transaction; the relay has nothing to look for.
+        assertEquals(0, wakes.get());
+    }
+
+    @Test
+    void eventsOutsideTheCatalogEnlistNothing() {
+        RabbitMqEventListenerProvider provider = provider();
+        provider.onEvent(userEvent(EventType.LOGIN));
+        provider.onEvent(userAdminEvent(OperationType.ACTION), true);
+
+        assertEquals(null, afterCompletion.get());
         assertEquals(List.of(), published);
     }
 
@@ -355,11 +444,13 @@ class RabbitMqEventListenerProviderTest {
     }
 
     private RabbitMqEventListenerProvider provider(Map<String, String> settings) {
-        KeycloakTransactionManager transactions = proxy(KeycloakTransactionManager.class, (method, args) -> {
-            if ("enlistAfterCompletion".equals(method)) {
+        KeycloakTransactionManager transactions = proxy(KeycloakTransactionManager.class, (method, args) -> switch (method) {
+            case "enlistAfterCompletion" -> {
                 afterCompletion.set((KeycloakTransaction) args[0]);
+                yield null;
             }
-            return null;
+            case "isActive" -> active.get();
+            default -> null;
         });
         KeycloakContext context = proxy(KeycloakContext.class, (method, args) -> null);
         KeycloakSession session = proxy(KeycloakSession.class, (method, args) -> switch (method) {
@@ -369,14 +460,21 @@ class RabbitMqEventListenerProviderTest {
         });
         Map<String, String> config = new java.util.HashMap<>(settings);
         config.putIfAbsent("exchange", "keycloak.events");
-        return new RabbitMqEventListenerProvider(message -> published.add(new Published(message.routingKey(),
-                message.properties(), new String(message.body(), StandardCharsets.UTF_8))),
-                session, RabbitMqConfig.from(config::get));
+        // What the relay publishes: the message as the outbox table gives it back.
+        return new RabbitMqEventListenerProvider((writing, message) -> {
+            OutboxMessage stored = new OutboxMessage(message.eventId(), message.routingKey(), message.time(),
+                    OutboxMessage.headers(message.headersJson()), message.body());
+            published.add(new Published(stored.routingKey(), stored.properties(),
+                    new String(stored.bodyBytes(), StandardCharsets.UTF_8)));
+        }, wakes::incrementAndGet, session, RabbitMqConfig.from(config::get));
     }
 
+    /** The Keycloak transaction commits; a listener that wrote nothing enlisted nothing. */
     private void commit() {
         KeycloakTransaction transaction = afterCompletion.get();
-        assertNotNull(transaction, "the provider must publish after the Keycloak transaction");
+        if (transaction == null) {
+            return;
+        }
         transaction.begin();
         transaction.commit();
     }
@@ -429,6 +527,19 @@ class RabbitMqEventListenerProviderTest {
         event.setResourcePath("groups/group-uuid");
         event.setRepresentation("{\"id\":\"group-uuid\",\"name\":\"Ekip\",\"path\":\"/Ekipler/Ekip\"}");
         event.setDetails(null);
+        return event;
+    }
+
+    /**
+     * A membership admin event as UserResource's joinGroup and removeMembership (Keycloak 26.7.4)
+     * send it: the representation is the whole group, with its name and path, and the details are
+     * the user's username and e-mail address.
+     */
+    private static AdminEvent membershipAdminEvent(OperationType operation) {
+        AdminEvent event = groupAdminEvent(operation);
+        event.setResourceTypeAsString("GROUP_MEMBERSHIP");
+        event.setResourcePath("users/user-uuid/groups/group-uuid");
+        event.setDetails(Map.of("username", "ayse.yilmaz", "email", ADDRESS));
         return event;
     }
 

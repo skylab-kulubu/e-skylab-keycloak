@@ -6,7 +6,7 @@
 
   <groupId>com.skylab.keycloak</groupId>
   <artifactId>keycloak-to-rabbit</artifactId>
-  <version>3.4.0</version>
+  <version>3.6.0</version>
   <name>Keycloak event publisher to RabbitMQ</name>
   <description>SKY LAB maintained build of aznamier/keycloak-event-listener-rabbitmq.</description>
   <licenses>
@@ -24,6 +24,8 @@
     <!-- Provided by the Keycloak server (Quarkus Micrometer); only Micrometer's core API is used. -->
     <micrometer.version>1.17.1</micrometer.version>
     <junit.version>5.13.4</junit.version>
+    <!-- Test only: OutboxPostgresBrokerTest against a real PostgreSQL, when one is given. -->
+    <postgresql.version>42.7.13</postgresql.version>
   </properties>
 
   <dependencyManagement>
@@ -63,6 +65,14 @@
       <version>${keycloak.version}</version>
       <scope>provided</scope>
     </dependency>
+    <!-- The outbox: Keycloak's JPA connection (the transaction's JDBC connection) and the
+         JpaEntityProvider SPI that applies the outbox table's Liquibase changelog. -->
+    <dependency>
+      <groupId>org.keycloak</groupId>
+      <artifactId>keycloak-model-jpa</artifactId>
+      <version>${keycloak.version}</version>
+      <scope>provided</scope>
+    </dependency>
     <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-core</artifactId>
@@ -78,6 +88,12 @@
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-registry-prometheus</artifactId>
       <version>${micrometer.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <version>${postgresql.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -102,6 +118,11 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.4</version>
+        <configuration>
+          <!-- RabbitMqTlsTest's TLS server listens on 127.0.0.1: localhost must resolve to that
+               address alone, or the client also tries ::1 and reports that attempt's failure. -->
+          <argLine>-Djava.net.preferIPv4Stack=true</argLine>
+        </configuration>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

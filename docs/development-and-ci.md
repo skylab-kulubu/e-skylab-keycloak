@@ -37,10 +37,12 @@ dışındaki her şey). Uzun Keycloak işleri ve `integration (<grup>)` gruplar�
 `main`'e açılan PR'da `tests/` ve `config/` yolları "her şey" sayılmaz: yalnız o yolu
 (doğrudan veya dolaylı, yorum satırları hariç) okuyan ya da çalıştıran işler koşar
 (`tests/affected-jobs.sh --pull-request`; harness Playwright dosyaları `theme/tests/` de). Bu,
-hızlı kümenin kısa işleri ve PR süresine (15 dk) sığan tam takım işleri (`dk-read-only`,
-`sandbox-admin-local-client`, `after-sign-up-native`, `role-groups`, `site-clients`, `login-clients`,
-`skyapp-cms-editor`, `ytu-first-login`, `inscribed-cms-roles`; uzlaştırma oturumundan sonra 3-11 dk)
-içindir. 15 dakikayı aşan tam takım işleri (`PR_DEFERRED`: `integration (<grup>)` grupları) PR
+hızlı kümenin kısa işleri ve PR süresine (15 dk) sığan tam takım işleri (`role-groups`,
+`first-login-and-sign-up`, `site-editors`, `client-scripts`, `master-console-and-dk`; her biri
+~10 dk) içindir. Tek başına Keycloak'a karşı koşan kısa sözleşme betikleri, aynı yollarda koşanlar
+bir işte arka arkaya olmak üzere ~10 dakikalık işlerde toplanır (2026-12-05): kuruluş aynı anda 20
+iş koşturuyor ve tam koşunun 23 kısa işi entegrasyon gruplarından önce kuyruğa girip koşucuları
+alıyordu (koşu 47418764319'da gruplar 12-20 dk bekledi). 15 dakikayı aşan tam takım işleri (`PR_DEFERRED`: `integration (<grup>)` grupları) PR
 etkilese de PR'da koşmaz; adları
 `scope` günlüğüne, koşu özetine ve PR'ın kontrol sayfasına uyarı (`::warning::`) olarak yazılır,
 `main` push'unun tam koşusunda koşarlar (yayından önce).

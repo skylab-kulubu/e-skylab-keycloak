@@ -115,7 +115,7 @@ passkey, native YTÜ ve mevcut A6 LOGIN yolları reseti doğruladı. Passkey tes
 kaydından **sonra** yazılır; yanlış hedef denemesi 100'ü korur, doğru LOGIN sıfırlar. Test-only
 callback/probe sınıfları üretim JAR'ına girmez.
 
-CI'daki ayrı `email-code-persistent-counter` işi, yeni 1.26 JAR'ıyla hem 70 temel assertion'ı hem
+CI'daki `email-code-and-account-link` işinin ayrı adımları, yeni 1.26 JAR'ıyla hem 70 temel assertion'ı hem
 LINK paketini tekrar çalıştırır; eski tam login/B12 regresyonlarının kontrolleri korunur. Yerel
 baseline ve 1.26 LINK kanıtları ayrı tutulur. Bu yeni CI işi, optimize imaj derlemesi ve bağımsız
 inceleme yeşil olmadan yayın kapısı tamamlanmış sayılmaz. Bu değişiklik henüz canlıya yayımlanmadı.

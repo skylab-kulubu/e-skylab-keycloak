@@ -668,24 +668,24 @@ def assert_affected_jobs(root, helper)
   # The sample paths are split ("tests/" "x") so that this script's own text names none of them.
   everything = whole_suite.keys
   reaches = {
-    "tests/" "kcadm-core-roles-failure.sh" => %w[role-groups dk-read-only integration-group],
+    "tests/" "kcadm-core-roles-failure.sh" => %w[role-groups master-console-and-dk integration-group],
     "tests/" "core-service-roles.sh" => %w[integration-group],
     "tests/" "fixture-realm.json" => %w[integration-group],
-    "tests/" "dk-read-only.sh" => %w[dk-read-only],
+    "tests/" "dk-read-only.sh" => %w[master-console-and-dk],
     "tests/" "run-integration.sh" => %w[integration-group],
     "theme/tests/" "integration/real-keycloak.spec.ts" => %w[integration-group],
-    "config/" "reconcile-account-center.sh" => %w[integration-group role-groups dk-read-only login-clients],
+    "config/" "reconcile-account-center.sh" => %w[integration-group role-groups master-console-and-dk client-scripts],
     "config/" "not-read-by-any-job.sh" => everything,
     "tests/" "not-run-by-any-job.sh" => everything,
   }
   # Exactly these (a narrow config file, and paths no whole-suite job reads: a comment-only mention,
   # the static checks, a fast job's config, docs, local only, theme sources).
   exactly = {
-    "config/" "sandbox-admin-local-client.sh" => %w[sandbox-admin-local-client],
+    "config/" "sandbox-admin-local-client.sh" => %w[client-scripts],
     "config/" "role-groups.json" => %w[role-groups],
     "config/" "leader-app-roles.sh" => %w[role-groups],
-    "config/" "sandbox-site-clients.sh" => %w[login-clients],
-    "config/" "skyapp-cms-editor.sh" => %w[skyapp-cms-editor login-clients],
+    "config/" "sandbox-site-clients.sh" => %w[client-scripts],
+    "config/" "skyapp-cms-editor.sh" => %w[site-editors client-scripts],
     "docs/x.md" => [], "tests/" "check-fresh-runner.sh" => [], "tests/" "microsoft-reauthentication.sh" => [],
     "tests/" "welcome-page.sh" => [], "config/" "create-place-client.sh" => [], "tests/" "sudo-email-code.sh" => [],
     "theme/src/login/x.tsx" => [],
@@ -740,16 +740,16 @@ def assert_affected_jobs(root, helper)
     end
   end
   pr_reaches = {
-    "config/" "reconcile-account-center.sh" => %w[dk-read-only login-by-email-code sign-up-by-email-code login-clients role-groups -integration-group],
+    "config/" "reconcile-account-center.sh" => %w[master-console-and-dk email-code-login-and-welcome-page sign-up-and-login-steps client-scripts role-groups -integration-group],
     "config/" "not-read-by-any-job.sh" => all_pull_request + deferred.map { |name| "-#{name}" },
   }
   pr_exactly = {
-    "config/" "create-place-client.sh" => %w[place-client],
-    "tests/" "microsoft-reauthentication.sh" => %w[microsoft-reauthentication],
-    "tests/" "welcome-page.sh" => %w[welcome-page],
+    "config/" "create-place-client.sh" => %w[operator-scripts],
+    "tests/" "microsoft-reauthentication.sh" => %w[sign-up-and-login-steps],
+    "tests/" "welcome-page.sh" => %w[email-code-login-and-welcome-page],
     "tests/" "run-integration.sh" => %w[-integration-group],
     "config/" "role-groups.json" => %w[role-groups skynotify-rename],
-    "tests/" "dk-read-only.sh" => %w[dk-read-only],
+    "tests/" "dk-read-only.sh" => %w[master-console-and-dk],
     "docs/x.md" => [], "tests/" "check-fresh-runner.sh" => [], "tests/" "sudo-email-code.sh" => [],
     "theme/src/login/x.tsx" => [],
   }

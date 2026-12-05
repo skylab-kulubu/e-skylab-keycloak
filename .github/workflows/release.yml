@@ -59,9 +59,17 @@ jobs:
           run_id=$(bash tests/find-green-full-ci-run.sh "$tree")
           [[ $run_id =~ ^[0-9]+$ ]]
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-          # The commit that run tested (main's, for a release squash): its sha-<7> names the image too.
+          # The commit that run tested: for a release squash a main commit, whose sha-<7> then names
+          # the image too (a release vX.Y.Z points at it). Only a commit in main's history counts (a
+          # manual full run of another branch with the same tree does not); otherwise only this
+          # production commit's sha-<7> is published.
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .head_sha)
           [[ $head_sha =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags origin main
+          if [[ $head_sha != "$GITHUB_SHA" ]] && ! git merge-base --is-ancestor "$head_sha" origin/main; then
+            echo "::warning::CI run $run_id tested $head_sha, which is not in main's history; only sha-${GITHUB_SHA::7} is published."
+            head_sha=$GITHUB_SHA
+          fi
           echo "head-sha=$head_sha" >> "$GITHUB_OUTPUT"
 
       - name: Verify Keycloak and fixture image pins
@@ -311,7 +319,18 @@ jobs:
             published_images+=("$PUBLISH_IMAGE:sha-${TESTED_SHA::7}")
           fi
 
+          # sha-<7> never moves (ADR 0103): one that exists (a re-run) must already name these bytes,
+          # whose digest the immutable sha-<40> push (first in the list) gives.
           for image in "${published_images[@]}"; do
+            if [[ $image == "$PUBLISH_IMAGE:sha-"???????  ]] && docker buildx imagetools inspect --raw "$image" >/dev/null 2>&1; then
+              existing="sha256:$(docker buildx imagetools inspect --raw "$image" | sha256sum | cut -d' ' -f1)"
+              pushed="sha256:$(docker buildx imagetools inspect --raw "$commit_image" | sha256sum | cut -d' ' -f1)"
+              if [[ $existing != "$pushed" ]]; then
+                echo "$image already names $existing, not these bytes ($pushed); it is not moved." >&2
+                exit 1
+              fi
+              continue
+            fi
             docker tag "$KEYCLOAK_TEST_IMAGE" "$image"
             test "$(docker image inspect --format '{{.Id}}' "$image")" = "$candidate_id"
             docker push "$image"

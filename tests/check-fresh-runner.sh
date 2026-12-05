@@ -290,6 +290,14 @@ def assert_release_boundary(workflow)
       abort "#{workflow} must publish the commit alias #{commit_alias}"
     end
   end
+  # An existing sha-<7> is never moved, and the tested commit's counts only from main's history.
+  unless publication.include?("it is not moved")
+    abort "#{workflow} must not move an existing sha-<7> tag"
+  end
+  finder_run = build_steps.find { |step| step["id"] == "ci_run" }&.fetch("run", "").to_s
+  unless finder_run.include?('git merge-base --is-ancestor "$head_sha" origin/main')
+    abort "#{workflow} must tag the tested commit's sha-<7> only when that commit is in main's history"
+  end
   if publication.include?('$PUBLISH_IMAGE:main')
     abort "#{workflow} must not publish production bytes through a main alias"
   end

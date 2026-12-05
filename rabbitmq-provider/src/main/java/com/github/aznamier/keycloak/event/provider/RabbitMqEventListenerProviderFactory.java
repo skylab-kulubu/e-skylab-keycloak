@@ -7,6 +7,8 @@ import org.keycloak.events.EventListenerProvider;
 import org.keycloak.events.EventListenerProviderFactory;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
+import org.keycloak.models.utils.PostMigrationEvent;
+import org.keycloak.provider.ProviderEventListener;
 
 public final class RabbitMqEventListenerProviderFactory implements EventListenerProviderFactory {
 
@@ -22,27 +24,33 @@ public final class RabbitMqEventListenerProviderFactory implements EventListener
 
     private RabbitMqConfig config;
     private RabbitMqPublisher publisher;
+    private OutboxRelay relay;
+    private OutboxWriter writer;
     private RabbitMqMetrics metrics;
+    private KeycloakSessionFactory sessionFactory;
+    private ProviderEventListener migrated;
 
     @Override
     public EventListenerProvider create(KeycloakSession session) {
-        return new RabbitMqEventListenerProvider(publisher::offer, session, config);
+        return new RabbitMqEventListenerProvider(writer, relay::wake, session, config);
     }
 
     /**
-     * Short limits everywhere: only the publisher thread waits on them, but a stuck attempt delays
-     * every event behind it. Automatic recovery is off: the publisher opens a new connection itself.
-     * A setting that cannot be used (an unknown boolean, a port, TLS settings that cannot be read)
-     * stops Keycloak here: it is the same at every start, and a release that brings it fails at once
-     * and is rolled back. A broker that cannot be reached does not: the publisher tries it at start-up
-     * in the background and says so (a WARN line, the metrics), and sign-in never waits for it.
+     * Short limits everywhere: only the relay's thread waits on them, but a stuck attempt delays every
+     * row behind it. Automatic recovery is off: the publisher opens a new connection itself. A setting
+     * that cannot be used (an unknown boolean, a port, TLS settings that cannot be read) stops Keycloak
+     * here: it is the same at every start, and a release that brings it fails at once and is rolled
+     * back. A broker that cannot be reached does not: the relay tries it at start-up in the background
+     * and says so (a WARN line, the metrics); events wait in the outbox and sign-in never waits for it.
      */
     @Override
     public void init(Scope scope) {
         config = RabbitMqConfig.from(scope);
         publisher = new RabbitMqPublisher(config.exchange(), connector(config));
-        metrics = RabbitMqMetrics.bindGlobal(publisher);
-        publisher.connectInBackground();
+        relay = new OutboxRelay(publisher);
+        writer = new OutboxWriter();
+        metrics = RabbitMqMetrics.bindGlobal(publisher, relay, writer);
+        relay.start();
     }
 
     /** How the publisher opens its connection: the factory below, with TLS when use_tls is on. */
@@ -77,13 +85,30 @@ public final class RabbitMqEventListenerProviderFactory implements EventListener
         return connectionFactory;
     }
 
+    /**
+     * The relay's database work starts once Keycloak has migrated its database (the outbox table is
+     * the provider's Liquibase changelog, OutboxJpaEntityProviderFactory) and bootstrapped: Keycloak
+     * publishes PostMigrationEvent then. Keycloak serves no request before it.
+     */
     @Override
     public void postInit(KeycloakSessionFactory factory) {
-        // no-op
+        sessionFactory = factory;
+        migrated = event -> {
+            if (event instanceof PostMigrationEvent) {
+                relay.attach(new JdbcOutboxStore(new KeycloakDatabase(factory), new OutboxSql(KeycloakDatabase.schema(factory))));
+            }
+        };
+        factory.register(migrated);
     }
 
     @Override
     public void close() {
+        if (sessionFactory != null && migrated != null) {
+            sessionFactory.unregister(migrated);
+        }
+        if (relay != null) {
+            relay.close();
+        }
         if (publisher != null) {
             publisher.close();
         }

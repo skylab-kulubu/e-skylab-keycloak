@@ -70,9 +70,11 @@ ad_single_scope_uuid() {
   printf '%s\n' "$uuid"
 }
 
-# The client's contract (the first reconciliation's and the api-docs step's).
+# The client's contract (the first reconciliation's and the api-docs step's). LATER, a JSON object of
+# role name lists by client (default {}), names the roles a stage made by hand after the reconciliation
+# being checked: they are not in the role scope until the next run.
 ad_assert_client() {
-  local uuid mapped api every scope_uuid
+  local later=${1:-'{}'} uuid mapped api every scope_uuid
   uuid=$(lca_client_uuid "$AD_CLIENT")
   [[ -n $uuid ]] || fail "the client $AD_CLIENT does not exist"
   json_assert "$(kcadm get "clients/$uuid" -r "$V2_REALM" -c)" \
@@ -92,7 +94,8 @@ ad_assert_client() {
   json_assert "$mapped" '((.realmMappings // []) | length) == 0 and ((.clientMappings // {}) | keys) == $apis' \
     "the role scope of $AD_CLIENT holds a realm role or another client's roles" --argjson apis "$AD_APIS"
   for api in core skynotify; do
-    every=$(kcadm get "clients/$(lca_client_uuid "$api")/roles" -r "$V2_REALM" -c | jq -c '[.[].name] | sort')
+    every=$(kcadm get "clients/$(lca_client_uuid "$api")/roles" -r "$V2_REALM" -c \
+      | jq -c --arg a "$api" --argjson later "$later" '[.[].name] - ($later[$a] // []) | sort')
     json_assert "$mapped" '([.clientMappings[$a].mappings[].name] | sort) == $every' \
       "the role scope of $AD_CLIENT does not hold exactly every role of $api" --arg a "$api" --argjson every "$every"
   done
@@ -168,7 +171,9 @@ stage_api_docs_after_first_reconciliation() {
     "[reconcile] client scopes of $AD_CLIENT without offline_access: "; do
     grep -Fq -- "$line" "$log" || { grep -F "$AD_CLIENT" "$log" >&2 || true; fail "the first reconciliation did not log: $line"; }
   done
-  ad_assert_client
+  # stage_v2_after_first_reconciliation makes skynotify:mails:send by hand after the first run (the
+  # mailer script's second pass); stage_api_docs_tokens shows such a role entering with the next run.
+  ad_assert_client '{"skynotify":["skynotify:mails:send"]}'
 }
 
 # Roles group, after the core-roles operator runs seeded core's, SkyNotify's and SkyMail's roles to YK

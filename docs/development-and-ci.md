@@ -79,8 +79,9 @@ Maven imajında boş depoyla derlemez). Sağlayıcıların birim testleri her ko
 imaj derlemesinde (`mvn verify`) koşar; sözleşme işleri onları yeniden koşmaz. keycloakify `mvn`'i
 kendi boş deposuyla (`node_modules/.cache/keycloakify/.m2`) koşar; eylem
 `KEYCLOAKIFY_USE_DEFAULT_MAVEN_REPO=true` ile `~/.m2/repository`'yi kullandırır (yoksa tema her
-işte `maven-clean-plugin`'i Central'dan çekiyordu). Önbelleği yalnız `main` push'u, gece ve elle
-koşular kaydeder; PR `main`'inkini okur, kaydetmez. İmaj derlemesi de Central'a gitmez: `static`
+işte `maven-clean-plugin`'i Central'dan çekiyordu). Önbelleği yalnız `main` üstündeki koşular (push,
+gece, `main`'in elle koşusu) kaydeder; PR ve dalın elle koşusu (`full-ci` etiketi) `main`'inkini
+okur, kaydetmez. İmaj derlemesi de Central'a gitmez: `static`
 işi `image` türü önbelleği alır (yeni anahtarda sağlayıcıların `dependency:go-offline`'ı önce
 koşucuda), kopyasını Dockerfile'a `maven-repository` derleme bağlamı olarak verir; Dockerfile onu
 salt okur ikinci depo olarak okur (`maven.repo.local.tail`). `candidate` ve haftalık `all` aynı

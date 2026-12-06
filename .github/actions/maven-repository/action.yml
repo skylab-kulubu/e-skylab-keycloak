@@ -8,9 +8,10 @@ description: >-
   (2026-12-03..05: most of the failed CI jobs). The key follows the poms and the theme's lockfile
   (keycloakify's pom) and what the job builds (uses): a cache holds what its job needed, and a job
   finds everything it needs in the cache of its own kind. A new key starts from the newest older
-  cache, so a version bump downloads only what changed. Only main's pushes, the nightly run and
-  manual runs save a cache; a pull request reads main's and saves none (each pull request's own
-  ref used to write four caches of about 110 MB).
+  cache, so a version bump downloads only what changed. Only runs on main (its pushes, the nightly
+  run, a manual run of main) save a cache, the one scope every branch reads; a pull request or a
+  branch's manual run (the full-ci label) reads main's and saves none (each pull request's own ref
+  used to write four caches of about 110 MB).
 inputs:
   uses:
     description: What the job builds with Maven (theme, spi, spi-theme, spi-rabbitmq, image).
@@ -40,7 +41,7 @@ runs:
     # v2: the v1 theme caches were saved without keycloakify's plugins and an exact hit never saves;
     # a v1 cache still seeds the first v2 one.
     - id: save
-      if: github.event_name != 'pull_request' && inputs.save == 'true'
+      if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && inputs.save == 'true'
       uses: actions/cache@v4
       with:
         path: ~/.m2/repository
@@ -51,7 +52,7 @@ runs:
           maven-repository-${{ runner.os }}-
 
     - id: restore
-      if: github.event_name == 'pull_request' || inputs.save != 'true'
+      if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request' || inputs.save != 'true'
       uses: actions/cache/restore@v4
       with:
         path: ~/.m2/repository

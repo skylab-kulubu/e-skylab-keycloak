@@ -70,6 +70,25 @@ client_id_by_client_id() {
   return 1
 }
 
+client_scope_id_by_name() {
+  local wanted=$1
+  local scopes_csv id name
+  if ! scopes_csv=$(kcadm get client-scopes -r "$TARGET_REALM" \
+    --fields id,name \
+    --format csv \
+    --noquotes); then
+    printf 'Failed to read client scopes while looking up %s\n' "$wanted" >&2
+    return 2
+  fi
+  while IFS=, read -r id name; do
+    if [[ $name == "$wanted" ]]; then
+      printf '%s\n' "$id"
+      return 0
+    fi
+  done <<<"$scopes_csv"
+  return 1
+}
+
 client_role_id_by_name() {
   local client_id=$1
   local wanted=$2
@@ -218,5 +237,33 @@ for role_name in manage-clients view-clients manage-realm view-realm; do
       -b "[{\"id\":\"$role_id\",\"name\":\"$role_name\"}]" >/dev/null
   fi
 done
+
+# Keycloak 26.8.2 takes an Admin REST API token only when it carries the built-in client scope
+# kc-admin-api (its audience and its scope name). Its migration gives the scope to admin-cli and
+# security-admin-console only; the reconciler signs in as this client, so it is one of its default
+# client scopes. A realm without the scope (Keycloak before 26.8.2) gets nothing here.
+admin_api_scope_id=$(optional_lookup client_scope_id_by_name kc-admin-api)
+if [[ -n $admin_api_scope_id ]]; then
+  optional_scope_ids=$(kcadm get "clients/$config_client_uuid/optional-client-scopes" \
+    -r "$TARGET_REALM" \
+    --fields id \
+    --format csv \
+    --noquotes)
+  if grep -Fxq "$admin_api_scope_id" <<<"$optional_scope_ids"; then
+    kcadm delete "clients/$config_client_uuid/optional-client-scopes/$admin_api_scope_id" \
+      -r "$TARGET_REALM" >/dev/null
+  fi
+  default_scope_ids=$(kcadm get "clients/$config_client_uuid/default-client-scopes" \
+    -r "$TARGET_REALM" \
+    --fields id \
+    --format csv \
+    --noquotes)
+  if ! grep -Fxq "$admin_api_scope_id" <<<"$default_scope_ids"; then
+    kcadm update "clients/$config_client_uuid/default-client-scopes/$admin_api_scope_id" \
+      -r "$TARGET_REALM" \
+      -n \
+      -b '{}' >/dev/null
+  fi
+fi
 
 printf 'Scoped Account Center reconciler identity is bootstrapped.\n'

@@ -1489,7 +1489,7 @@ rabbit_api() {
   curl --fail --silent --show-error --user keycloak:integration-rabbit-password "$@"
 }
 
-# Provision the RabbitMQ topology expected by the provider, then prove on Keycloak 26.7.4 what the
+# Provision the RabbitMQ topology expected by the provider, then prove on Keycloak 26.8.2 what the
 # provider publishes (RabbitMQ R07, ADR-0071 decision 8, docs/keycloak-events-to-rabbitmq.md). Every
 # group ends with it.
 #   - Only the event catalog leaves Keycloak: a realm update (an admin event outside it) is not
@@ -1977,9 +1977,9 @@ finish_group() {
   stage_rabbitmq_unavailable_broker
   stage_rabbitmq_outbox_write_failure
   if [[ $INTEGRATION_GROUP == all ]]; then
-    printf 'Keycloak 26.7.4 Account Center integration contract passed.\n'
+    printf 'Keycloak 26.8.2 Account Center integration contract passed.\n'
   else
-    printf 'Keycloak 26.7.4 Account Center integration contract, group %s, passed.\n' "$INTEGRATION_GROUP"
+    printf 'Keycloak 26.8.2 Account Center integration contract, group %s, passed.\n' "$INTEGRATION_GROUP"
   fi
   exit 0
 }

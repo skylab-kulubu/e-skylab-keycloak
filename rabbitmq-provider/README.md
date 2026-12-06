@@ -9,7 +9,7 @@ olarak kullanır, verinin kendisini Keycloak'tan okur.
 | | |
 | --- | --- |
 | Maven koordinatı | `com.skylab.keycloak:keycloak-to-rabbit:3.6.1` |
-| Java / Keycloak | 21 / 26.7.4 |
+| Java / Keycloak | 21 / 26.8.2 |
 | Köken | [`aznamier/keycloak-event-listener-rabbitmq`](https://github.com/aznamier/keycloak-event-listener-rabbitmq) çatalı, Apache-2.0 ([`LICENSE`](LICENSE), değişiklikler: [`NOTICE.md`](NOTICE.md)) |
 | Sözleşme | [`asyncapi.json`](asyncapi.json) (AsyncAPI 3.0.0) |
 | Ayrıntılı belge | [`docs/keycloak-events-to-rabbitmq.md`](../docs/keycloak-events-to-rabbitmq.md) |

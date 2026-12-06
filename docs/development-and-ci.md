@@ -167,7 +167,7 @@ kipi, derlenen tema salt okunur bağlı) şöyle açılır ve denetlenir:
 
 ```bash
 (cd theme && npm run build-welcome-theme) && bash tests/check-welcome-theme.sh
-bash tests/welcome-page.sh   # Docker; stok Keycloak 26.7.4, port 18096
+bash tests/welcome-page.sh   # Docker; stok Keycloak 26.8.2, port 18096
 ```
 
 `theme/tests/browser/visual.spec.ts`, her sayfanın masaüstü (1280×800) ve

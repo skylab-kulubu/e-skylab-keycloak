@@ -85,10 +85,14 @@ session_unavailable() {
 
 # The kcadm versions whose classes the session was checked against (Globals.main, the static state of
 # Globals, HttpUtil and FileConfigHandler, the System.exit paths; config/ReconcileSession.java): 26.4
-# (a whole dry run compared byte for byte) and 26.7 (the image; the tests compare whole runs). Another
-# version runs without the session until it is checked and added here and to the case in
-# start_session; the tests (required) stop on it.
-SESSION_KCADM_VERSIONS='26.4.* | 26.7.*'
+# (a whole dry run compared byte for byte), 26.7 and 26.8 (the image; the tests compare whole runs).
+# 26.7.4 -> 26.8.2 changed, of the admin CLI's sources, only HttpUtil's custom truststore (no blanket
+# trust of self-signed certificates) and IoUtil (a config file is set to owner-only on every write);
+# KcAdmMain, KcAdmCmd, Globals, BaseGlobalOptionsCmd, BaseAuthOptionsCmd, ClassLoaderUtil,
+# FileConfigHandler, HttpUtil's static client and kcadm.sh's launch line are the same. Another version
+# runs without the session until it is checked and added here and to the case in start_session; the
+# tests (required) stop on it.
+SESSION_KCADM_VERSIONS='26.4.* | 26.7.* | 26.8.*'
 
 # Starts the session JVM as kcadm.sh starts its own (its java, KC_OPTS, class path and options, with
 # the compiled classes after the kcadm jar) and waits until it is ready. kcadm.sh's own launch line
@@ -128,7 +132,7 @@ start_session() {
   version=${jar##*/keycloak-admin-cli-}
   version=${version%.jar}
   case $version in
-    26.4.* | 26.7.*) ;;
+    26.4.* | 26.7.* | 26.8.*) ;;
     *)
       session_unavailable "kcadm $version is not a version the session was checked against ($SESSION_KCADM_VERSIONS)"
       return 0

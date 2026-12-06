@@ -6,7 +6,7 @@
 # events with representation, jboss-logging only) and the reconciled User Profile of the test
 # realm, and removes the realm at the end.
 #
-# What it proves on Keycloak 26.7.4:
+# What it proves on Keycloak 26.8.2:
 #   - core's calls, made the way core's gocloak adapter makes them (a GET of the whole user, then
 #     a PUT of the gocloak User fields: WriteSkyNumber and disable_identity; POST logout; DELETE):
 #       · each whole-representation PUT stores an UPDATE admin event whose representation holds

@@ -263,7 +263,7 @@ check_ui_origins KEYCLOAK_SKYNOTIFY_UI_ORIGINS ${SKYNOTIFY_UI_ORIGINS[@]+"${SKYN
 # is exchanged and the tokens refreshed with the client secret on the UI's server, PKCE (S256) on top;
 # the browser never holds a token. The same client is skymail-backend's API audience (its
 # KEYCLOAK_CLIENT_ID): the backend takes a token only when aud names skymail and reads the roles of
-# resource_access.skymail (skymail:use, skymail:manage, skymail:read). Addresses as SkyNotify's:
+# resource_access.skymail (skymail:use, skymail:manage, skymail:read, skymail:addresses). Addresses as SkyNotify's:
 # mail.yildizskylab.com, sandbox-mail. and local development's http://localhost:3000 in the sandbox
 # realm; KEYCLOAK_SKYMAIL_UI_ORIGINS overrides the list (the first origin is rootUrl and baseUrl).
 # skymail-service is SkyMail's service account (client credentials only): the new mail notification
@@ -4540,7 +4540,7 @@ SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS=(
   'skymail:use|YK|SkyMail: kendi kulüp adresinin postaları, Benim postalarım (ADR 0100)'
   'skymail:manage|YK|SkyMail: info@ ve sahipsiz posta (ekip kutusu), kulüp adresleri (ADR 0100)'
   'skymail:read|DK|SkyMail: her şeyi salt okur görür, hiçbir şey yazmaz (DK; ADR 0100, ADR-0077)'
-  'skymail:addresses|ADMIN YK|SkyMail: kulüp adreslerini yönetir (Adres ver, devret, bırak); posta okumaz (ADR 0100)'
+  'skymail:addresses|ADMIN YK|SkyMail: kulüp adreslerini yönetir (Adres ver, geri al, bırak, devret); posta okumaz (ADR 0100)'
 )
 
 # reconcile_privileged_app_roles CLIENT_ID LABEL OWNER DEFINITIONS SECTION [ADDITIONS]: the Privileged
@@ -5182,7 +5182,7 @@ JSON
 # than turn SkyNotify's old login client into SkyMail's. skymail_name_free: 0 free, 1 taken (warned),
 # 2 a read failed.
 SKYMAIL_OLD_CLIENT_IDS=(skymail-backend skymail-seed)
-# Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the three
+# Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the four
 # Privileged roles and skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). When SkyMail's erase role
 # skymail:account:erase (core-erasure's, ortak-kutu ticket 20) is made on skymail, it joins this list too.
 SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:addresses skymail:exchange)

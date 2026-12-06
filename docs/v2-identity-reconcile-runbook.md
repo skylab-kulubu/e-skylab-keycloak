@@ -4819,8 +4819,9 @@ kurar ve her koşuda geri koyar.
 | adresler | `KEYCLOAK_SKYMAIL_UI_ORIGINS` (boşlukla ayrılmış kökenler; varsayılan production `https://mail.yildizskylab.com`, sandbox `https://sandbox-mail.yildizskylab.com http://localhost:3000`): her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü (`post.logout.redirect.uris`); `rootUrl` ilk köken, `baseUrl` onun kök sayfası; arka kanal çıkışı ilk köken + `/api/auth/backchannel-logout`, `backchannel.logout.session.required=true`. Başka giriş silinir. `http://localhost` yalnız sandbox realm'inde kabul edilir, yoksa koşu hiçbir şey okumadan durur (çıkış 2) |
 
 Beklenen token (YK üyesi): `azp` = `skymail`, `aud` ∋ `skymail`, `resource_access` yalnız
-`{"skymail":{"roles":["skymail:manage","skymail:use"]}}`, `realm_access` ve `groups` yok. Rolü
-olmayan kişi de `aud skymail` alır; arka uç ona 403 verir.
+`{"skymail":{"roles":["skymail:addresses","skymail:manage","skymail:use"]}}` (ADMIN üyesi:
+yalnız `skymail:addresses`), `realm_access` ve `groups` yok. Rolü olmayan kişi de `aud skymail` alır;
+arka uç ona 403 verir.
 
 **Roller.** `skymail` istemcisinde, açıklamalarıyla oluşturulur; Privileged rollerdir
 (SkyNotify'ınkilerle aynı kalıp, §25): tam uzlaştırma oluşturur ve tohumsuz olanlar için
@@ -4967,7 +4968,7 @@ ortamına referansı girer; ikisi de operatör adımıdır). Gece rotasyonu (ADR
 listesiyle tanır; sırlar o listeye eklenmeden otomatik dönmez (rotasyon betiği).
 
 **Doğrulama.** Admin Console → Clients → `skymail` → Client scopes → Evaluate → YK üyesi: access
-token yukarıdaki biçimdedir; DK üyesi için `skymail:read`. `skymail-service` için kullanıcı
+token yukarıdaki biçimdedir; DK üyesi için `skymail:read`, ADMIN üyesi için yalnız `skymail:addresses`. `skymail-service` için kullanıcı
 `service-account-skymail-service`, işçi için `service-account-skymail-exchange-worker`.
 
 **Geri dönüş.** Admin Console → Clients → `skymail` (ya da `skymail-service`, `skymail-exchange-worker`) → Enabled kapalı: giriş

@@ -208,7 +208,7 @@ final class Problems {
     /** A university address (or subdomain) as the Personal e-mail: it may close after graduation. */
     static Problem emailSchoolDomain() {
         return new Problem(400, "email_school_domain", "School address cannot be a personal e-mail",
-                "Okul adresi mezun olunca kapanabilir; okul dışı bir adres gir.")
+                "Okul adresi kişisel e-posta olamaz. Başka bir adres yaz.")
                 .withExtension("field", "address");
     }
 

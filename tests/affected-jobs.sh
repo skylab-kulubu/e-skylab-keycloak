@@ -21,8 +21,8 @@
 # the fast set's jobs (FAST_ENTRIES but mode and gate) the diff reaches through a tests/ or config/
 # path; scope no longer counts tests/ and config/ as "other" there, so a change to one config script
 # runs only the jobs that read it. A tests/ or config/ path no job reaches runs every job a pull
-# request may run (--pull-request-all). PR_DEFERRED's jobs run in main's push run (always full),
-# the nightly run, a manual run and a pull request labelled full-ci.
+# request may run (--pull-request-all). PR_DEFERRED's jobs run in main's push run (full unless a
+# full run already tested its tree), the nightly run, a manual run and a pull request labelled full-ci.
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -46,16 +46,11 @@ STATIC_SCRIPTS=(
 
 # The whole suite: job, then the tests/ scripts its steps run (less STATIC_SCRIPTS).
 JOB_ENTRIES=(
-  'inscribed-cms-roles tests/inscribed-cms-roles.sh'
   'role-groups tests/role-groups.sh'
-  'dk-read-only tests/dk-read-only.sh'
-  'master-console tests/master-console.sh'
-  'sandbox-admin-local-client tests/sandbox-admin-local-client.sh'
-  'ytu-first-login tests/ytu-first-login.sh'
-  'after-sign-up-native tests/after-sign-up.sh'
-  'site-clients tests/site-clients.sh'
-  'skyapp-cms-editor tests/skyapp-cms-editor.sh'
-  'login-clients tests/login-clients.sh'
+  'first-login-and-sign-up tests/ytu-first-login.sh tests/after-sign-up.sh'
+  'site-editors tests/site-clients.sh tests/skyapp-cms-editor.sh'
+  'client-scripts tests/login-clients.sh tests/inscribed-cms-roles.sh tests/sandbox-admin-local-client.sh'
+  'master-console-and-dk tests/master-console.sh tests/dk-read-only.sh'
   'integration-group tests/run-integration.sh'
 )
 
@@ -64,24 +59,17 @@ JOB_ENTRIES=(
 # Job, then scripts.
 FAST_ENTRIES=(
   'mode tests/find-green-full-ci-run.sh'
-  'sandbox-site-clients tests/sandbox-site-clients.sh'
-  'place-client tests/place-client.sh'
-  'forms-skynotify-grants tests/forms-skynotify-grants.sh'
-  'fill-missing-primary-from-school tests/fill-missing-primary-from-school.sh'
+  'operator-scripts tests/sandbox-site-clients.sh tests/place-client.sh tests/forms-skynotify-grants.sh tests/fill-missing-primary-from-school.sh'
   'skynotify-rename tests/skynotify-rename.sh'
-  'login-by-email-code tests/login-by-email-code.sh'
-  'email-code-persistent-counter tests/existing-account-counter.sh tests/login-code-persistent.sh'
-  'microsoft-reauthentication tests/microsoft-reauthentication.sh'
-  'club-primary-change tests/club-primary-change.sh'
-  'sign-up-by-email-code tests/sign-up-by-email-code.sh'
-  'existing-account-link tests/existing-account-link.sh'
-  'welcome-page tests/welcome-page.sh'
+  'email-code-login-and-welcome-page tests/login-by-email-code.sh tests/welcome-page.sh'
+  'email-code-and-account-link tests/existing-account-counter.sh tests/login-code-persistent.sh tests/existing-account-link.sh'
+  'sign-up-and-login-steps tests/microsoft-reauthentication.sh tests/club-primary-change.sh tests/sign-up-by-email-code.sh'
   'gate tests/find-green-full-ci-run.sh'
 )
 
 # Whole-suite jobs longer than a pull request's 15-minute budget: a pull request into main does not
-# run them even when its diff affects them (--pull-request names them on stderr); main's push run,
-# always full, does, before any release. Minutes on GitHub's runners, the shortest and the longest of the
+# run them even when its diff affects them (--pull-request names them on stderr); main's push run
+# (or the full run that already tested its tree) does, before any release. Minutes on GitHub's runners, the shortest and the longest of the
 # full runs of 2026-10-31 with the reconciliation session (config/reconcile-session.sh; #169, runs
 # 41213525020, 41213535701 and 41217584537): integration-group 10-19 (six groups). The whole-suite jobs
 # left run in a pull request when affected: role-groups 9 (a pull request's and a push's run; 24-25
@@ -89,7 +77,11 @@ FAST_ENTRIES=(
 # site-clients 8-11, ytu-first-login 6-8, after-sign-up-native 7, dk-read-only 6, login-clients 6-7,
 # inscribed-cms-roles 4-5, skyapp-cms-editor 3-5, sandbox-admin-local-client 4 (before the session,
 # 2026-10-23..25: role-groups 23-37, site-clients 19-25, login-clients 16-23, skyapp-cms-editor 11-18,
-# ytu-first-login 11-16, inscribed-cms-roles 14-16).
+# ytu-first-login 11-16, inscribed-cms-roles 14-16). Since 2026-12-05 several scripts share a job
+# (medians of 19 full runs to 2026-12-04, sum of the scripts): first-login-and-sign-up 12
+# (ytu-first-login 7, after-sign-up 5), site-editors 10 (site-clients 7, skyapp-cms-editor 3),
+# client-scripts 10 (login-clients 4, inscribed-cms-roles 4, sandbox-admin-local-client 2),
+# master-console-and-dk 10 (master-console 5, dk-read-only 4), role-groups 11 (up to 20).
 PR_DEFERRED=(
   integration-group
 )

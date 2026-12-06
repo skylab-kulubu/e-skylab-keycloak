@@ -221,9 +221,10 @@ SKYFORMS_CORE_SCOPE_NAME=skyforms-core-audience
 # audience.
 SKYCMS_SCOPE_NAME=skycms-audience
 SKYNOTIFY_SCOPE_NAME=skynotify-api-audience
-# The SkyNotify UI's BFF calls core with the person's own skynotify token (GET /v1/users/me/shell: the
-# app launcher and the profile photo; sky_lab_genel urun-gecisi 2026-12-06), and core wants aud core on
-# every Bearer. skynotify's full scope is off, so audience-resolve never adds core: a fixed Audience
+# The SkyNotify UI calls core with the person's own skynotify token (GET /v1/users/me/shell: the app
+# launcher and the profile photo; sky_lab_genel urun-gecisi 2026-12-06), and core wants aud core on
+# every Bearer. skynotify is a public client (PKCE) whose token reaches the browser: with aud core it
+# is in sky-app's risk class (a person's token that core accepts, held on the device). skynotify's full scope is off, so audience-resolve never adds core: a fixed Audience
 # mapper in its own scope, as the admin panel's core-audience. Not in skynotify-api-audience, which
 # skyapp shares (reconcile_skyapp_audience).
 SKYNOTIFY_CORE_SCOPE_NAME=skynotify-core-audience
@@ -2948,7 +2949,7 @@ ensure_default_audience_scope() {
 #   skynotify (the SkyNotify UI) calls SkyNotify only, which verifies the access token locally
 #     against the realm's keys (no userinfo) and reads from it the client's own roles
 #     (resource_access.skynotify), sub, name and e-mail, and no groups (mailing lists read groups
-#     with SkyNotify's own service account); since 2026-12-06 its BFF also calls core's
+#     with SkyNotify's own service account); since 2026-12-06 the UI also calls core's
 #     GET /v1/users/me/shell with the person's token (aud core, no core role:
 #     skynotify-core-audience).
 # The contract per client: the API audiences come from hardcoded Audience mappers in default scopes

@@ -166,7 +166,8 @@ site ve editörü, arge) inscribed'a (`aud` `skycms`, tenant `azp`, istemcinin k
 rollerini (`resource_access.skynotify`) ve Keycloak userinfo'dan `sub`, ad ve e-postayı okur, grup okumaz
 (posta listelerinin grupları kendi servis hesabıyla okunur). Sözleşme: audience'lar varsayılan
 kapsamlardaki sabit Audience mapper'larından gelir (sitelerde `frontend-<site>-core-audience` ve ortak
-`skycms-audience`, SkyNotify'da `skynotify-api-audience` → `aud` `skynotify`); rol kapsamında realm rolü ve
+`skycms-audience`, SkyNotify'da `skynotify-api-audience` → `aud` `skynotify` ve `skynotify-core-audience` →
+`aud` `core`, arayüzün core `GET /v1/users/me/shell` çağrısı için); rol kapsamında realm rolü ve
 başka istemcinin rolü yoktur (istemcinin kendi rolleri, yani `cms:access`, `content:*`, `client:admin`,
 `skynotify:*`, her zaman geçer); "Full scope allowed" kapanır. Siteler tam yollu `groups`'u tutar;
 SkyNotify'ın token'ında `groups` olmaz: `groups` yazan varsayılan ya da isteğe bağlı kapsamlar (realm'in
@@ -289,6 +290,7 @@ kurar (runbook §37):
 | --- | --- |
 | `skymail` | Giriş istemcisi; gizli BFF (Auth.js sunucuda kod değişimini ve yenilemeyi istemci sırrıyla yapar, token tarayıcıya gitmez). Yalnız authorization code, PKCE `S256` zorunlu; implicit, parola, servis hesabı, device, CIBA, token exchange ve front-channel çıkış kapalı. `fullScopeAllowed=false`, rol kapsamı eşlemesi yok: token yalnız SkyMail'in kendi rollerini `resource_access.skymail`'de taşır; `realm_access` ve `groups` yok. Adresler: her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü; `rootUrl` ilk köken (`KEYCLOAK_SKYMAIL_UI_ORIGINS` değiştirir; `http://localhost:3000` yalnız sandbox'ta). |
 | `skymail-api-audience` | `skymail`'in varsayılan kapsamı: tek Audience mapper, `aud` += `skymail` (yalnız access token ve introspection). skymail-backend `aud`'u `skymail`'i adlandırmayan token'ı reddeder. `basic`, `roles`, `profile` de varsayılan kapsamdır (userinfo'daki ad). |
+| `skymail-core-audience` | `skymail`'in varsayılan kapsamı: tek Audience mapper `core-audience`, `aud` += `core` (yalnız access token ve introspection). BFF core'un `GET /v1/users/me/shell` ucunu kişinin token'ıyla çağırır; skymail-backend `aud`'un `skymail`'i içermesine bakar, yalnız `skymail` olmasını istemez. |
 | `skymail-service` | SkyMail'in servis hesabı: gizli, yalnız client credentials, `fullScopeAllowed=false`. Rol kapsamında ve servis hesabında SkyNotify'ın `skynotify:notifications:send`'i (yeni posta bildirimi; `aud skynotify` varsayılan `roles` kapsamından), `skynotify:access`'i (SkyNotify'ın `protectedAPI` altındaki `/v1` uçlarının kapısı; yoksa `POST /v1/notifications` 403, ortak-kutu 19 ve 35) ve core'un `members:read`'i (Member/YK okuma ve ada göre Member araması, ortak-kutu 11 ve 25); servis hesabında ayrıca kendi `club-email:write`'ı (Kulüp e-postası yazımı, `sky-club-email`, ortak-kutu 30; kendi rolü olduğu için rol kapsamı eşlemesi gerekmez). Keycloak yönetim rolü (`realm-management`) yok. |
 | `skymail-exchange-worker` | SkyMail'in Exchange işçisi (e-skylab ADR 0104): `skymail-service` sözleşmesi (gizli, yalnız client credentials, `fullScopeAllowed=false`, redirect ve web origin yok, `realm-management` rolü yok). Rol kapsamında ve servis hesabında yalnız `skymail`'in `skymail:exchange`'i; token `azp` = `client_id` = `skymail-exchange-worker`, `aud` ∋ `skymail` (varsayılan `roles` kapsamından), `resource_access` yalnız `{"skymail":{"roles":["skymail:exchange"]}}`. |
 

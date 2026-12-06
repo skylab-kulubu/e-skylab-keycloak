@@ -279,7 +279,7 @@ stage_skymail_roles_seeded_by_operator() {
     || fail 'Keycloak userinfo refused the YK member'"'"'s skymail token'
   json_assert "$userinfo" '.sub == $s' 'userinfo does not answer with the token'"'"'s sub' --arg s "$sub"
 
-  CURRENT_STAGE='SkyMail: a person outside the Privileged groups gets aud skymail and no role'
+  CURRENT_STAGE='SkyMail: a person outside the Privileged groups gets aud skymail and core and no role'
   lca_login "$SM_CLIENT" "$SM_REDIRECT" "$(sm_secret "$SM_CLIENT")" "$LCA_USER" "$LCA_PASSWORD"
   json_assert "$LCA_ACCESS_PAYLOAD" \
     '((.aud // []) | if type == "array" then . else [.] end | sort) == ["core", "skymail"] and ((.resource_access.skymail.roles // []) | length) == 0' \

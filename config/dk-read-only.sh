@@ -20,8 +20,9 @@
 #          the groups mode and through global:read in the both and roles modes), any client's
 #          cms:access, content:write and client:admin (a Site client's editor and tenant roles: where the
 #          client has content:read and the root lacks it, content:read is granted in their place),
-#          SkyNotify's sending and writing roles, Place's roles and SkyMail's skymail:use and
-#          skymail:manage (e-skylab ADR 0100: YK's own mail and the Team inbox);
+#          SkyNotify's sending and writing roles, Place's roles and SkyMail's skymail:use,
+#          skymail:manage (e-skylab ADR 0100: YK's own mail and the Team inbox) and skymail:addresses
+#          (ADMIN's and YK's: the club addresses);
 #   forms  Forms' admin roles (FORMS_ROLES: skyforms:*, skyforms:feedback:*, as core's AdminRoles):
 #          kept until forms-backend reads skyforms:read-all (Fatih); --forms takes them away then;
 #   read   kept (READ_ROLES): core global:read, audit:read, users:read; SkyNotify's reading roles;
@@ -121,7 +122,7 @@ WRITE_ROLES=(
   'skynotify|skynotify:mails:write' 'skynotify|skynotify:mails:send' 'skynotify|skynotify:mails:approve'
   'skynotify|skynotify:suppressions:manage' 'skynotify|skynotify:unsubscribes:reactivate'
   'place|place:admin' 'place|place:moderator'
-  'skymail|skymail:use' 'skymail|skymail:manage'
+  'skymail|skymail:use' 'skymail|skymail:manage' 'skymail|skymail:addresses'
 )
 # Forms' admin roles (core-backend role_classes.go AdminRoles): kept until --forms.
 # shellcheck disable=SC2034

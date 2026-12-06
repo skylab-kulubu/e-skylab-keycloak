@@ -3953,7 +3953,7 @@ SKYMAIL_SERVICE_ROLE_DEFINITIONS=(
 # skynotify reach skymail-service: no second audience mapper. Granted by the operator's service-roles
 # step, or by the skymail step in one call. Service accounts only (services): a person, a group, a
 # composite or the default role holding it is reported. Never a Privileged role: no group seeding, no
-# panel assignment (SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS stays the three people's roles). Left alone,
+# panel assignment (SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS stays the people's roles). Left alone,
 # like every SkyMail step, while SkyNotify's old names are in the realm (skymail_name_free).
 SKYMAIL_API_SERVICE_ROLE_DEFINITIONS=(
   "skymail:exchange|$SKYMAIL_EXCHANGE_WORKER_CLIENT_ID|services|SkyMail: Exchange işçisi canlı bir Exchange komutunun kaydını okur (GET /v1/exchange-commands/{id}; uygulama izni, ADR 0101, ADR 0104). Yalnız skymail-exchange-worker servis hesabı; kişi ya da grup almaz."
@@ -4525,16 +4525,22 @@ ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS=(
 #   skymail:read    DK: reads everything and writes nothing (ADR-0077's general rule, no exception):
 #                   every YK member's own view and the Team inbox; skymail-backend refuses DK on every
 #                   write route and records each opening. config/dk-read-only.sh counts it a reading
-#                   role, the other two write roles.
-# ADMIN gets none: the mailbox is the club's, run by YK (ADR 0100); ADMIN is the platform's
-# administrator. No /ROLLER leaf either: the holders are the two roots (ADR-0076 K4), as for core's
-# News roles; a person outside them would get a leaf only by a decision of its own. SkyMail's roles,
+#                   role, the others write roles.
+#   skymail:addresses  ADMIN and YK: the club addresses alone (Adres ver, take back, release, the
+#                   release question, the Exchange steps, a leaver's mail to a successor), no mail: not
+#                   the Team inbox, nobody's own view (Yusuf, 2026-12-06; as Exchange Online's recipient
+#                   management and mailbox access are separate permissions). A write role.
+# ADMIN gets no mail role: the mailbox is the club's, run by YK (ADR 0100); ADMIN is the platform's
+# administrator and manages the addresses alone. No /ROLLER leaf either: the holders are the roots
+# (ADR-0076 K4), as for core's News roles; a person outside them would get a leaf only by a decision of
+# its own. SkyMail's roles,
 # made here (their descriptions) whenever the client exists; skymail_name_free keeps SkyNotify's old
 # client of the same name out of it.
 SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS=(
   'skymail:use|YK|SkyMail: kendi kulüp adresinin postaları, Benim postalarım (ADR 0100)'
   'skymail:manage|YK|SkyMail: info@ ve sahipsiz posta (ekip kutusu), kulüp adresleri (ADR 0100)'
   'skymail:read|DK|SkyMail: her şeyi salt okur görür, hiçbir şey yazmaz (DK; ADR 0100, ADR-0077)'
+  'skymail:addresses|ADMIN YK|SkyMail: kulüp adreslerini yönetir (Adres ver, devret, bırak); posta okumaz (ADR 0100)'
 )
 
 # reconcile_privileged_app_roles CLIENT_ID LABEL OWNER DEFINITIONS SECTION [ADDITIONS]: the Privileged
@@ -5179,7 +5185,7 @@ SKYMAIL_OLD_CLIENT_IDS=(skymail-backend skymail-seed)
 # Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the three
 # Privileged roles and skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). When SkyMail's erase role
 # skymail:account:erase (core-erasure's, ortak-kutu ticket 20) is made on skymail, it joins this list too.
-SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:exchange)
+SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:addresses skymail:exchange)
 SKYMAIL_NAME_STATE=''
 skymail_name_free() {
   local old uuid roles role taken=''

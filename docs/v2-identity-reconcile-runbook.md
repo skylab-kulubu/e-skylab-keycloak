@@ -4832,10 +4832,13 @@ adımı bir kez tohumlar ve `skylab.seeded-group-mappings` ile işaretler; sonra
 | `skymail:use` | YK | kendi kulüp adresinin postaları ("Benim postalarım"); yazma rolü |
 | `skymail:manage` | YK | `info@` ve sahipsiz posta (ekip kutusu), kulüp adresleri; yazma rolü |
 | `skymail:read` | DK | her şeyi salt okur görür, hiçbir şey yazmaz (ADR-0077'nin genel kuralı) |
+| `skymail:addresses` | ADMIN, YK | yalnız kulüp adresleri (Adres ver, geri al, bırak, YK'dan çıkış sorusu, Exchange adımları, ayrılanın postasını halefe verme); posta okumaz; yazma rolü |
 
-ADMIN'e verilmez (kutu kulübündür, YK yürütür). `/ROLLER` yaprağı açılmaz: rolleri iki kök taşır
-(ADR-0076 K4), core'un haber rolleri gibi; kök dışındaki biri için yaprak ayrı karardır.
-`config/dk-read-only.sh` `skymail:use` ve `skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar;
+ADMIN'e posta okuyan rol verilmez (kutu kulübündür, YK yürütür); ADMIN yalnız adresleri yönetir
+(`skymail:addresses`; Yusuf, 2026-12-06: Exchange Online'da alıcı yönetimi ile posta kutusu erişimi
+ayrı izinlerdir). `/ROLLER` yaprağı açılmaz: rolleri kökler taşır (ADR-0076 K4), core'un haber
+rolleri gibi; kök dışındaki biri için yaprak ayrı karardır.
+`config/dk-read-only.sh` `skymail:use`, `skymail:manage` ve `skymail:addresses`'i yazma, `skymail:read`'i okuma rolü sayar;
 `app-assignments` (sapma alarmı) tohumları kod alanı bilir: tohumdan sonra YK ve DK'daki eşleme
 panelindir (S2-tohum, BİLGİ), DK'daki yazma rolü ve tohum kümesi dışındaki eşleme sapmadır (S2-fazla).
 
@@ -4901,9 +4904,9 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
 **Beklenen satırlar (yeni realm).**
 - Tam uzlaştırma: `client skymail: created`, `client skymail: updated (…)`, `client scope
   skymail-api-audience: created`, `client skymail addresses (https://mail.yildizskylab.com): updated
-  (…)`, `Privileged roles of skymail (3): created (skymail:use, skymail:manage, skymail:read)`,
-  `WARNING: skymail roles not yet granted to the Privileged groups: skymail:use skymail:manage
-  skymail:read …`, `client skymail-service: created`, `role scope of skymail-service: updated
+  (…)`, `Privileged roles of skymail (4): created (skymail:use, skymail:manage, skymail:read,
+  skymail:addresses)`, `WARNING: skymail roles not yet granted to the Privileged groups: skymail:use
+  skymail:manage skymail:read skymail:addresses …`, `client skymail-service: created`, `role scope of skymail-service: updated
   (+skynotify/skynotify:notifications:send; fullScopeAllowed is false)`, `WARNING:
   skynotify:notifications:send is not yet granted to service account service-account-skymail-service
   by the operator step …`; aynısı `skynotify:access` için (`role scope of skymail-service: updated
@@ -4923,6 +4926,9 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
 - `core-roles` (production): `skymail role skymail:use: seeded once to /UYELER/YK (granted to:
   /UYELER/YK)`, aynısı `skymail:manage`; `skymail role skymail:read: seeded once to /UYELER/DK (granted
   to: /UYELER/DK)`. Kuru koşuda 2 eşleme yazımı (YK'ya iki rol tek istekte, DK'ya bir) ve 3 işaret yazımı.
+  `skymail:addresses` (2026-12-06) ayrı tohum kümesidir: `skymail role skymail:addresses: seeded once to
+  /ADMIN,/UYELER/YK (granted to: /ADMIN, /UYELER/YK)`; öbür üçü tohumlanmış bir realm'de yalnız bu satır,
+  2 eşleme yazımı (ADMIN'e ve YK'ya birer) ve 1 işaret yazımı.
 - `service-roles`: `would grant skynotify:notifications:send to service account
   service-account-skymail-service` ve kaydın iki hesapla yeniden yazılması (`would record the grant of
   skynotify:notifications:send (… service-account-core,service-account-skymail-service)`); `would grant

@@ -5,34 +5,45 @@ ARG NODE_IMAGE=node:22.22.1-bookworm-slim@sha256:4f77a690f2f8946ab16fe1e791a3ac0
 
 FROM ${NODE_IMAGE} AS node-runtime
 
+# A Maven repository Maven reads before Maven Central, read-only (maven.repo.local.tail, Maven 3.9):
+# CI passes the one it restored from the Actions cache as the build context maven-repository
+# (.github/actions/maven-repository), so the image build fetches nothing Central answers 429 for;
+# without that context this stage is empty and everything comes from Central as before.
+FROM scratch AS maven-repository
+
 FROM maven:3.9.11-eclipse-temurin-21@sha256:6fdc855a6ed81d288ca7ca37ac6ff5e9308b612485c0801d70b25a858c83d237 AS providers
 
+ENV MAVEN_ARGS=-Dmaven.repo.local.tail=/maven-repository
 WORKDIR /build/spi
 COPY spi/pom.xml ./pom.xml
-RUN --mount=type=cache,target=/root/.m2 mvn --batch-mode --no-transfer-progress dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 --mount=type=bind,from=maven-repository,target=/maven-repository mvn --batch-mode --no-transfer-progress dependency:go-offline
 COPY spi/src ./src
 # Planner tests compile the same reconciler source used by the runtime operator.
 COPY config/ReconcileJson.java ../config/ReconcileJson.java
-RUN --mount=type=cache,target=/root/.m2 mvn --batch-mode --no-transfer-progress verify
+RUN --mount=type=cache,target=/root/.m2 --mount=type=bind,from=maven-repository,target=/maven-repository mvn --batch-mode --no-transfer-progress verify
 
 WORKDIR /build/rabbitmq-provider
 COPY rabbitmq-provider/pom.xml ./pom.xml
-RUN --mount=type=cache,target=/root/.m2 mvn --batch-mode --no-transfer-progress dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 --mount=type=bind,from=maven-repository,target=/maven-repository mvn --batch-mode --no-transfer-progress dependency:go-offline
 COPY rabbitmq-provider/src ./src
 # The event contract: AsyncApiContractTest publishes every example of it.
 COPY rabbitmq-provider/asyncapi.json ./asyncapi.json
-RUN --mount=type=cache,target=/root/.m2 mvn --batch-mode --no-transfer-progress verify
+RUN --mount=type=cache,target=/root/.m2 --mount=type=bind,from=maven-repository,target=/maven-repository mvn --batch-mode --no-transfer-progress verify
 
 FROM maven:3.9.11-eclipse-temurin-21@sha256:6fdc855a6ed81d288ca7ca37ac6ff5e9308b612485c0801d70b25a858c83d237 AS theme
 
 COPY --from=node-runtime /usr/local/ /usr/local/
+# keycloakify's mvn uses /root/.m2 and the maven-repository tail instead of its own empty repository.
+ENV KEYCLOAKIFY_USE_DEFAULT_MAVEN_REPO=true \
+    MAVEN_ARGS=-Dmaven.repo.local.tail=/maven-repository
 WORKDIR /build/theme
 COPY theme/package.json theme/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts
 COPY theme/index.html theme/tsconfig.json theme/vite.config.ts theme/vitest.config.ts ./
 COPY theme/scripts ./scripts
 COPY theme/src ./src
-RUN npm test && npm run build-keycloak-theme && \
+RUN --mount=type=cache,target=/root/.m2 --mount=type=bind,from=maven-repository,target=/maven-repository \
+    npm test && npm run build-keycloak-theme && \
     test "$(find dist_keycloak -maxdepth 1 -type f -name '*.jar' | wc -l | tr -d ' ')" = 1 && \
     test -f dist_keycloak/e-skylab-theme-2.0.1.jar
 # The landing page at / (Keycloak's welcome page), rendered from src/welcome with the same tokens,

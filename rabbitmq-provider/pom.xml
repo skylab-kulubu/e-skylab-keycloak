@@ -19,7 +19,7 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>21</maven.compiler.release>
-    <keycloak.version>26.7.4</keycloak.version>
+    <keycloak.version>26.8.2</keycloak.version>
     <rabbitmq.version>5.36.0</rabbitmq.version>
     <!-- Provided by the Keycloak server (Quarkus Micrometer); only Micrometer's core API is used. -->
     <micrometer.version>1.17.1</micrometer.version>

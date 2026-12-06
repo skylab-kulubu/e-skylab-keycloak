@@ -929,6 +929,7 @@ stage_reconcile_session_parity() {
     reconcile_session_run required false "$dir/repair.log"
     [[ $(tail -n 1 "$dir/repair.log") == 'exit 0' ]] \
       || { cat "$dir/repair.log" >&2; fail 'the reconciliation after the dry runs did not repair their drifts'; }
+    reconcile_session_parity_repaired || { cat "$dir/repair.log" >&2; fail 'the reconciliation after the dry runs left a drift'; }
     return 0
   fi
   grep -Fq '[reconcile] realm session, login and theme settings: updated (ssoSessionIdleTimeout)' "$dir/check-false-off.log" \
@@ -976,6 +977,21 @@ reconcile_session_parity_drift() {
     | jq -r '.[] | select(.name == "sky_embed") | .id')
   [[ -n $mapper_uuid ]] || fail 'the sky_embed mapper of account-center-core-claims is missing before the drift'
   kcadm delete "client-scopes/$scope_uuid/protocol-mappers/models/$mapper_uuid" -r "$V2_REALM" >/dev/null
+}
+
+# The four drifts are gone (the check half's repair, which has no run with a JVM per call to compare
+# with): the realm setting, the scope attribute, the extra mapper and the deleted one.
+reconcile_session_parity_repaired() {
+  local scope_uuid=""
+  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 7200 ]] || return 1
+  scope_uuid=$(v2_scope_uuid account-center-account-api)
+  kcadm get "client-scopes/$scope_uuid" -r "$V2_REALM" -c \
+    | jq -e '.attributes."include.in.token.scope" == "false"' >/dev/null || return 1
+  kcadm get "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" -c \
+    | jq -e 'all(.[]; .name != "harness-extra")' >/dev/null || return 1
+  scope_uuid=$(v2_scope_uuid account-center-core-claims)
+  kcadm get "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" -c \
+    | jq -e 'any(.[]; .name == "sky_embed")' >/dev/null
 }
 
 # What the drifts touch after a real run, ids aside (the run creates sky_embed anew): the realm and

@@ -275,8 +275,10 @@ page_summary() {
   printf 'landed=%s HTTP %s title=%s forms=%s errors=%s %s' "$LANDED" "$STATUS" "${title:-?}" "${forms:-none}" "${errors:-none}" "$stage"
 }
 
+# A resend wait of 59 or 60 seconds reads as fresh (tests/login-by-email-code.sh page_shape).
 page_shape() {
-  grep -Eo ' (id|data-[a-z-]+)="[^"]*"' <<<"$BODY" | grep -v -e 'http' -e 'session_code' | sort | paste -sd' ' -
+  grep -Eo ' (id|data-[a-z-]+)="[^"]*"' <<<"$BODY" | grep -v -e 'http' -e 'session_code' \
+    | sed -E 's/(-resend-after=")(59|60)"/\1fresh"/' | sort | paste -sd' ' -
 }
 
 sign_up_error() {
@@ -844,7 +846,7 @@ for i in 1 2 3 4 5 6; do
     || { printf 'known:   %s\nunknown: %s\n' "$known_page" "$(page_shape)" >&2; fail 'the code page tells an address without an account apart'; }
   ADDRESSES+=("timing-known-$i@example.invalid" "timing-new-$i@example.invalid")
 done
-[[ $known_page == *'id="kc-email-code-form"'* && $known_page == *'data-sky-email-code-resend-after='* ]] \
+[[ $known_page == *'id="kc-email-code-form"'* && $known_page == *'data-sky-email-code-resend-after="fresh"'* ]] \
   || fail "the code page has not the expected shape ($known_page)"
 sleep 4
 for i in 1 2 3 4 5 6; do

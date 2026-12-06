@@ -66,3 +66,14 @@ gain the `skylab_outbox_*` families (`outbox="sky_event_outbox"`; no
 and `keycloak_to_rabbitmq_outbox_write_failures_total`;
 `keycloak_to_rabbitmq_events_dropped_total` and
 `keycloak_to_rabbitmq_queued_events` are gone.
+
+3.6.1 fails the request when the outbox write fails. Keycloak's event builders
+catch what a listener throws and a rollback-only transaction is rolled back
+silently at the end of the request, so 3.6.0 could answer 2xx for a change it
+had rolled back. The writer now enlists a prepare transaction whose commit
+throws (once per session): Keycloak rolls every main transaction back and the
+request ends in a server error. The relay thread no longer ends on an `Error`
+(counted in `keycloak_to_rabbitmq_relay_errors_total`;
+`keycloak_to_rabbitmq_relay_running` is 1 while it runs), and a channel whose
+`confirm.select` fails is closed. The event contract (`asyncapi.json`) is
+unchanged.

@@ -51,6 +51,8 @@ final class FakeBroker {
     /** One answer per publish, first: a mixed batch. */
     final Queue<Answer> answers = new ConcurrentLinkedQueue<>();
     volatile boolean refuse;
+    /** confirm.select fails (the channel opened, the connection broke right after). */
+    volatile boolean failConfirmSelect;
     /** Runs in connector.open before the connection is made (a test closes the publisher there). */
     volatile Runnable beforeOpen;
     final List<Published> published = new CopyOnWriteArrayList<>();
@@ -135,6 +137,9 @@ final class FakeBroker {
                     return open.get() && connection.get();
                 case "confirmSelect":
                     calls.add("confirmSelect");
+                    if (failConfirmSelect) {
+                        throw new java.io.IOException("connection reset");
+                    }
                     return null;
                 case "addConfirmListener":
                     if (args.length == 1 && args[0] instanceof ConfirmListener listener) {

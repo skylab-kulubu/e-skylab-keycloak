@@ -31,6 +31,8 @@ final class MemoryOutbox implements OutboxRelay.Store {
     final AtomicInteger transactions = new AtomicInteger();
     /** The next relay transaction fails at its commit, after the sender ran (the delete is lost). */
     volatile boolean failNextCommit;
+    /** The next relay call throws this (an Error the relay does not expect, a LinkageError). */
+    volatile Error failNextRelay;
     /** backlog() fails (the database cannot be read). */
     volatile boolean failReads;
 
@@ -45,6 +47,11 @@ final class MemoryOutbox implements OutboxRelay.Store {
 
     @Override
     public synchronized int relay(long now, int limit, OutboxRelay.Sender sender) throws Exception {
+        Error failure = failNextRelay;
+        if (failure != null) {
+            failNextRelay = null;
+            throw failure;
+        }
         transactions.incrementAndGet();
         List<Row> due = rows.values().stream()
                 .filter(row -> row.nextAttemptAt <= now)

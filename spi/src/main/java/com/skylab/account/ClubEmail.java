@@ -13,8 +13,9 @@ import java.util.regex.Pattern;
  * ({@link LoginIdentifiers}), never a Primary e-mail, and no account mail goes to it. An account whose
  * Primary e-mail is still on the club's domain (from before this rule) moves it at its next sign-in
  * ({@link ClubPrimaryChange}); until then no reset link, Login code or Sudo code goes there (Login
- * codes go to the School or proven Personal e-mail instead), while Keycloak's other mail to the
- * Primary e-mail still does.
+ * codes go to the School or proven Personal e-mail instead), nor any other Keycloak mail with a link
+ * (e-mail verification, an administrator's actions mail: {@code SkyNotifyEmailSenderProvider}), while
+ * mail without a link (security notices) still does.
  *
  * <p>The club's domain is {@value #DOMAIN_ENV} (default {@value #DEFAULT_DOMAIN}). Two questions,
  * two strictnesses:

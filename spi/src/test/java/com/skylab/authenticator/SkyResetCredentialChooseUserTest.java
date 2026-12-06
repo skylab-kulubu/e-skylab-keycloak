@@ -22,7 +22,9 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserProvider;
 import org.keycloak.models.utils.FormMessage;
+import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.sessions.AuthenticationSessionModel;
+import org.mockito.MockedStatic;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -40,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -152,6 +155,28 @@ class SkyResetCredentialChooseUserTest {
         verify(context).clearUser();
         verify(authSession).removeAuthNote(CHOSEN);
         verify(context).success();
+        verify(events.get(0).builder).detail(Details.REASON, SkyResetCredentialChooseUser.CLUB_DOMAIN_PRIMARY);
+    }
+
+    // A person already signed in on this browser (Keycloak's identity cookie) is chosen without the
+    // form: a club-domain Primary is cleared there too.
+    @Test
+    void anSsoCookieOfAClubDomainPrimaryChoosesNobody() {
+        UserModel ada = person("ada");
+        when(ada.getEmail()).thenReturn("ortak@yildizskylab.com");
+        when(context.getUser()).thenReturn(ada);
+
+        try (MockedStatic<AuthenticationManager> cookie = mockStatic(AuthenticationManager.class)) {
+            cookie.when(() -> AuthenticationManager.authenticateIdentityCookie(session, realm, true))
+                    .thenReturn(new AuthenticationManager.AuthResult(ada, null, null, null));
+            step.authenticate(context);
+        }
+
+        verify(context).setUser(ada);
+        verify(context).clearUser();
+        verify(authSession).removeAuthNote(CHOSEN);
+        verify(context).success();
+        assertEquals(1, events.size());
         verify(events.get(0).builder).detail(Details.REASON, SkyResetCredentialChooseUser.CLUB_DOMAIN_PRIMARY);
     }
 

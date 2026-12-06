@@ -5034,6 +5034,10 @@ Adımdan önceki yollar kulüp kutusuna posta göndermez (`ClubPrimaryChange.due
   yoksa hiçbir yere; sayfa aynıdır. Kod kulüp adresini doğrulanmış saymaz.
 - Sudo e-posta kodu: sunulmaz (`sudoEmailCodeAvailable=false`, gönderim `409`).
 - Giriş kodu hiçbir yere gitmeyince olay `LOGIN_ERROR`, `sky_email_code=club_domain_primary`.
+- Bağlantılı başka Keycloak postası (e-posta doğrulama, yöneticinin "eylemleri gönder" postası, IdP bağlama)
+  gönderici düzeyinde gitmez (`SkyNotifyEmailSenderProvider`): ne SkyNotify ne SMTP; çağıran gönderildi
+  sanır, günlükte tek satır `skynotify_withheld reason=club_domain_primary template=...`. Bağlantısız
+  güvenlik bildirimleri gider.
 - Destek: kulüp alanlı birincili olan, doğrulanmış YTÜ bağı ve kanıtlı kişisel e-postası olmayan, parolasını
   unutmuş kişi kendi başına giremez (sayfa yine "gönderdik" der). Yönetici kişinin kimliğini doğrulayıp
   Keycloak yönetim konsolunda birincil e-postayı kişinin kendi adresine çevirir; sonra "Şifremi unuttum"

@@ -294,8 +294,13 @@ page_summary() {
 }
 
 # The page's element ids and data attributes, without anything that carries a URL (session codes).
+# A resend wait of 55-60 seconds reads as fresh: the page counts it from the send in whole seconds
+# (Time.currentTime), so a request answered across a second boundary says 59 where another says 60
+# (#238's pull request run, 2026-12-05). Any other wait stays a number: 0 against 60 still tells
+# two pages apart.
 page_shape() {
-  grep -Eo ' (id|data-[a-z-]+)="[^"]*"' <<<"$BODY" | grep -v -e 'http' -e 'session_code' | sort | paste -sd' ' -
+  grep -Eo ' (id|data-[a-z-]+)="[^"]*"' <<<"$BODY" | grep -v -e 'http' -e 'session_code' \
+    | sed -E 's/(-resend-after=")(5[5-9]|60)"/\1fresh"/' | sort | paste -sd' ' -
 }
 
 code_error() {
@@ -760,7 +765,7 @@ known_page=$(page_shape)
 open_code_page nobody
 ask_code nobody@example.invalid
 nobody_page=$(page_shape)
-[[ $known_page == *'id="kc-email-code-form"'* && $known_page == *'data-sky-email-code-resend-after='* ]] \
+[[ $known_page == *'id="kc-email-code-form"'* && $known_page == *'data-sky-email-code-resend-after="fresh"'* ]] \
   || fail "the code page has not the expected shape ($known_page)"
 [[ $known_page == "$nobody_page" ]] || { printf 'known:  %s\nnobody: %s\n' "$known_page" "$nobody_page" >&2; fail 'the page tells an unknown address apart'; }
 sleep 5
@@ -1222,7 +1227,7 @@ if [[ -n $THEME_JAR ]]; then
   follow "$JAR" "$(jq -r '.url.loginAction' <<<"$THEMED_CONTEXT")" --data-urlencode username=hale \
     --data-urlencode sky-email-code-action=send
   themed_page
-  jq -e '.skyEmailCodeStage == "code" and .skyEmailCodeIdentifier == "hale" and .skyEmailCodeResendAfter == "60"
+  jq -e '.skyEmailCodeStage == "code" and .skyEmailCodeIdentifier == "hale" and (.skyEmailCodeResendAfter | tonumber) >= 55 and (.skyEmailCodeResendAfter | tonumber) <= 60
       and (has("skyEmailCodeError") | not)' <<<"$THEMED_CONTEXT" >/dev/null \
     || fail "the themed code stage lacks the identifier or the resend wait: $(jq -c '{skyEmailCodeStage, skyEmailCodeResendAfter}' <<<"$THEMED_CONTEXT")"
   code=$(await_code hale@example.invalid 0)

@@ -294,13 +294,13 @@ page_summary() {
 }
 
 # The page's element ids and data attributes, without anything that carries a URL (session codes).
-# A resend wait of 55-60 seconds reads as fresh: the page counts it from the send in whole seconds
+# A resend wait of 59 or 60 seconds reads as fresh: the page counts it from the send in whole seconds
 # (Time.currentTime), so a request answered across a second boundary says 59 where another says 60
-# (#238's pull request run, 2026-12-05). Any other wait stays a number: 0 against 60 still tells
-# two pages apart.
+# (#238's pull request run, 2026-12-05). Any other wait stays a number: 0 against 60, or a wait
+# shortened by the time a mail took, still tells two pages apart.
 page_shape() {
   grep -Eo ' (id|data-[a-z-]+)="[^"]*"' <<<"$BODY" | grep -v -e 'http' -e 'session_code' \
-    | sed -E 's/(-resend-after=")(5[5-9]|60)"/\1fresh"/' | sort | paste -sd' ' -
+    | sed -E 's/(-resend-after=")(59|60)"/\1fresh"/' | sort | paste -sd' ' -
 }
 
 code_error() {
@@ -1227,7 +1227,7 @@ if [[ -n $THEME_JAR ]]; then
   follow "$JAR" "$(jq -r '.url.loginAction' <<<"$THEMED_CONTEXT")" --data-urlencode username=hale \
     --data-urlencode sky-email-code-action=send
   themed_page
-  jq -e '.skyEmailCodeStage == "code" and .skyEmailCodeIdentifier == "hale" and (.skyEmailCodeResendAfter | tonumber) >= 55 and (.skyEmailCodeResendAfter | tonumber) <= 60
+  jq -e '.skyEmailCodeStage == "code" and .skyEmailCodeIdentifier == "hale" and (.skyEmailCodeResendAfter | tonumber) >= 59 and (.skyEmailCodeResendAfter | tonumber) <= 60
       and (has("skyEmailCodeError") | not)' <<<"$THEMED_CONTEXT" >/dev/null \
     || fail "the themed code stage lacks the identifier or the resend wait: $(jq -c '{skyEmailCodeStage, skyEmailCodeResendAfter}' <<<"$THEMED_CONTEXT")"
   code=$(await_code hale@example.invalid 0)

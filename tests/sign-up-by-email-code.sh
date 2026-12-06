@@ -275,10 +275,10 @@ page_summary() {
   printf 'landed=%s HTTP %s title=%s forms=%s errors=%s %s' "$LANDED" "$STATUS" "${title:-?}" "${forms:-none}" "${errors:-none}" "$stage"
 }
 
-# A resend wait of 55-60 seconds reads as fresh (tests/login-by-email-code.sh page_shape).
+# A resend wait of 59 or 60 seconds reads as fresh (tests/login-by-email-code.sh page_shape).
 page_shape() {
   grep -Eo ' (id|data-[a-z-]+)="[^"]*"' <<<"$BODY" | grep -v -e 'http' -e 'session_code' \
-    | sed -E 's/(-resend-after=")(5[5-9]|60)"/\1fresh"/' | sort | paste -sd' ' -
+    | sed -E 's/(-resend-after=")(59|60)"/\1fresh"/' | sort | paste -sd' ' -
 }
 
 sign_up_error() {

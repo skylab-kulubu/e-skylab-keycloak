@@ -5023,6 +5023,25 @@ Sayfa:
   gider: kanıtlanınca birincil olur.
 - "Şimdilik geç" yok: başka her POST (`skip`, boş, `cancel-aia`) sayfayı yeniden gösterir. Kulüp
   adresi sayfada hiç görünmez (yazılan kulüp adresi de geri basılmaz).
+- Çıkış yolu "Farklı bir hesapla giriş yap" bağlantısıdır (Keycloak'ın `login-actions/restart`'ı,
+  Microsoft'un "Use a different account"ı): bu girişi ve oturumunu bitirir, ilk ekrana döner; adım bu
+  hesabın bir sonraki girişinde yine çıkar.
+
+Adımdan önceki yollar kulüp kutusuna posta göndermez (`ClubPrimaryChange.due`, adım açık ya da kapalı):
+- "Şifremi unuttum" (`sky-reset-credentials-choose-user`): kişi seçilmez, sayfa yine "gönderdik" der
+  (olay `INVALID_EMAIL`, `reason=club_domain_primary`); form, SSO çerezi ve eylem jetonu yollarının hepsi.
+- Giriş kodu: okul e-postasına (doğrulanmış YTÜ hesabı), yoksa kanıtlı kişisel e-postaya gider, ikisi de
+  yoksa hiçbir yere; sayfa aynıdır. Kod kulüp adresini doğrulanmış saymaz.
+- Sudo e-posta kodu: sunulmaz (`sudoEmailCodeAvailable=false`, gönderim `409`).
+- Giriş kodu hiçbir yere gitmeyince olay `LOGIN_ERROR`, `sky_email_code=club_domain_primary`.
+- Bağlantılı başka Keycloak postası (e-posta doğrulama, yöneticinin "eylemleri gönder" postası, IdP bağlama)
+  gönderici düzeyinde gitmez (`SkyNotifyEmailSenderProvider`): ne SkyNotify ne SMTP; çağıran gönderildi
+  sanır, günlükte tek satır `skynotify_withheld reason=club_domain_primary template=...`. Bağlantısız
+  güvenlik bildirimleri gider.
+- Destek: kulüp alanlı birincili olan, doğrulanmış YTÜ bağı ve kanıtlı kişisel e-postası olmayan, parolasını
+  unutmuş kişi kendi başına giremez (sayfa yine "gönderdik" der). Yönetici kişinin kimliğini doğrulayıp
+  Keycloak yönetim konsolunda birincil e-postayı kişinin kendi adresine çevirir; sonra "Şifremi unuttum"
+  çalışır. Prod'da böyle hesap yok (bilet 31 sayımı, 2026-12-04); yeni yazımları #204 engeller.
 
 Olaylar: `CUSTOM_REQUIRED_ACTION`, `custom_required_action=sky-club-primary`, ayrıntı
 `sky_club_primary` = `shown`, `code_sent`, `school`, `personal`, `added` (ve kodun hataları); seçimde

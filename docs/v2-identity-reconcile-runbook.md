@@ -29,7 +29,7 @@ entegrasyon testi bunu doğrular.
 | `skyforms-groups` kapsamı (`config/skyforms-groups-mappers.json`) | `skyforms`'un varsayılan kapsamı; tek mapper `groups` (Group Membership, `claim.name=groups`, `full.path=true`, `multivalued=true`; yalnız access token ve introspection, ID token/userinfo'da yok). Forms kenar çubuğundaki rol etiketi kişinin tam yollu gruplarını (`/UYELER/YK` gibi; core ve inscribed'ın okuduğu biçim) access token'dan okur (Fatih, 2026-10-15). Realm'in `groups` kapsamı da `skyforms`'a ulaşıyorsa Keycloak çok değerli claim'i birleştirir, yol tekrarlanmaz. İstemci yoksa uyarı yazılır ve atlanır. |
 | `skyapp`'te `skynotify-api-audience` kapsamı (`config/skynotify-api-audience-mappers.json`) | SkyNotify arayüzünün (`skynotify`) kendi audience kapsamı `skyapp`'in de varsayılan kapsamıdır (`reconcile_skyapp_audience`; opsiyonel kapsamlardaysa oradan çıkarılır): sky-app'in access token'ı `aud ∋ skynotify` taşır, kişinin uygulama içi kutusu (`GET /v1/me/inbox`, iletisim-servisi 04 ve 08) rol istemez. Tek mapper `skynotify-audience`; ID token'da yok |
 | `skyapp-core-audience` kapsamı (`config/skyapp-core-audience-mappers.json`) | `skyapp`'in varsayılan kapsamı (`reconcile_skyapp_audience`; opsiyonel kapsamlardaysa oradan çıkarılır); tek mapper `core-audience` (`included.client.audience=core`; access token ve introspection, ID token'da yok). sky-app core'u kişinin kendi token'ıyla çağırır (`/v1/users/me`, biletler, SkyPass, yoklama, ekip sayfaları) ve core her Bearer'da `aud ∋ core` ister. `skyapp` tam kapsamlıdır; bu kapsamdan önce kodda `aud: core` yalnız bir core rolü taşıyana (Privileged gruplar) audience-resolve'dan geliyordu; rolsüz üyede ancak elle eklenmiş bir mapper verebilirdi. Aynı adlı elle kurulmuş kapsam varsa adıyla devralınır. |
-| Giriş istemcilerinin dar token'ı (`frontend-main`, `frontend-arge`, `skynotify`; ADR-0058, ADR-0059; §21) | Elle kurulmuş istemciler yerinde daraltılır: audience'lar varsayılan kapsamlardaki sabit mapper'lardan (sitelerde kendi `core` kapsamı ve ortak `skycms-audience`, SkyNotify'da `skynotify-api-audience`), rol kapsamında realm rolü ve başka istemcinin rolü yok, `fullScopeAllowed=false`. Siteler tam yollu `groups`'u tutar; `groups` yazan kapsamlar yalnız `skynotify`'dan ayrılır, `skynotify`'ın grup mapper'ı silinir. İstemci yoksa uyarı yazılır ve atlanır. |
+| Giriş istemcilerinin dar token'ı (`frontend-main`, `frontend-arge`, `skynotify`; ADR-0058, ADR-0059; §21) | Elle kurulmuş istemciler yerinde daraltılır: audience'lar varsayılan kapsamlardaki sabit mapper'lardan (sitelerde kendi `core` kapsamı ve ortak `skycms-audience`, SkyNotify'da `skynotify-api-audience` ve `skynotify-core-audience`), rol kapsamında realm rolü ve başka istemcinin rolü yok, `fullScopeAllowed=false`. Siteler tam yollu `groups`'u tutar; `groups` yazan kapsamlar yalnız `skynotify`'dan ayrılır, `skynotify`'ın grup mapper'ı silinir. İstemci yoksa uyarı yazılır ve atlanır. |
 | Admin panelinin istemcisi (`admin`, sandbox'ta `superadmin`; ADR-0058) | Elle kurulmuş gizli istemci yerinde daraltılır: `fullScopeAllowed=false`, `standard.token.exchange.enabled=true`, `client.session.max.lifespan=28800` (panelin istemci oturumu beni-hatırla olsa da başladığından en çok 8 saat sonra biter; istemci değeri realm'in ve beni-hatırlanın önüne geçer), rol kapsamında yalnız `core` ve `forms`'un her rolü, varsayılan kapsam `admin-panel-api-audience` (sabit `core`, `forms`, `skycms` audience'ı). Adım en son koşar. İstemci yoksa uyarı; public ise koşu ona yazmadan hata verir (§16). |
 | core'un kaynak rolleri (ADR-0059, §19) | `core` istemcisinde 16 rol her koşuda var edilir (yoksa açıklamasıyla oluşturulur; varsa dokunulmaz). Yazma rolleri `ADMIN` ve `YK`'ya, `global:read` `DK`'ya, `audit:read` üçüne (`/<AD>` ya da `/UYELER/<AD>`, hangileri varsa; grup-yonetimi 08, §28) **bir kez** verilir ve rol özniteliği `skylab.seeded-group-mappings` bunu kaydeder; işaretli role sonraki koşular eşleme eklemez, hiçbir koşu eşleme ya da rol silmez. Gruba rol vermek kullanıcı yetkisi ister: uzlaştırıcı kimliği yalnız rolleri oluşturur ve işaretsiz rolleri uyarıyla bildirir; tohumlamayı operatör `KEYCLOAK_RECONCILE_ONLY=core-roles` ile yapar. `competition:manage` (`competitor:manage`'ın yeni adı, ADR-0068) Privileged gruplara değil, eski rolün bulunduğu her yere bir kez verilir (§19.1). Adım admin panelinin adımından önce koşar. |
 | `account-center` istemcisi | v1 sözleşmesi, `fullScopeAllowed=false` **kalır**: Keycloak Admin REST `AdminAuth.hasAppRole = user.hasRole && client.hasScope` ile yetkilendirir ve tam kapsam açıkken `client.hasScope` her rol için doğrudur; `realm-management` rolü olan bir kişinin `my.` token'ı Admin REST'te geçerli olurdu. `sky_authorization` bu yüzden kapsamdan bağımsız SPI mapper'ından gelir ve token'ın yetkisini genişletmez (harness: `view-users` sahibinin `account-center` token'ı ile `GET /admin/realms/{realm}/users` → 403; tam kapsamla 200 alırdı). Token'daki `resource_access` yalnız `account` rollerini içerir, `core` rolü taşımaz (test edilir). `account` istemci rolü scope mapping izin listesi: `manage-account`, `view-profile`, `manage-account-links` (AIA `idp_link` `client.hasScope` denetimi için). |
@@ -64,6 +64,7 @@ bulunmaz ve API 401 döner. Bu giriş istemcileri API'yi kendi varsayılan kapsa
 | `frontend-arge` (arge girişi) | `frontend-arge-core-audience` / `core-audience` | `core` | `frontend-main` ile aynı gerekçe: CMS inscribed'a geçerken (ADR-0056) arge'nin CMS yüklemeleri de editörün token'ıyla core `POST /v1/media`'ya gider. Elle kurulum: operatör sihirbazı (§12), bu uzlaştırıcının kuracağı biçimin aynısıyla. |
 | `skyforms` (SkyForms girişi) | `skyforms-forms-audience` / `forms-audience` | `forms` | forms-backend `aud` içinde `forms` ister. Yöneticilerin `forms` rolü vardır, üyelerin yoktur: üyeler 401 aldı, SkyForms "Oturumunuzun süresi doldu" döngüsüne girdi. Elle kuruldu: 2026-09-21. |
 | `skyapp` (sky-app girişi) | `skyapp-core-audience` / `core-audience` | `core` | sky-app core'u kişinin token'ıyla çağırır; `skyapp` tam kapsamlı olduğundan `core` yalnız core rolü olanın token'ına audience-resolve'dan giriyordu. Uzlaştırıcı oluşturur (`skyforms-core-audience` gibi); aynı adlı elle kurulmuş kapsam varsa adıyla devralır. |
+| `skymail` (SkyMail girişi), `skynotify` (Notify girişi) | `skymail-core-audience`, `skynotify-core-audience` / `core-audience` | `core` | İki ürünün arayüzü core'un `GET /v1/users/me/shell` ucunu (uygulama başlatıcı ve profil fotoğrafı) kişinin token'ıyla çağırır (SkyMail gizli BFF'ten; `skynotify` public istemci, token tarayıcıda: `core` audience'ıyla sky-app'le aynı risk sınıfı); tam kapsamları kapalı olduğundan `core` audience-resolve'dan hiç gelmez. Uzlaştırıcı oluşturur (`skymail` adımı ve giriş istemcilerinin daraltma adımı, §21, §37). `skynotify-api-audience`'a eklenmez: o kapsamı `skyapp` da taşır. skymail-backend ve skynotify-backend `aud` içinde kendi adlarını arar, yalnız kendileri olmasını istemez. |
 
 `frontend-main` ve `frontend-arge`'ın kapsamları 2026-10-05'ten beri giriş istemcilerinin
 daraltma adımında (§21) kurulur; aynı ad, aynı mapper, aynı devralma.
@@ -2202,7 +2203,7 @@ inscribed-dotnet `2ecc548`):
 | --- | --- | --- | --- |
 | `frontend-main` (ana site ve CMS editörü) | inscribed `/api/cms/cms/*` (tarayıcıdan, editörün ve oturum açmış her kişinin token'ı); core `POST /v1/media` (`/api/cms-media` köprüsü, amaç gönderilmez → `legacy`, kural `authenticated`) | inscribed: `aud ∋ skycms`, tenant `azp`, düz `roles` (`content:*`, `client:admin` + `email`), koleksiyon kuralları tam yollu `groups` (`teams`: `…/<TAKIM>/(LIDERLER\|KOORDINATORLER)`; `news`: Privileged yolları); core: imza, `iss`, `aud ∋ core`, UUID `sub` (rol ve grup gerekmez); site: herhangi bir istemcinin `resource_access` rollerinde `cms:access` (editör kapısı), ID token'dan ad ve e-posta | `aud` tam `core`, `skycms`; `realm_access` yok; `resource_access` yalnız `frontend-main`; `roles`, `groups`, `sub`, `azp`, ad ve e-posta aynı |
 | `frontend-arge` (arge) | aynı iki API (köprü önce `cms:access`'e bakar) | aynı; arge'nin takımlar bölümü `teams` koleksiyonunu kullanır | `aud` tam `core`, `skycms`; `resource_access` yalnız `frontend-arge`; gerisi aynı |
-| `skynotify` (SkyNotify arayüzü) | yalnız SkyNotify `/api/skynotify/v1` | SkyNotify her `/v1` isteğinde token'la Keycloak userinfo'yu çağırır (`openid`, `sub`, `name`, `email`, `email_verified`); roller `resource_access.skynotify.roles`; `aud`, `azp`, `realm_access`, `groups` okunmaz; posta listelerinin grupları SkyNotify'ın kendi servis hesabıyla okunur | `aud` tam `skynotify`; `resource_access` yalnız `skynotify`; `realm_access` ve `groups` yok |
+| `skynotify` (SkyNotify arayüzü) | yalnız SkyNotify `/api/skynotify/v1` | SkyNotify her `/v1` isteğinde token'la Keycloak userinfo'yu çağırır (`openid`, `sub`, `name`, `email`, `email_verified`); roller `resource_access.skynotify.roles`; `aud`, `azp`, `realm_access`, `groups` okunmaz; posta listelerinin grupları SkyNotify'ın kendi servis hesabıyla okunur | `aud` tam `skynotify` ve `core` (`skynotify-core-audience`, 2026-12-06: `GET /v1/users/me/shell`); `resource_access` yalnız `skynotify`; `realm_access` ve `groups` yok |
 
 Sitelerin servis hesabı token'ı (arge her sunucu çizimde, ana site `cms-sync`'te) da aynı istemciden
 çıkar: `aud ∋ skycms`, `roles` = `content:read`, `schema:sync`; daraltmadan sonra da öyledir.
@@ -2212,7 +2213,7 @@ in realm <realm>; skipped client scope <kapsamlar> and its token narrowing` ve s
 
 | Ne | Durum |
 | --- | --- |
-| Audience kapsamları | `frontend-main`: `frontend-main-core-audience` (`core`) ve `skycms-audience` (`skycms`); `frontend-arge`: `frontend-arge-core-audience` ve `skycms-audience`; `skynotify`: `skynotify-api-audience` (`skynotify`, `config/skynotify-api-audience-mappers.json`). §0.1 düzeni: kapsam adla devralınır, `include.in.token.scope=false`, tek `oidc-audience-mapper` (access token ve introspection, ID token değil), başka mapper silinir, varsayılan kapsamdır (isteğe bağlı listeden alınır) |
+| Audience kapsamları | `frontend-main`: `frontend-main-core-audience` (`core`) ve `skycms-audience` (`skycms`); `frontend-arge`: `frontend-arge-core-audience` ve `skycms-audience`; `skynotify`: `skynotify-api-audience` (`skynotify`, `config/skynotify-api-audience-mappers.json`) ve `skynotify-core-audience` (`core`, `config/skynotify-core-audience-mappers.json`). §0.1 düzeni: kapsam adla devralınır, `include.in.token.scope=false`, tek `oidc-audience-mapper` (access token ve introspection, ID token değil), başka mapper silinir, varsayılan kapsamdır (isteğe bağlı listeden alınır) |
 | Ortak `skycms-audience` | Etkinlik sitelerinin (`site-clients.sh`) ve SkyApp'in (`skyapp-cms-editor.sh`) de kullandığı realm kapsamı; uzlaştırıcı onu `site-clients.sh`'in biçimine getirir (`config/skycms-audience-mappers.json`, mapper adı `skycms-audience`). Production'daki tek mapper (`audience-mapper`) hiçbir audience adlandırmıyordu: sitelerin `skycms`'i yalnız audience-resolve'dan, yani tam kapsamdan ve kişinin bir `skycms` rolünden geliyordu. O mapper silinir, `skycms-audience` eklenir; etkisi `skycms-audience`'ı taşıyan her istemcide herkese `aud skycms` (e-skylab-keycloak#71 aynı onarımı `site-clients.sh --shared-scope` ile yapar; ikisi aynı sonuca varır) |
 | Rol kapsamı | Boş: realm rolü ve başka istemcinin rolü yok, elle konmuş eşlemeler kaldırılır. İstemcinin kendi rolleri (`cms:access`, `content:*`, `schema:sync`, `client:admin`, `skynotify:*`) Keycloak'ta her zaman geçer; core rolü gerekmez (core `/v1/media` yüklemesi rol istemez) |
 | `groups` | Sitelerde dokunulmaz (inscribed okur). `skynotify`'da `groups` yazan (Group Membership, `sky-group-overage-mapper` ya da claim'i `groups` olan; `microprofile-jwt` realm rollerini oraya yazar) her varsayılan ve isteğe bağlı kapsam yalnız `skynotify`'dan ayrılır, realm'de ve diğer istemcilerde kalır; `skynotify`'ın kendi böyle bir mapper'ı silinir (ADR-0059: grup okumayan uygulama grup almaz) |
@@ -2362,7 +2363,7 @@ editörünü ana sitenin `cms:access`'iyle açar. Adımdan sonra gerçek girişl
 profile`) siteler `aud` tam `core`, `skycms`, `realm_access` yok, `resource_access` yalnız sitenin
 kendisi; sitenin, core'un ve inscribed'ın okuduğu claim'ler (Privileged kişi, lider, DK üyesi, üye)
 öncekiyle aynı; servis hesabı token'ları `aud skycms` ve `content:read` + `schema:sync`; SkyNotify `aud`
-tam `skynotify`, aynı roller, grup ve realm rolü yok, userinfo `sub`, ad ve e-postayı verir; her token
+tam `skynotify` ve `core`, aynı roller, grup ve realm rolü yok, userinfo `sub`, ad ve e-postayı verir; her token
 küçülür. `skynotify`'ın elle kurulmuş `iletisim.`/`mail.` adresleri `notify.`'a iner, eski geri dönüşle
 giriş 400 alır; sandbox'ta kuru koşu değişikliği gösterip hiçbir şey yazmaz, gerçek koşu
 `sandbox-notify.`'ı bırakır ve o adla giriş çalışır. İkinci koşu admin olayı üretmez; `inscribed-cms-roles.sh --check` değişiklik planlamaz;
@@ -4815,12 +4816,13 @@ kurar ve her koşuda geri koyar.
 | tür | gizli (`publicClient=false`, `clientAuthenticatorType=client-secret`); ad `SkyMail` |
 | akışlar | yalnız authorization code (`standardFlowEnabled=true`), `pkce.code.challenge.method=S256`; `implicitFlowEnabled`, `directAccessGrantsEnabled`, `serviceAccountsEnabled` `false`; device grant, CIBA, token exchange kapalı; `frontchannelLogout=false` (Auth.js'te yok); onay ekranı yok |
 | kapsam | `fullScopeAllowed=false`, rol kapsamı eşlemesi yok: token yalnız SkyMail'in kendi rollerini taşır (istemcinin kendi rolleri Keycloak'ın süzgecinden her zaman geçer); `realm_access` ve başka istemcinin rolü yok |
-| varsayılan kapsamlar | `skymail-api-audience` (tek Audience mapper `skymail-audience`, `included.client.audience=skymail`, yalnız access token ve introspection; `config/skymail-api-audience-mappers.json`); `basic` (`sub`), `roles` (`resource_access`), `profile` (userinfo'daki ad). `groups` yazan her kapsam yalnız `skymail`'den sökülür, `skymail`'in `groups` yazan mapper'ı silinir (arka uç grup okumaz; YK üyelerini core'dan alır) |
+| varsayılan kapsamlar | `skymail-api-audience` (tek Audience mapper `skymail-audience`, `included.client.audience=skymail`, yalnız access token ve introspection; `config/skymail-api-audience-mappers.json`); `skymail-core-audience` (aynı biçimde `core-audience`, `included.client.audience=core`; `config/skymail-core-audience-mappers.json`); `basic` (`sub`), `roles` (`resource_access`), `profile` (userinfo'daki ad). `groups` yazan her kapsam yalnız `skymail`'den sökülür, `skymail`'in `groups` yazan mapper'ı silinir (arka uç grup okumaz; YK üyelerini core'dan alır) |
 | adresler | `KEYCLOAK_SKYMAIL_UI_ORIGINS` (boşlukla ayrılmış kökenler; varsayılan production `https://mail.yildizskylab.com`, sandbox `https://sandbox-mail.yildizskylab.com http://localhost:3000`): her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü (`post.logout.redirect.uris`); `rootUrl` ilk köken, `baseUrl` onun kök sayfası; arka kanal çıkışı ilk köken + `/api/auth/backchannel-logout`, `backchannel.logout.session.required=true`. Başka giriş silinir. `http://localhost` yalnız sandbox realm'inde kabul edilir, yoksa koşu hiçbir şey okumadan durur (çıkış 2) |
 
 Beklenen token (YK üyesi): `azp` = `skymail`, `aud` ∋ `skymail`, `resource_access` yalnız
-`{"skymail":{"roles":["skymail:manage","skymail:use"]}}`, `realm_access` ve `groups` yok. Rolü
-olmayan kişi de `aud skymail` alır; arka uç ona 403 verir.
+`{"skymail":{"roles":["skymail:addresses","skymail:manage","skymail:use"]}}` (ADMIN üyesi:
+yalnız `skymail:addresses`), `realm_access` ve `groups` yok. Rolü olmayan kişi de `aud skymail` alır;
+arka uç ona 403 verir.
 
 **Roller.** `skymail` istemcisinde, açıklamalarıyla oluşturulur; Privileged rollerdir
 (SkyNotify'ınkilerle aynı kalıp, §25): tam uzlaştırma oluşturur ve tohumsuz olanlar için
@@ -4832,10 +4834,13 @@ adımı bir kez tohumlar ve `skylab.seeded-group-mappings` ile işaretler; sonra
 | `skymail:use` | YK | kendi kulüp adresinin postaları ("Benim postalarım"); yazma rolü |
 | `skymail:manage` | YK | `info@` ve sahipsiz posta (ekip kutusu), kulüp adresleri; yazma rolü |
 | `skymail:read` | DK | her şeyi salt okur görür, hiçbir şey yazmaz (ADR-0077'nin genel kuralı) |
+| `skymail:addresses` | ADMIN, YK | yalnız kulüp adresleri (Adres ver, geri al, bırak, YK'dan çıkış sorusu, Exchange adımları, ayrılanın postasını halefe verme); posta okumaz; yazma rolü |
 
-ADMIN'e verilmez (kutu kulübündür, YK yürütür). `/ROLLER` yaprağı açılmaz: rolleri iki kök taşır
-(ADR-0076 K4), core'un haber rolleri gibi; kök dışındaki biri için yaprak ayrı karardır.
-`config/dk-read-only.sh` `skymail:use` ve `skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar;
+ADMIN'e posta okuyan rol verilmez (kutu kulübündür, YK yürütür); ADMIN yalnız adresleri yönetir
+(`skymail:addresses`; Yusuf, 2026-12-06: Exchange Online'da alıcı yönetimi ile posta kutusu erişimi
+ayrı izinlerdir). `/ROLLER` yaprağı açılmaz: rolleri kökler taşır (ADR-0076 K4), core'un haber
+rolleri gibi; kök dışındaki biri için yaprak ayrı karardır.
+`config/dk-read-only.sh` `skymail:use`, `skymail:manage` ve `skymail:addresses`'i yazma, `skymail:read`'i okuma rolü sayar;
 `app-assignments` (sapma alarmı) tohumları kod alanı bilir: tohumdan sonra YK ve DK'daki eşleme
 panelindir (S2-tohum, BİLGİ), DK'daki yazma rolü ve tohum kümesi dışındaki eşleme sapmadır (S2-fazla).
 
@@ -4901,9 +4906,9 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
 **Beklenen satırlar (yeni realm).**
 - Tam uzlaştırma: `client skymail: created`, `client skymail: updated (…)`, `client scope
   skymail-api-audience: created`, `client skymail addresses (https://mail.yildizskylab.com): updated
-  (…)`, `Privileged roles of skymail (3): created (skymail:use, skymail:manage, skymail:read)`,
-  `WARNING: skymail roles not yet granted to the Privileged groups: skymail:use skymail:manage
-  skymail:read …`, `client skymail-service: created`, `role scope of skymail-service: updated
+  (…)`, `Privileged roles of skymail (4): created (skymail:use, skymail:manage, skymail:read,
+  skymail:addresses)`, `WARNING: skymail roles not yet granted to the Privileged groups: skymail:use
+  skymail:manage skymail:read skymail:addresses …`, `client skymail-service: created`, `role scope of skymail-service: updated
   (+skynotify/skynotify:notifications:send; fullScopeAllowed is false)`, `WARNING:
   skynotify:notifications:send is not yet granted to service account service-account-skymail-service
   by the operator step …`; aynısı `skynotify:access` için (`role scope of skymail-service: updated
@@ -4923,6 +4928,9 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
 - `core-roles` (production): `skymail role skymail:use: seeded once to /UYELER/YK (granted to:
   /UYELER/YK)`, aynısı `skymail:manage`; `skymail role skymail:read: seeded once to /UYELER/DK (granted
   to: /UYELER/DK)`. Kuru koşuda 2 eşleme yazımı (YK'ya iki rol tek istekte, DK'ya bir) ve 3 işaret yazımı.
+  `skymail:addresses` (2026-12-06) ayrı tohum kümesidir: `skymail role skymail:addresses: seeded once to
+  /ADMIN,/UYELER/YK (granted to: /ADMIN, /UYELER/YK)`; öbür üçü tohumlanmış bir realm'de yalnız bu satır,
+  2 eşleme yazımı (ADMIN'e ve YK'ya birer) ve 1 işaret yazımı.
 - `service-roles`: `would grant skynotify:notifications:send to service account
   service-account-skymail-service` ve kaydın iki hesapla yeniden yazılması (`would record the grant of
   skynotify:notifications:send (… service-account-core,service-account-skymail-service)`); `would grant
@@ -4961,7 +4969,7 @@ ortamına referansı girer; ikisi de operatör adımıdır). Gece rotasyonu (ADR
 listesiyle tanır; sırlar o listeye eklenmeden otomatik dönmez (rotasyon betiği).
 
 **Doğrulama.** Admin Console → Clients → `skymail` → Client scopes → Evaluate → YK üyesi: access
-token yukarıdaki biçimdedir; DK üyesi için `skymail:read`. `skymail-service` için kullanıcı
+token yukarıdaki biçimdedir; DK üyesi için `skymail:read`, ADMIN üyesi için yalnız `skymail:addresses`. `skymail-service` için kullanıcı
 `service-account-skymail-service`, işçi için `service-account-skymail-exchange-worker`.
 
 **Geri dönüş.** Admin Console → Clients → `skymail` (ya da `skymail-service`, `skymail-exchange-worker`) → Enabled kapalı: giriş

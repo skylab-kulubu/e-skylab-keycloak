@@ -210,6 +210,11 @@ core_client_uuid=$(kcadm create clients -r "$REALM" -s "clientId=$CORE_CLIENT" -
   -s directAccessGrantsEnabled=false -i)
 kcadm add-roles -r "$REALM" --uusername "service-account-$CORE_CLIENT" --cclientid realm-management \
   --rolename manage-users --rolename view-users --rolename query-users >/dev/null
+# Keycloak 26.8.2 takes core's Admin REST token only with the client scope kc-admin-api, a default
+# scope of service-account-core as production's reconciler gives it (reconcile_admin_api_audience).
+admin_api_scope=$(kcadm get client-scopes -r "$REALM" -c | jq -r '.[] | select(.name == "kc-admin-api") | .id')
+[[ -n $admin_api_scope && $admin_api_scope != *$'\n'* ]] || fail 'the throwaway realm has no kc-admin-api client scope'
+kcadm update "clients/$core_client_uuid/default-client-scopes/$admin_api_scope" -r "$REALM" -n -b '{}' >/dev/null
 # A public client whose password grant writes LOGIN and LOGIN_ERROR user events.
 kcadm create clients -r "$REALM" -s "clientId=$LOGIN_CLIENT" -s enabled=true -s publicClient=true \
   -s standardFlowEnabled=false -s directAccessGrantsEnabled=true >/dev/null

@@ -221,6 +221,13 @@ SKYFORMS_CORE_SCOPE_NAME=skyforms-core-audience
 # audience.
 SKYCMS_SCOPE_NAME=skycms-audience
 SKYNOTIFY_SCOPE_NAME=skynotify-api-audience
+# The SkyNotify UI calls core with the person's own skynotify token (GET /v1/users/me/shell: the app
+# launcher and the profile photo; sky_lab_genel urun-gecisi 2026-12-06), and core wants aud core on
+# every Bearer. skynotify is a public client (PKCE) whose token reaches the browser: with aud core it
+# is in sky-app's risk class (a person's token that core accepts, held on the device). skynotify's full scope is off, so audience-resolve never adds core: a fixed Audience
+# mapper in its own scope, as the admin panel's core-audience. Not in skynotify-api-audience, which
+# skyapp shares (reconcile_skyapp_audience).
+SKYNOTIFY_CORE_SCOPE_NAME=skynotify-core-audience
 # The SkyNotify UI's addresses (e-skylab ADR-0090; Yusuf, 2026-11-24): notify.yildizskylab.com,
 # sandbox-notify. in the sandbox realm, where local development (next dev on http://localhost:3000)
 # also signs in; production has no localhost. The old iletisim. and mail. names are not kept, not
@@ -276,6 +283,9 @@ check_ui_origins KEYCLOAK_SKYNOTIFY_UI_ORIGINS ${SKYNOTIFY_UI_ORIGINS[@]+"${SKYN
 # SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). See reconcile_skymail_exchange_worker_client.
 SKYMAIL_CLIENT_ID=skymail
 SKYMAIL_SCOPE_NAME=skymail-api-audience
+# SkyMail's BFF calls core with the person's own skymail token (GET /v1/users/me/shell, as SkyNotify's
+# above): its own scope with one Audience mapper naming core.
+SKYMAIL_CORE_SCOPE_NAME=skymail-core-audience
 SKYMAIL_SERVICE_CLIENT_ID=skymail-service
 SKYMAIL_EXCHANGE_WORKER_CLIENT_ID=skymail-exchange-worker
 if [[ $TARGET_REALM == e-skylab-sandbox ]]; then
@@ -2939,7 +2949,9 @@ ensure_default_audience_scope() {
 #   skynotify (the SkyNotify UI) calls SkyNotify only, which verifies the access token locally
 #     against the realm's keys (no userinfo) and reads from it the client's own roles
 #     (resource_access.skynotify), sub, name and e-mail, and no groups (mailing lists read groups
-#     with SkyNotify's own service account).
+#     with SkyNotify's own service account); since 2026-12-06 the UI also calls core's
+#     GET /v1/users/me/shell with the person's token (aud core, no core role:
+#     skynotify-core-audience).
 # The contract per client: the API audiences come from hardcoded Audience mappers in default scopes
 # (a person without a role of the API keeps them; audience-resolve adds nothing once the full scope
 # is off, and production's skycms reached the sites' tokens only through it), no realm role and no
@@ -2961,7 +2973,8 @@ reconcile_login_clients() {
     "$FRONTEND_ARGE_SCOPE_NAME=$CONFIG_DIR/frontend-arge-core-audience-mappers.json" \
     "$SKYCMS_SCOPE_NAME=$CONFIG_DIR/skycms-audience-mappers.json"
   reconcile_narrowed_login_client "$SKYNOTIFY_CLIENT_ID" drop-groups \
-    "$SKYNOTIFY_SCOPE_NAME=$CONFIG_DIR/skynotify-api-audience-mappers.json"
+    "$SKYNOTIFY_SCOPE_NAME=$CONFIG_DIR/skynotify-api-audience-mappers.json" \
+    "$SKYNOTIFY_CORE_SCOPE_NAME=$CONFIG_DIR/skynotify-core-audience-mappers.json"
   reconcile_skynotify_client_addresses
 }
 
@@ -5238,6 +5251,9 @@ skymail_name_free() {
 #   - aud skymail for everyone from its own default scope skymail-api-audience (one Audience mapper,
 #     access token and introspection only; config/skymail-api-audience-mappers.json): skymail-backend
 #     refuses any token whose aud does not name skymail;
+#   - aud core for everyone from its default scope skymail-core-audience (the same shape;
+#     config/skymail-core-audience-mappers.json): the BFF calls core's GET /v1/users/me/shell with the
+#     person's token; skymail-backend checks that aud names skymail, not that it names skymail alone;
 #   - no groups claim (skymail-backend reads none; YK's members come from core): every scope writing
 #     it is detached from skymail alone and a mapper of skymail writing it is deleted;
 #   - the default scopes SKYMAIL_LOGIN_SCOPES kept: basic (sub), roles (resource_access) and profile
@@ -5305,7 +5321,8 @@ reconcile_skymail_client() {
 JSON
   apply_fields_if_changed "client $client_id" "$desired_file" "clients/$client_uuid" -r "$TARGET_REALM"
   narrow_login_client "$client_id" "$client_uuid" drop-groups \
-    "$SKYMAIL_SCOPE_NAME=$CONFIG_DIR/skymail-api-audience-mappers.json"
+    "$SKYMAIL_SCOPE_NAME=$CONFIG_DIR/skymail-api-audience-mappers.json" \
+    "$SKYMAIL_CORE_SCOPE_NAME=$CONFIG_DIR/skymail-core-audience-mappers.json"
   ensure_login_client_default_scopes "$client_id" "$client_uuid" "${SKYMAIL_LOGIN_SCOPES[@]}"
   reconcile_ui_client_addresses "$client_id" "$client_uuid" SKYMAIL_UI_ORIGINS
 }

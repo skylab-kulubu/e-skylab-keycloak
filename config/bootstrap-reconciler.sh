@@ -248,7 +248,7 @@ if [[ -n $admin_api_scope_id ]]; then
     -r "$TARGET_REALM" \
     --fields id \
     --format csv \
-    --noquotes)
+    --noquotes | tr -d '\r')
   if grep -Fxq "$admin_api_scope_id" <<<"$optional_scope_ids"; then
     kcadm delete "clients/$config_client_uuid/optional-client-scopes/$admin_api_scope_id" \
       -r "$TARGET_REALM" >/dev/null
@@ -257,7 +257,7 @@ if [[ -n $admin_api_scope_id ]]; then
     -r "$TARGET_REALM" \
     --fields id \
     --format csv \
-    --noquotes)
+    --noquotes | tr -d '\r')
   if ! grep -Fxq "$admin_api_scope_id" <<<"$default_scope_ids"; then
     kcadm update "clients/$config_client_uuid/default-client-scopes/$admin_api_scope_id" \
       -r "$TARGET_REALM" \

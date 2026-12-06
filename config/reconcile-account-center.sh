@@ -5741,14 +5741,14 @@ reconcile_admin_api_audience() {
       continue
     fi
     scope_ids=$(kcadm get "clients/$client_uuid/default-client-scopes" -r "$TARGET_REALM" \
-      --fields id --format csv --noquotes)
+      --fields id --format csv --noquotes | tr -d '\r')
     if grep -Fxq "$scope_id" <<<"$scope_ids"; then
       log "Admin API audience of $client: unchanged (default client scope $ADMIN_API_SCOPE_NAME)"
       continue
     fi
     # A scope is either default or optional on a client: an optional one leaves the token without it.
     scope_ids=$(kcadm get "clients/$client_uuid/optional-client-scopes" -r "$TARGET_REALM" \
-      --fields id --format csv --noquotes)
+      --fields id --format csv --noquotes | tr -d '\r')
     if grep -Fxq "$scope_id" <<<"$scope_ids"; then
       kcadm delete "clients/$client_uuid/optional-client-scopes/$scope_id" -r "$TARGET_REALM" >/dev/null
     fi

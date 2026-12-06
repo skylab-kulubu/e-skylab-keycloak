@@ -285,6 +285,32 @@ lca_assert_skyforms_groups() {
   json_assert "$LCA_ID_PAYLOAD" 'has("groups") | not' 'the skyforms ID token carries groups'
 }
 
+# Keycloak 26.8 puts a client into aud only while that client exists and is enabled (upgrading guide
+# 26.8.0, "Disabled clients are no longer added to the token audience"): an audience mapper naming a
+# missing client adds nothing. In production the APIs forms and skycms are clients; in this run
+# core-erasure-client.sh makes them later, after it proves its refusal while they are missing. So the
+# stage below gives each missing one a bearer-only stand-in (no secret, flow, role or mapper) for its
+# token assertions and deletes it again before it ends; LCA_STAND_INS lists the ones it made.
+LCA_STAND_INS=()
+lca_make_api_stand_ins() {
+  local client_id
+  for client_id in forms skycms; do
+    [[ -z $(lca_client_uuid "$client_id") ]] || continue
+    kcadm create clients -r "$V2_REALM" -s "clientId=$client_id" -s "name=$client_id (audience stand-in)" \
+      -s protocol=openid-connect -s publicClient=false -s bearerOnly=true -s standardFlowEnabled=false \
+      -s directAccessGrantsEnabled=false >/dev/null
+    LCA_STAND_INS+=("$client_id")
+  done
+}
+
+lca_delete_api_stand_ins() {
+  local client_id
+  for client_id in ${LCA_STAND_INS[@]+"${LCA_STAND_INS[@]}"}; do
+    kcadm delete "clients/$(lca_client_uuid "$client_id")" -r "$V2_REALM" >/dev/null
+  done
+  LCA_STAND_INS=()
+}
+
 stage_login_audiences_after_second_reconciliation() {
   CURRENT_STAGE='login client audiences: reconciled scopes and tokens'
   local log="$TEST_STATE_DIR/reconcile-second.log"
@@ -298,6 +324,7 @@ stage_login_audiences_after_second_reconciliation() {
     || fail 'the second reconciliation did not take the skyforms scope out of the optional scopes'
   [[ $(lca_scope_uuids "$LCA_SKYFORMS_SCOPE") == "$LCA_HAND_MADE_SCOPE_UUID" ]] \
     || fail 'repairing the skyforms scope replaced it instead of repairing it in place'
+  lca_make_api_stand_ins
   lca_assert_client skyforms "$LCA_SKYFORMS_SCOPE" forms-audience forms "$LCA_SKYFORMS_REDIRECT"
   lca_assert_client skyforms "$LCA_SKYFORMS_CORE_SCOPE" core-audience core "$LCA_SKYFORMS_REDIRECT"
   lca_assert_client skyapp "$LCA_SKYAPP_CORE_SCOPE" core-audience core "$LCA_SKYAPP_REDIRECT"
@@ -342,6 +369,7 @@ stage_login_audiences_after_second_reconciliation() {
   lca_login skyforms "$LCA_SKYFORMS_REDIRECT"
   json_assert "$LCA_ACCESS_PAYLOAD" '((.aud | if type == "array" then . else [.] end) | index("skynotify")) == null' \
     'the skyforms access token names skynotify'
+  lca_delete_api_stand_ins
 }
 
 # Part of v2_state_snapshot: what the no-op reconciliation must leave byte for byte.

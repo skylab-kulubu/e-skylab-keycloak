@@ -465,8 +465,9 @@ def assert_integration_all(workflow)
   end
 end
 
-# ci.yml: mode makes every run but a PR into main without full-ci full, except a production PR or
-# push whose tree a fully green full run already tested (tests/find-green-full-ci-run.sh); gate
+# ci.yml: mode makes every run but a PR into main without full-ci full, except a push to main, a
+# production PR or push whose tree a fully green full run already tested
+# (tests/find-green-full-ci-run.sh); gate
 # checks mode against the event and waits for every job. A full run builds the candidate once,
 # every integration group loads those bytes and uploads a receipt (the artifacts release.yml
 # promotes). scope sees both sides of a rename.
@@ -475,14 +476,14 @@ def assert_ci_scope(ci)
   jobs = document.fetch("jobs")
   eligible = "${{ (github.event_name != 'pull_request' || github.base_ref != 'main' || " \
     "contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'true' || 'false' }}"
-  production = "${{ ((github.event_name == 'pull_request' && github.base_ref == 'production') || " \
-    "(github.event_name == 'push' && github.ref == 'refs/heads/production')) && 'true' || 'false' }}"
+  promotable = "${{ ((github.event_name == 'pull_request' && github.base_ref == 'production') || " \
+    "(github.event_name == 'push' && (github.ref == 'refs/heads/production' || github.ref == 'refs/heads/main'))) && 'true' || 'false' }}"
   mode_step = jobs.fetch("mode").fetch("steps").find { |step| step["id"] == "mode" }
   mode_run = mode_step&.fetch("run", "").to_s
-  unless mode_step && mode_step.fetch("env", {})["ELIGIBLE"] == eligible && mode_step.fetch("env", {})["PRODUCTION"] == production &&
-      mode_run.include?("full=$ELIGIBLE") && mode_run.include?('if [[ $ELIGIBLE == true && $PRODUCTION == true ]]; then') &&
+  unless mode_step && mode_step.fetch("env", {})["ELIGIBLE"] == eligible && mode_step.fetch("env", {})["PROMOTABLE"] == promotable &&
+      mode_run.include?("full=$ELIGIBLE") && mode_run.include?('if [[ $ELIGIBLE == true && $PROMOTABLE == true ]]; then') &&
       mode_run.include?('if promoted_from=$(bash tests/find-green-full-ci-run.sh "$tree") && [[ $promoted_from =~ ^[0-9]+$ ]]; then')
-    abort "#{ci} mode must make every eligible run full unless it is a production run of a tree already tested in full"
+    abort "#{ci} mode must make every eligible run full unless it is a push to main or a production run of a tree already tested in full"
   end
   scope = jobs.fetch("scope")
   unless scope.fetch("name") == "scope (${{ needs.mode.outputs.full == 'true' && 'full' || 'fast' }})" &&
@@ -497,7 +498,7 @@ def assert_ci_scope(ci)
   end
   gate_step = gate.fetch("steps").find { |step| step.fetch("name", "") == "Every selected job passed" }
   gate_run = gate_step&.fetch("run", "").to_s
-  unless gate_step && gate_step.fetch("env", {})["ELIGIBLE"] == eligible && gate_step.fetch("env", {})["PRODUCTION"] == production &&
+  unless gate_step && gate_step.fetch("env", {})["ELIGIBLE"] == eligible && gate_step.fetch("env", {})["PROMOTABLE"] == promotable &&
       gate_step.fetch("env", {})["FULL"] == "${{ needs.mode.outputs.full }}" &&
       gate_run.include?("true/*/true | false/*/false) ;;") &&
       gate_run.include?("true/true/false)\n    run_id=$(bash tests/find-green-full-ci-run.sh \"$(git rev-parse 'HEAD^{tree}')\")\n    [[ $run_id =~ ^[0-9]+$ ]]\n") &&
@@ -683,24 +684,24 @@ def assert_affected_jobs(root, helper)
   # The sample paths are split ("tests/" "x") so that this script's own text names none of them.
   everything = whole_suite.keys
   reaches = {
-    "tests/" "kcadm-core-roles-failure.sh" => %w[role-groups dk-read-only integration-group],
+    "tests/" "kcadm-core-roles-failure.sh" => %w[role-groups master-console-and-dk integration-group],
     "tests/" "core-service-roles.sh" => %w[integration-group],
     "tests/" "fixture-realm.json" => %w[integration-group],
-    "tests/" "dk-read-only.sh" => %w[dk-read-only],
+    "tests/" "dk-read-only.sh" => %w[master-console-and-dk],
     "tests/" "run-integration.sh" => %w[integration-group],
     "theme/tests/" "integration/real-keycloak.spec.ts" => %w[integration-group],
-    "config/" "reconcile-account-center.sh" => %w[integration-group role-groups dk-read-only login-clients],
+    "config/" "reconcile-account-center.sh" => %w[integration-group role-groups master-console-and-dk client-scripts],
     "config/" "not-read-by-any-job.sh" => everything,
     "tests/" "not-run-by-any-job.sh" => everything,
   }
   # Exactly these (a narrow config file, and paths no whole-suite job reads: a comment-only mention,
   # the static checks, a fast job's config, docs, local only, theme sources).
   exactly = {
-    "config/" "sandbox-admin-local-client.sh" => %w[sandbox-admin-local-client],
+    "config/" "sandbox-admin-local-client.sh" => %w[client-scripts],
     "config/" "role-groups.json" => %w[role-groups],
     "config/" "leader-app-roles.sh" => %w[role-groups],
-    "config/" "sandbox-site-clients.sh" => %w[login-clients],
-    "config/" "skyapp-cms-editor.sh" => %w[skyapp-cms-editor login-clients],
+    "config/" "sandbox-site-clients.sh" => %w[client-scripts],
+    "config/" "skyapp-cms-editor.sh" => %w[site-editors client-scripts],
     "docs/x.md" => [], "tests/" "check-fresh-runner.sh" => [], "tests/" "microsoft-reauthentication.sh" => [],
     "tests/" "welcome-page.sh" => [], "config/" "create-place-client.sh" => [], "tests/" "sudo-email-code.sh" => [],
     "theme/src/login/x.tsx" => [],
@@ -755,16 +756,16 @@ def assert_affected_jobs(root, helper)
     end
   end
   pr_reaches = {
-    "config/" "reconcile-account-center.sh" => %w[dk-read-only login-by-email-code sign-up-by-email-code login-clients role-groups -integration-group],
+    "config/" "reconcile-account-center.sh" => %w[master-console-and-dk email-code-login-and-welcome-page sign-up-and-login-steps client-scripts role-groups -integration-group],
     "config/" "not-read-by-any-job.sh" => all_pull_request + deferred.map { |name| "-#{name}" },
   }
   pr_exactly = {
-    "config/" "create-place-client.sh" => %w[place-client],
-    "tests/" "microsoft-reauthentication.sh" => %w[microsoft-reauthentication],
-    "tests/" "welcome-page.sh" => %w[welcome-page],
+    "config/" "create-place-client.sh" => %w[operator-scripts],
+    "tests/" "microsoft-reauthentication.sh" => %w[sign-up-and-login-steps],
+    "tests/" "welcome-page.sh" => %w[email-code-login-and-welcome-page],
     "tests/" "run-integration.sh" => %w[-integration-group],
     "config/" "role-groups.json" => %w[role-groups skynotify-rename],
-    "tests/" "dk-read-only.sh" => %w[dk-read-only],
+    "tests/" "dk-read-only.sh" => %w[master-console-and-dk],
     "docs/x.md" => [], "tests/" "check-fresh-runner.sh" => [], "tests/" "sudo-email-code.sh" => [],
     "theme/src/login/x.tsx" => [],
   }

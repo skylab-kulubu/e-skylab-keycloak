@@ -58,6 +58,19 @@ describe("the club-domain Primary e-mail step (sky-club-primary.ftl)", () => {
     expect(document.title).toBe("Birincil e-postanı değiştir · SKY LAB");
   });
 
+  it("offers another account through Keycloak's restart of the flow, in both stages and never as a skip", async () => {
+    for (const stage of ["choose", "code"] as const) {
+      const { container } = await renderClubPrimary({ skyClubPrimaryStage: stage, skyClubPrimaryAddress: "ada@example.org" });
+      const other = container.querySelector("a#sky-club-primary-other-account");
+      expect(other).toHaveTextContent("Farklı bir hesapla giriş yap");
+      expect(other).toHaveAttribute("href", getDevKcContextForPage("sky-club-primary.ftl").url.loginRestartFlowUrl);
+      expect(other?.closest("form")).toBeNull();
+      cleanup();
+    }
+    const { container } = await renderClubPrimary({}, "en");
+    expect(container.querySelector("a#sky-club-primary-other-account")).toHaveTextContent("Sign in with a different account");
+  });
+
   it("sends the code on Enter in the address field, never a choice", async () => {
     const { container } = await renderClubPrimary({});
 

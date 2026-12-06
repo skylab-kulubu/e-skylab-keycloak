@@ -1,0 +1,63 @@
+name: Maven repository
+description: >-
+  The local Maven repository (~/.m2/repository) from the Actions cache, for every job that runs
+  Maven: the SPI and RabbitMQ provider builds, keycloakify's theme jar (npm run
+  build-keycloak-theme runs mvn) and the image build (the job passes the repository to the
+  Dockerfile as its maven-repository context). Maven Central answers GitHub's runners with 429 Too
+  Many Requests; jobs that downloaded every plugin and dependency again failed at random
+  (2026-12-03..05: most of the failed CI jobs). The key follows the poms and the theme's lockfile
+  (keycloakify's pom) and what the job builds (uses): a cache holds what its job needed, and a job
+  finds everything it needs in the cache of its own kind. A new key starts from the newest older
+  cache, so a version bump downloads only what changed. Only runs on main (its pushes, the nightly
+  run, a manual run of main) save a cache, the one scope every branch reads; a pull request or a
+  branch's manual run (the full-ci label) reads main's and saves none (each pull request's own ref
+  used to write four caches of about 110 MB).
+inputs:
+  uses:
+    description: What the job builds with Maven (theme, spi, spi-theme, spi-rabbitmq, image).
+    required: true
+  save:
+    description: >-
+      false: this job only reads the cache of its kind (another job of the same kind saves it).
+    required: false
+    default: 'true'
+outputs:
+  cache-hit:
+    description: true when the cache of this exact key was restored.
+    value: ${{ steps.save.outputs.cache-hit || steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    # keycloakify runs mvn with -Dmaven.repo.local=node_modules/.cache/keycloakify/.m2 unless told
+    # to use the default repository, so the theme jar never saw this cache and fetched
+    # maven-clean-plugin from Maven Central in every job (runs 47534069272 and 47630629920: 429).
+    - name: Use the cached repository for keycloakify's mvn too
+      shell: bash
+      run: |
+        echo 'KEYCLOAKIFY_USE_DEFAULT_MAVEN_REPO=true' >> "$GITHUB_ENV"
+        echo "MAVEN_REPOSITORY=$HOME/.m2/repository" >> "$GITHUB_ENV"
+        mkdir -p "$HOME/.m2/repository"
+
+    # v2: the v1 theme caches were saved without keycloakify's plugins and an exact hit never saves;
+    # a v1 cache still seeds the first v2 one.
+    - id: save
+      if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && inputs.save == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.m2/repository
+        key: maven-repository-v2-${{ runner.os }}-${{ inputs.uses }}-${{ hashFiles('spi/pom.xml', 'rabbitmq-provider/pom.xml', 'theme/package-lock.json') }}
+        restore-keys: |
+          maven-repository-v2-${{ runner.os }}-${{ inputs.uses }}-
+          maven-repository-v2-${{ runner.os }}-
+          maven-repository-${{ runner.os }}-
+
+    - id: restore
+      if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request' || inputs.save != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.m2/repository
+        key: maven-repository-v2-${{ runner.os }}-${{ inputs.uses }}-${{ hashFiles('spi/pom.xml', 'rabbitmq-provider/pom.xml', 'theme/package-lock.json') }}
+        restore-keys: |
+          maven-repository-v2-${{ runner.os }}-${{ inputs.uses }}-
+          maven-repository-v2-${{ runner.os }}-
+          maven-repository-${{ runner.os }}-

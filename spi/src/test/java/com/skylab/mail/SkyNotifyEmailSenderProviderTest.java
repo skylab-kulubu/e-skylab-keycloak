@@ -147,7 +147,36 @@ class SkyNotifyEmailSenderProviderTest {
     void sendsToTheAddressKeycloakResolvedForThisMail() throws EmailException {
         record();
         when(client.send(any(), any(), any())).thenReturn(Optional.empty());
+        UserModel user = SkyNotifyMessageTest.user("Ada", "Yıldız", "ada", "ada@gmail.com");
+
+        provider(enabled, client).send(SMTP_CONFIG, user, SUBJECT, TEXT_BODY, HTML_BODY);
+
+        verify(client).send(any(), eq("ada@gmail.com"), any());
+    }
+
+    // A Primary e-mail still on the club's domain is the club's shared mailbox: a mail with a link
+    // (here e-mail verification) goes nowhere, neither through SkyNotify nor over SMTP.
+    @Test
+    void withholdsALinkFromAClubDomainPrimary() throws EmailException {
+        record();
+        UserModel user = SkyNotifyMessageTest.user("Ada", "Yıldız", "ada", "Ada@YildizSkyLab.com");
+
+        provider(enabled, client).send(SMTP_CONFIG, user, SUBJECT, TEXT_BODY, HTML_BODY);
+
+        verify(client, never()).send(any(), any(), any());
+        assertTrue(smtp.sent.isEmpty(), "a link to the club's mailbox must not go over SMTP either");
+        assertNull(attributes.get(SkyNotifyMessage.SESSION_ATTRIBUTE), "the withheld message must not reach the next mail");
+        assertEquals("skynotify_withheld reason=club_domain_primary template=" + SkyNotifyTemplates.VERIFY_EMAIL,
+                SkyNotifyEmailSenderProvider.withheldLine(SkyNotifyMessage.of(SkyNotifyTemplates.VERIFY_EMAIL,
+                        SkyNotifyTemplates.VERIFY_EMAIL_SUBJECT_KEY, "x", "1", user, SkyNotifyMessageTest.realm("e-skylab", "SKY LAB"))));
+    }
+
+    @Test
+    void stillSendsANoticeWithoutALinkToAClubDomainPrimary() throws EmailException {
         UserModel user = SkyNotifyMessageTest.user("Ada", "Yıldız", "ada", "ada@yildizskylab.com");
+        attributes.put(SkyNotifyMessage.SESSION_ATTRIBUTE, SkyNotifyMessage.of(SkyNotifyTemplates.GENERIC,
+                "eventUpdatePasswordSubject", "", "", user, SkyNotifyMessageTest.realm("e-skylab", "SKY LAB")));
+        when(client.send(any(), any(), any())).thenReturn(Optional.empty());
 
         provider(enabled, client).send(SMTP_CONFIG, user, SUBJECT, TEXT_BODY, HTML_BODY);
 

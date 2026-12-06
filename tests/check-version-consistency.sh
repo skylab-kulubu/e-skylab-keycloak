@@ -110,12 +110,12 @@ grep -Fqx "export B12_PG_IMAGE=$PERSISTENT_POSTGRES_IMAGE" "$SCRIPT_DIR/existing
   || fail 'LINK counter regression must use the same approved PostgreSQL18 tag and digest'
 grep -Fqx "export B12_PG_IMAGE=$PERSISTENT_POSTGRES_IMAGE" "$SCRIPT_DIR/after-sign-up.sh" \
   || fail 'native registration regression must use the approved PostgreSQL18 tag and digest'
-grep -Fq '  after-sign-up-native:' "$KEYCLOAK_CI" \
-  || fail 'native registration continuation must have its own CI job'
+grep -Fq '  first-login-and-sign-up:' "$KEYCLOAK_CI" \
+  || fail 'native registration continuation must have its CI job (first-login-and-sign-up)'
 grep -Fq 'bash tests/after-sign-up.sh' "$KEYCLOAK_CI" \
   || fail 'CI must run the native registration continuation contract'
-grep -Fq '  email-code-persistent-counter:' "$KEYCLOAK_CI" \
-  || fail 'persistent counter regression must have its own CI job'
+grep -Fq '  email-code-and-account-link:' "$KEYCLOAK_CI" \
+  || fail 'persistent counter regression must have its CI job (email-code-and-account-link)'
 grep -Fq 'LOGIN_BY_EMAIL_CODE_TEST_PULL=never bash tests/login-code-persistent.sh' "$KEYCLOAK_CI" \
   || fail 'CI must run the persistent counter contract after caching its pinned images'
 grep -Fq 'bash tests/existing-account-counter.sh' "$KEYCLOAK_CI" \

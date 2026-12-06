@@ -25,7 +25,7 @@ const apps: App[] = [
   { name: "Forms", host: "forms.yildizskylab.com", text: "Başvurular ve formlar." },
   { name: "Yönetim paneli", host: "admin.yildizskylab.com", text: "Yönetim ve ekip liderleri." },
   { name: "Notify", host: "notify.yildizskylab.com", text: "Kulübün e-posta ve bildirim konsolu." },
-  { name: "YıldızPlace", host: "place.yildizskylab.com", text: "Etkinlik yönetimi." },
+  { name: "YıldızPlace", host: "place.yildizskylab.com", text: "Kulübün ortak piksel tuvali." },
   { name: "Kulüp siteleri", host: "yildizskylab.com", text: "Site editörleri." }
 ];
 

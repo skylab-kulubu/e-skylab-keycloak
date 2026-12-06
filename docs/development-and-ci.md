@@ -12,8 +12,12 @@ KEYCLOAK_TEST_IMAGE=account-keycloak:test bash tests/run-integration.sh
 
 Harness tek koşuda bütün aşamaları sırayla koşar (varsayılan `INTEGRATION_GROUP=all`).
 CI aynı betiği altı paralel işte koşar
-(`integration (erasure|roles|roles-noop|login|login-rollback|spi)`, sonra hepsini bekleyen
-`integration`; gruplar `theme` işini beklemez):
+(`integration (roles-noop|spi|login-rollback|login|erasure|roles)`, sonra hepsini bekleyen
+`integration`; gruplar `theme` işini beklemez; en uzunlar listede önde, kuyrukta önce koşucu
+alsınlar). Uzlaştırma oturumunun bayt eşitliği (oturumla ve çağrı başına JVM ile; çağrı başına
+JVM'li tam uzlaştırma ~5,5 dk) tam koşuda (`all`) bir `roles-noop` aşaması; CI'da yarıları en kısa
+iki grupta, kendi aşamalarından önce (`login`: kuru koşu, `login-rollback`: gerçek koşu, bıraktığı
+realm, yazarken kaybolan oturum):
 her grup kendi Keycloak'ını açar, ortak realm önekini (bootstrap, ilk uzlaştırma,
 drift, ikinci uzlaştırma) koşar, sonra kendi aşamalarını. Önceki bir grubun
 aşamalarına dayanan grup önce o aşamaların yazdığı durumu kurar (sözleşmelerini
@@ -33,10 +37,12 @@ dışındaki her şey). Uzun Keycloak işleri ve `integration (<grup>)` gruplar�
 `main`'e açılan PR'da `tests/` ve `config/` yolları "her şey" sayılmaz: yalnız o yolu
 (doğrudan veya dolaylı, yorum satırları hariç) okuyan ya da çalıştıran işler koşar
 (`tests/affected-jobs.sh --pull-request`; harness Playwright dosyaları `theme/tests/` de). Bu,
-hızlı kümenin kısa işleri ve PR süresine (15 dk) sığan tam takım işleri (`dk-read-only`,
-`sandbox-admin-local-client`, `after-sign-up-native`, `role-groups`, `site-clients`, `login-clients`,
-`skyapp-cms-editor`, `ytu-first-login`, `inscribed-cms-roles`; uzlaştırma oturumundan sonra 3-11 dk)
-içindir. 15 dakikayı aşan tam takım işleri (`PR_DEFERRED`: `integration (<grup>)` grupları) PR
+hızlı kümenin kısa işleri ve PR süresine (15 dk) sığan tam takım işleri (`role-groups`,
+`first-login-and-sign-up`, `site-editors`, `client-scripts`, `master-console-and-dk`; her biri
+~10 dk) içindir. Tek başına Keycloak'a karşı koşan kısa sözleşme betikleri, aynı yollarda koşanlar
+bir işte arka arkaya olmak üzere ~10 dakikalık işlerde toplanır (2026-12-05): kuruluş aynı anda 20
+iş koşturuyor ve tam koşunun 23 kısa işi entegrasyon gruplarından önce kuyruğa girip koşucuları
+alıyordu (koşu 47418764319'da gruplar 12-20 dk bekledi). 15 dakikayı aşan tam takım işleri (`PR_DEFERRED`: `integration (<grup>)` grupları) PR
 etkilese de PR'da koşmaz; adları
 `scope` günlüğüne, koşu özetine ve PR'ın kontrol sayfasına uyarı (`::warning::`) olarak yazılır,
 `main` push'unun tam koşusunda koşarlar (yayından önce).
@@ -45,22 +51,45 @@ PR'da da koşsunlar istenirse PR'a `full-ci` etiketi konur. Hiçbir iş akışı
 bir işe ulaşır ya da `LOCAL_ONLY` listesindedir (`check-fresh-runner.sh` denetler). Hızlı
 `production` koşusu (terfi) tam takım işi koşturmaz: ağacı zaten tam test edildi. Bu koşuların
 makbuzları yayın kanıtı sayılmaz (bulucu yalnız tam push, gece ve elle koşularına bakar).
-*Tam takım* `main` push'unda, her gece (01:23 UTC), elle (`gh workflow run ci.yml --ref <dal>`)
+*Tam takım* `main` push'unda (ağacı zaten tam test edilmediyse), her gece (01:23 UTC), elle (`gh workflow run ci.yml --ref <dal>`)
 ve `full-ci` etiketli PR'larda (etiket PR açılırken/push'ta okunur; etiket eklenince
 `full-ci.yml` dalın başında hemen elle bir tam koşu başlatır; bu koşunun `gate`'i aynı commit'teki
 en yeni `gate` olur ve PR'ın birleşim (merge) commit'ini değil dalın başını test eder) koşar. `ci.yml` `labeled` olayında
 koşmaz: başka bir etiketin koşusu atlanmış (`skipped`) bir `gate` bırakırdı, GitHub atlanan zorunlu
-kontrolü geçmiş sayar ve aynı commit'in kırmızı `gate`'ini örterdi. `production`'a açılan
-PR'lar ve `production` push'u, ağaçlarını tamamen yeşil bir tam koşu zaten test ettiyse (yayın
-PR'ı ve yayın push'u, `main` push koşusundan sonra) hızlı kümeyi koşar; etmediyse (hotfix) tam
-takımı. Kanıtı `tests/find-green-full-ci-run.sh` bulur: yalnız push, gece ya da elle koşuları
+kontrolü geçmiş sayar ve aynı commit'in kırmızı `gate`'ini örterdi. `main` push'u, `production`'a
+açılan PR'lar ve `production` push'u, ağaçlarını tamamen yeşil bir tam koşu zaten test ettiyse
+hızlı kümeyi koşar (aynı ağaç iki kez tam test edilmez; yayın aday imajı o koşudan terfi ettirir):
+`main` push'unda bu, elle tam koşusu yeşil olan bir PR dalı `main`'e değişmeden squash edildiğinde
+olur (dal `main`'in güncel ucundan ise ağaç aynıdır); `production`'da yayın PR'ı ve yayın push'u,
+`main` push koşusundan sonra. Ağacı tam test edilmemişse (`main`'de olağan durum, `production`'da
+hotfix) tam takımı koşar; gece ve elle koşular her zaman tam. Kanıtı `tests/find-green-full-ci-run.sh` bulur: yalnız push, gece ya da elle koşuları
 sayılır (PR koşusu GitHub'ın merge commit'ini test eder), `scope (full)` ve her iş başarılı
 olmalı. Tek zorunlu kontrol `gate`: bir iş düşer ya da iptal olursa kırmızı; tam koşuda atlanan
 iş de kırmızı; `mode`'un seçimini olayla karşılaştırır, terfi eden bir production koşusunda
 bulucuyu yeniden koşar. Aynı PR'a yeni push eskisini iptal eder; `main`'e yeni push da `main`'in eski push koşusunu
 iptal eder (yalnız en yeni ağaç yayınlanır, eskisi ara ağaçtır). Grup anahtarında olay adı var:
-push koşusu gece/elle/PR koşusunu iptal etmez; `production` push'u, gece ve elle koşular hiç
-iptal edilmez.
+push koşusu gece/elle/PR koşusunu iptal etmez. Bir dalın yeni elle koşusu (`full-ci` etiketininki
+dahil) o dalın eski elle koşusunu iptal eder (dalın en yeni başını test eder). `production` push'u
+ve gece koşusu hiç iptal edilmez.
+
+**Maven önbelleği.** Maven çalıştıran her iş (SPI ve RabbitMQ sağlayıcısı derlemeleri ve
+keycloakify'ın tema jar'ı: `npm run build-keycloak-theme` `mvn` koşar) yerel Maven deposunu
+(`~/.m2/repository`) Actions önbelleğinden alır (`.github/actions/maven-repository`; anahtar
+pom'lar, temanın lockfile'ı ve işin ne derlediği; yeni anahtar en yeni eski önbellekten başlar).
+Maven Central GitHub koşucularına 429 (Too Many Requests) döndürüyor; her şeyi yeniden indiren
+işler rastgele düşüyordu (2026-12-03..05 düşen işlerin çoğu). SPI'yı kullanan sözleşme işleri
+jar'ı önbellekle bir kez derleyip betiğe yolunu verir (`*_SPI_JAR`; betikler jar'ı Dockerfile'ın
+Maven imajında boş depoyla derlemez). Sağlayıcıların birim testleri her koşuda `static` işinin
+imaj derlemesinde (`mvn verify`) koşar; sözleşme işleri onları yeniden koşmaz. keycloakify `mvn`'i
+kendi boş deposuyla (`node_modules/.cache/keycloakify/.m2`) koşar; eylem
+`KEYCLOAKIFY_USE_DEFAULT_MAVEN_REPO=true` ile `~/.m2/repository`'yi kullandırır (yoksa tema her
+işte `maven-clean-plugin`'i Central'dan çekiyordu). Önbelleği yalnız `main` üstündeki koşular (push,
+gece, `main`'in elle koşusu) kaydeder; PR ve dalın elle koşusu (`full-ci` etiketi) `main`'inkini
+okur, kaydetmez. İmaj derlemesi de Central'a gitmez: `static`
+işi `image` türü önbelleği alır (yeni anahtarda sağlayıcıların `dependency:go-offline`'ı önce
+koşucuda), kopyasını Dockerfile'a `maven-repository` derleme bağlamı olarak verir; Dockerfile onu
+salt okur ikinci depo olarak okur (`maven.repo.local.tail`). `candidate` ve haftalık `all` aynı
+önbelleği yalnız okur. Bağlam verilmeyen yerel derlemede bu aşama boştur.
 
 **Test edilen baytlar terfi eder.** Tam koşuda `candidate` imajı bir kez derler, `docker save`
 ile kaydeder ve `keycloak-ci-candidate` artifact'i olarak 14 gün saklar (SHA-256'sı ve imaj

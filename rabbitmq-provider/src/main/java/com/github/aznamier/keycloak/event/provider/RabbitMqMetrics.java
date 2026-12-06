@@ -47,6 +47,8 @@ final class RabbitMqMetrics implements AutoCloseable {
     static final String PUBLISHED = "keycloak.to.rabbitmq.events.published";
     static final String PUBLISH_FAILURES = "keycloak.to.rabbitmq.publish.failures";
     static final String WRITE_FAILURES = "keycloak.to.rabbitmq.outbox.write.failures";
+    static final String RELAY_ERRORS = "keycloak.to.rabbitmq.relay.errors";
+    static final String RELAY_RUNNING = "keycloak.to.rabbitmq.relay.running";
     static final String BLOCKED = "keycloak.to.rabbitmq.blocked";
     static final String CONNECTED = "keycloak.to.rabbitmq.connected";
     static final String CONNECT_FAILURES = "keycloak.to.rabbitmq.connect.failures";
@@ -103,7 +105,13 @@ final class RabbitMqMetrics implements AutoCloseable {
                     .register(registry));
         }
         meters.add(FunctionCounter.builder(WRITE_FAILURES, writer, OutboxWriter::failures)
-                .description("Keycloak events that could not be written to the outbox; each rolled its transaction back")
+                .description("Keycloak events that could not be written to the outbox; each rolled its transaction back and failed its request")
+                .register(registry));
+        meters.add(FunctionCounter.builder(RELAY_ERRORS, relay, OutboxRelay::crashes)
+                .description("Unexpected failures of the outbox relay's thread since Keycloak started; it carried on after each")
+                .register(registry));
+        meters.add(Gauge.builder(RELAY_RUNNING, relay, r -> r.running() ? 1 : 0)
+                .description("1 while the outbox relay's thread runs")
                 .register(registry));
         meters.add(Gauge.builder(BLOCKED, publisher, p -> p.blocked() ? 1 : 0)
                 .description("1 while the broker blocks the RabbitMQ provider's publishing (a resource alarm)")

@@ -134,7 +134,7 @@ flowchart LR
 | Kimlik sunucusu | Keycloak, PostgreSQL için optimize imaj (`kc.sh build`) | 26.7.4, digest ile sabit (`Dockerfile`) |
 | Özellikler | `account-api:v1`, `account:v3`, `par:v1`, `passkeys:v1`, `web-authn:v1` | `Dockerfile` `KC_FEATURES` |
 | Uzantılar | SKY LAB SPI (`spi/`) | 1.31.0, Java 21 (`spi/pom.xml`) |
-| Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.6.0, Java 21 (`rabbitmq-provider/pom.xml`) |
+| Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.6.1, Java 21 (`rabbitmq-provider/pom.xml`) |
 | Giriş teması | Keycloakify + React, `@skylab-kulubu/skylcn-ui` token'ları | tema 2.0.1, Keycloakify 11.16.0, React 19.2.3 (`theme/package.json`) |
 | Derleme | Maven (Temurin 21), Node.js | 3.9.11, 22.22.1 (`Dockerfile`) |
 | Veritabanı | PostgreSQL | production: ortak PostgreSQL 18; CI: 17.6 |
@@ -286,8 +286,9 @@ Ayrıntı ve doğrulama sırası: [docs/development-and-ci.md](docs/development-
 ## CI
 
 - `ci.yml`: `main`'e açılan PR'larda hızlı küme (statik denetimler, tema, imaj derlemesi ve
-  PR süresine sığan sözleşmeler; yalnız değişen yolların etkilediği işler); `main` push'unda,
-  her gece (01:23 UTC) ve elle tam takım. Tek zorunlu kontrol `gate`'tir.
+  PR süresine sığan sözleşmeler; yalnız değişen yolların etkilediği işler); `main` push'unda
+  (ağacı zaten tam yeşil test edilmediyse), her gece (01:23 UTC) ve elle tam takım. Aynı ağaç iki
+  kez tam test edilmez. Tek zorunlu kontrol `gate`'tir.
 - `full-ci.yml`: `full-ci` etiketli PR'da dalın başında tam koşu başlatır.
 - `integration-all.yml`: bütün aşamaları tek Keycloak'ta, haftada bir (pazartesi 03:17 UTC) ve elle.
 - `release.yml`: `production` dalı; derlemez, CI'da test edilmiş aynı imajı yayımlar (`production`, `sha-<40>`, `sha-<7>`).

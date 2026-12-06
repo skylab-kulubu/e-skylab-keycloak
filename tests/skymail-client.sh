@@ -10,7 +10,8 @@
 #     confidential BFF client (authorization code with PKCE S256 required, no implicit flow, no
 #     password grant, no service account, no front-channel logout, fullScopeAllowed=false, no role
 #     scope mapping), with its own default scope skymail-api-audience (one Audience mapper naming
-#     skymail), the default scopes basic, roles and profile, no scope writing groups, and the
+#     skymail) and skymail-core-audience (one naming core: the BFF calls core's
+#     GET /v1/users/me/shell with the person's token), the default scopes basic, roles and profile, no scope writing groups, and the
 #     addresses of mail.yildizskylab.com alone (the harness realm is not the sandbox: no localhost);
 #     its three roles skymail:use, skymail:manage and skymail:read with their descriptions, unseeded
 #     (a WARNING names the operator step); and skymail-service, client credentials only and without
@@ -49,6 +50,8 @@ SM_SERVICE_ACCOUNT=service-account-skymail-service
 SM_ORIGIN=https://mail.yildizskylab.com
 SM_REDIRECT=https://mail.yildizskylab.com/api/auth/callback/keycloak
 SM_SCOPE=skymail-api-audience
+# core for everyone too: SkyMail's BFF calls core's GET /v1/users/me/shell with the person's token.
+SM_CORE_SCOPE=skymail-core-audience
 SM_ROLES='["skymail:manage","skymail:read","skymail:use"]'
 SM_YK_ROLES='["skymail:manage","skymail:use"]'
 SM_NOTIFY_ROLE=skynotify:notifications:send
@@ -109,11 +112,16 @@ sm_assert_login_client() {
   json_assert "$(kcadm get "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" -c)" \
     'length == 1 and .[0].name == "skymail-audience" and .[0].protocolMapper == "oidc-audience-mapper" and .[0].config["included.client.audience"] == "skymail" and .[0].config["access.token.claim"] == "true" and .[0].config["id.token.claim"] == "false" and .[0].config["introspection.token.claim"] == "true"' \
     "the client scope $SM_SCOPE does not carry exactly the skymail Audience mapper"
+  scope_uuid=$(kcadm get client-scopes -r "$V2_REALM" -c | jq -r --arg n "$SM_CORE_SCOPE" '[.[] | select(.name == $n) | .id] | if length == 1 then .[0] else "" end')
+  [[ -n $scope_uuid ]] || fail "the client scope $SM_CORE_SCOPE is missing or duplicated"
+  json_assert "$(kcadm get "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" -c)" \
+    'length == 1 and .[0].name == "core-audience" and .[0].protocolMapper == "oidc-audience-mapper" and .[0].config["included.client.audience"] == "core" and .[0].config["access.token.claim"] == "true" and .[0].config["id.token.claim"] == "false" and .[0].config["introspection.token.claim"] == "true"' \
+    "the client scope $SM_CORE_SCOPE does not carry exactly the core Audience mapper"
   json_assert "$(kcadm get "clients/$uuid/default-client-scopes" -r "$V2_REALM" -c)" \
-    '[.[].name] as $n | all(["basic", "roles", "profile", $s][]; . as $w | $n | index($w) != null)' \
-    "the default scopes of $SM_CLIENT lack basic, roles, profile or $SM_SCOPE" --arg s "$SM_SCOPE"
-  json_assert "$(kcadm get "clients/$uuid/optional-client-scopes" -r "$V2_REALM" -c)" '[.[] | select(.name == $s)] | length == 0' \
-    "$SM_SCOPE is an optional scope of $SM_CLIENT" --arg s "$SM_SCOPE"
+    '[.[].name] as $n | all(["basic", "roles", "profile", $s, $c][]; . as $w | $n | index($w) != null)' \
+    "the default scopes of $SM_CLIENT lack basic, roles, profile, $SM_SCOPE or $SM_CORE_SCOPE" --arg s "$SM_SCOPE" --arg c "$SM_CORE_SCOPE"
+  json_assert "$(kcadm get "clients/$uuid/optional-client-scopes" -r "$V2_REALM" -c)" '[.[] | select(.name == $s or .name == $c)] | length == 0' \
+    "$SM_SCOPE or $SM_CORE_SCOPE is an optional scope of $SM_CLIENT" --arg s "$SM_SCOPE" --arg c "$SM_CORE_SCOPE"
   json_assert "$(kcadm get "clients/$uuid/protocol-mappers/models" -r "$V2_REALM" -c 2>/dev/null || printf '[]')" \
     '[.[] | select(.protocolMapper == "oidc-group-membership-mapper" or (.config["claim.name"] // "") == "groups")] | length == 0' \
     "the client $SM_CLIENT has a mapper writing groups"
@@ -257,8 +265,10 @@ stage_skymail_roles_seeded_by_operator() {
   CURRENT_STAGE='SkyMail: the YK member'"'"'s token is what skymail-backend reads'
   lca_login "$SM_CLIENT" "$SM_REDIRECT" "$(sm_secret "$SM_CLIENT")" "$AP_USER" "$AP_PASSWORD" 'openid email profile'
   json_assert "$LCA_ACCESS_PAYLOAD" \
-    '.azp == "skymail" and ((.aud // []) | if type == "array" then . else [.] end | index("skymail")) != null' \
-    'the YK member'"'"'s skymail token does not carry aud skymail'
+    '.azp == "skymail" and ((.aud // []) | if type == "array" then . else [.] end | sort) == ["core", "skymail"]' \
+    'the YK member'"'"'s skymail token is not aud skymail and core'
+  json_assert "$LCA_ID_PAYLOAD" '((.aud // []) | if type == "array" then . else [.] end | index("core")) == null' \
+    'the YK member'"'"'s skymail ID token names core'
   json_assert "$LCA_ACCESS_PAYLOAD" \
     '((.resource_access // {}) | keys) == ["skymail"] and ((.resource_access.skymail.roles // []) | sort) == $want and (has("realm_access") | not) and (has("groups") | not)' \
     'the YK member'"'"'s skymail token does not carry skymail:use and skymail:manage alone (or carries realm roles or groups)' --argjson want "$SM_YK_ROLES"
@@ -272,8 +282,8 @@ stage_skymail_roles_seeded_by_operator() {
   CURRENT_STAGE='SkyMail: a person outside the Privileged groups gets aud skymail and no role'
   lca_login "$SM_CLIENT" "$SM_REDIRECT" "$(sm_secret "$SM_CLIENT")" "$LCA_USER" "$LCA_PASSWORD"
   json_assert "$LCA_ACCESS_PAYLOAD" \
-    '((.aud // []) | if type == "array" then . else [.] end | index("skymail")) != null and ((.resource_access.skymail.roles // []) | length) == 0' \
-    'a person outside the Privileged groups got a skymail role or no aud skymail'
+    '((.aud // []) | if type == "array" then . else [.] end | sort) == ["core", "skymail"] and ((.resource_access.skymail.roles // []) | length) == 0' \
+    'a person outside the Privileged groups got a skymail role, or not aud skymail and core'
 }
 
 # After stage_core_service_roles_granted_by_operator (the service-roles operator step granted

@@ -139,6 +139,6 @@ class PersonalEmailVerificationTest {
         assertEquals(400, body.get("status").intValue());
         assertEquals("email_school_domain", body.get("code").textValue());
         assertEquals("address", body.get("field").textValue());
-        assertEquals("Okul adresi mezun olunca kapanabilir; okul dışı bir adres gir.", body.get("detail").textValue());
+        assertEquals("Okul adresi kişisel e-posta olamaz. Başka bir adres yaz.", body.get("detail").textValue());
     }
 }

@@ -110,7 +110,7 @@ engelleyen dar transaction guard'ını paylaşır. `off` yeni adımları geri al
 iptal eder. Ayrıntı, veritabanı şartı ve yayın kapıları:
 [`docs/broker-existing-account.md`](broker-existing-account.md), runbook §31.
 Gerçek PostgreSQL 17/Keycloak harness'i `tests/existing-account-link.sh` ve CI'daki
-`existing-account-link` işidir; test fixture'ları üretim JAR'ına girmez.
+`email-code-and-account-link` işinin adımıdır; test fixture'ları üretim JAR'ına girmez.
 
 ## Kişisel e-posta önerisi (SPI 1.18.0)
 

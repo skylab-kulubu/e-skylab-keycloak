@@ -183,10 +183,24 @@ jobs:
           cache: npm
           cache-dependency-path: theme/package-lock.json
 
-      # Maven from the shared cache: keycloakify's theme jar runs mvn (.github/actions/maven-repository).
-      - uses: ./.github/actions/maven-repository
+      # Maven from the shared cache (.github/actions/maven-repository): keycloakify's theme jar runs
+      # mvn, and the image build reads the same repository as its maven-repository context.
+      - id: maven
+        uses: ./.github/actions/maven-repository
         with:
-          uses: theme
+          uses: image
+
+      - name: Resolve the providers' Maven dependencies for the image build (a new cache key only)
+        if: steps.maven.outputs.cache-hit != 'true'
+        run: |
+          mvn -B -ntp -q -f spi/pom.xml dependency:go-offline
+          mvn -B -ntp -q -f rabbitmq-provider/pom.xml dependency:go-offline
+
+      # The image build's context is this copy, taken before the theme build installs its jar into
+      # the repository: the Maven layers' cache keys include the context, and an exact cache hit
+      # gives the same bytes as the candidate job's, so the layers main cached still match.
+      - name: Copy the restored Maven repository for the image build
+        run: cp -a "$MAVEN_REPOSITORY" "$RUNNER_TEMP/maven-repository-image"
 
       - name: Build the login and landing page themes and check their contracts
         working-directory: theme
@@ -217,6 +231,7 @@ jobs:
           load: true
           platforms: linux/amd64
           tags: ${{ env.KEYCLOAK_TEST_IMAGE }}
+          build-contexts: maven-repository=${{ runner.temp }}/maven-repository-image
           # Reads the layers the integration groups cache on main; writes none.
           cache-from: type=gha
 
@@ -298,6 +313,12 @@ jobs:
           bash tests/check-version-consistency.sh
           bash tests/check-fresh-runner.sh
 
+      # The static job's Maven repository (it saves the image kind; this job only reads it).
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: image
+          save: 'false'
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Build candidate image once
@@ -308,6 +329,7 @@ jobs:
           push: false
           platforms: linux/amd64
           tags: ${{ env.KEYCLOAK_TEST_IMAGE }}
+          build-contexts: maven-repository=${{ env.MAVEN_REPOSITORY }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

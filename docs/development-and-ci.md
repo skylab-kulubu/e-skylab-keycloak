@@ -80,7 +80,16 @@ Maven Central GitHub koşucularına 429 (Too Many Requests) döndürüyor; her �
 işler rastgele düşüyordu (2026-12-03..05 düşen işlerin çoğu). SPI'yı kullanan sözleşme işleri
 jar'ı önbellekle bir kez derleyip betiğe yolunu verir (`*_SPI_JAR`; betikler jar'ı Dockerfile'ın
 Maven imajında boş depoyla derlemez). Sağlayıcıların birim testleri her koşuda `static` işinin
-imaj derlemesinde (`mvn verify`) koşar; sözleşme işleri onları yeniden koşmaz.
+imaj derlemesinde (`mvn verify`) koşar; sözleşme işleri onları yeniden koşmaz. keycloakify `mvn`'i
+kendi boş deposuyla (`node_modules/.cache/keycloakify/.m2`) koşar; eylem
+`KEYCLOAKIFY_USE_DEFAULT_MAVEN_REPO=true` ile `~/.m2/repository`'yi kullandırır (yoksa tema her
+işte `maven-clean-plugin`'i Central'dan çekiyordu). Önbelleği yalnız `main` üstündeki koşular (push,
+gece, `main`'in elle koşusu) kaydeder; PR ve dalın elle koşusu (`full-ci` etiketi) `main`'inkini
+okur, kaydetmez. İmaj derlemesi de Central'a gitmez: `static`
+işi `image` türü önbelleği alır (yeni anahtarda sağlayıcıların `dependency:go-offline`'ı önce
+koşucuda), kopyasını Dockerfile'a `maven-repository` derleme bağlamı olarak verir; Dockerfile onu
+salt okur ikinci depo olarak okur (`maven.repo.local.tail`). `candidate` ve haftalık `all` aynı
+önbelleği yalnız okur. Bağlam verilmeyen yerel derlemede bu aşama boştur.
 
 **Test edilen baytlar terfi eder.** Tam koşuda `candidate` imajı bir kez derler, `docker save`
 ile kaydeder ve `keycloak-ci-candidate` artifact'i olarak 14 gün saklar (SHA-256'sı ve imaj

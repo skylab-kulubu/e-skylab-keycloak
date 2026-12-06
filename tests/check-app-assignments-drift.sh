@@ -44,6 +44,8 @@ seed skynotify skynotify:mails:read 'ADMIN YK DK'
 seed skymail skymail:use 'YK'
 seed skymail skymail:manage 'YK'
 seed skymail skymail:read 'DK'
+# The club addresses (Yusuf, 2026-12-06): ADMIN and YK, a write role, no mail.
+seed skymail skymail:addresses 'ADMIN YK'
 dk_write_roles=$(bash "$DK_SCRIPT" --print-write-roles)
 while IFS= read -r entry; do
   if [[ -n $entry ]]; then dk_write[$entry]=1; fi
@@ -51,6 +53,7 @@ done <<<"$dk_write_roles"
 [[ -n ${dk_write["*|content:write"]:-} && -n ${dk_write["skynotify|skynotify:mails:approve"]:-} && -z ${dk_write["skynotify|skynotify:audit:read"]:-} \
   && -n ${dk_write["core|news:approve"]:-} && -n ${dk_write["core|news:manage"]:-} \
   && -n ${dk_write["skymail|skymail:use"]:-} && -n ${dk_write["skymail|skymail:manage"]:-} && -z ${dk_write["skymail|skymail:read"]:-} \
+  && -n ${dk_write["skymail|skymail:addresses"]:-} \
   && -z ${dk_write["skynotify|skynotify:mails:read"]:-} && -z ${dk_write["skynotify|skynotify:access"]:-} ]] \
   || { printf 'app-assignments drift check failed: dk-read-only.sh --print-write-roles lacks its write roles or holds a SkyNotify or SkyMail read role of DK\n' >&2; exit 1; }
 
@@ -123,6 +126,11 @@ fazla drift /ADMIN skymail skymail:use
 eksik S2-tohum /UYELER/YK skymail skymail:manage evet
 eksik S2-tohum /UYELER/DK skymail skymail:read evet
 eksik S2-eksik /ADMIN skymail skymail:read evet
+# skymail:addresses: on ADMIN and YK the panel's after the seed; on DK always drift (a write role).
+fazla BILGI /ADMIN skymail skymail:addresses
+fazla BILGI /UYELER/YK skymail skymail:addresses
+fazla drift /UYELER/DK skymail skymail:addresses
+eksik S2-tohum /ADMIN skymail skymail:addresses evet
 # Missing: in the seed set BILGI (S2-tohum), DK's write role taken away included; DK's temporary
 # Forms roles taken away S2-geçici; outside the seed set or never seeded S2-eksik.
 eksik S2-tohum /ADMIN skynotify skynotify:mails:write evet
@@ -134,6 +142,6 @@ eksik S2-eksik /UYELER/YK forms skyforms:access evet
 eksik S2-eksik /ADMIN skynotify skynotify:mails:approve evet
 
 if [[ $status == 0 ]]; then
-  printf 'app-assignments drift decision: 44 cases as expected\n'
+  printf 'app-assignments drift decision: 48 cases as expected\n'
 fi
 exit "$status"

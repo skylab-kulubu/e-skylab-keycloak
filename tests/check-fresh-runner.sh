@@ -110,8 +110,9 @@ def assert_release_boundary(workflow)
   document = YAML.load_file(workflow, aliases: true)
   triggers = document[true] || document["on"]
   push = triggers.fetch("push")
-  unless push.fetch("branches") == ["production"] && push.fetch("tags") == ["v*"]
-    abort "#{workflow} must publish only from production and semantic version tags"
+  # Only production publishes; a release vX.Y.Z only adds version tags (surum.yml, ADR 0103).
+  unless triggers.keys == ["push"] && push.keys == ["branches"] && push.fetch("branches") == ["production"]
+    abort "#{workflow} must publish only from production"
   end
 
   jobs = document.fetch("jobs")
@@ -275,13 +276,27 @@ def assert_release_boundary(workflow)
   end
 
   publication = publish_steps.fetch(publish_index).fetch("run", "")
-  for alias_name in ["production", "latest"]
-    unless publication.include?(%($PUBLISH_IMAGE:#{alias_name}))
-      abort "#{workflow} tested Keycloak release must publish the #{alias_name} alias"
+  unless publication.include?(%($PUBLISH_IMAGE:production))
+    abort "#{workflow} tested Keycloak release must publish the production alias"
+  end
+  # latest and the version tags move only with a release vX.Y.Z (surum.yml, ADR 0103), never here.
+  if publication.include?(%($PUBLISH_IMAGE:latest)) || publication.include?(%($PUBLISH_IMAGE:$VERSION))
+    abort "#{workflow} must leave latest and the version tags to surum.yml"
+  end
+  # sha-<40> as before; sha-<7> of the production commit and of the tested main commit, which a
+  # release finds the image by.
+  ['$PUBLISH_IMAGE:sha-$GITHUB_SHA', '$PUBLISH_IMAGE:sha-${GITHUB_SHA::7}', '$PUBLISH_IMAGE:sha-${TESTED_SHA::7}'].each do |commit_alias|
+    unless publication.include?(commit_alias)
+      abort "#{workflow} must publish the commit alias #{commit_alias}"
     end
   end
-  unless publication.include?('$PUBLISH_IMAGE:sha-$GITHUB_SHA')
-    abort "#{workflow} must publish an immutable commit alias"
+  # An existing sha-<7> is never moved, and the tested commit's counts only from main's history.
+  unless publication.include?("it is not moved")
+    abort "#{workflow} must not move an existing sha-<7> tag"
+  end
+  finder_run = build_steps.find { |step| step["id"] == "ci_run" }&.fetch("run", "").to_s
+  unless finder_run.include?('git merge-base --is-ancestor "$head_sha" origin/main')
+    abort "#{workflow} must tag the tested commit's sha-<7> only when that commit is in main's history"
   end
   if publication.include?('$PUBLISH_IMAGE:main')
     abort "#{workflow} must not publish production bytes through a main alias"
@@ -808,10 +823,12 @@ end
 # Workflow hygiene (regressions, not a security boundary: a branch's own workflow escapes any
 # check here; the boundary is the environment's branch policy, rulesets and the package's access).
 # Every workflow (.yml or .yaml): no pull_request_target or workflow_run trigger; every job names
-# its permissions (or the workflow does), never write-all; only release.yml's keycloak-publish
-# writes packages; only release.yml's keycloak-package and keycloak-publish run in an environment;
-# release.yml has no workflow-level env or permissions, and among its jobs only keycloak-publish
-# reads a secret; no other workflow reads one.
+# its permissions (or the workflow does), never write-all; only release.yml's keycloak-publish and
+# surum.yml's etiket (e-skylab's shared surum-etiketi, which only adds version tags to an image
+# already published, ADR 0103) write packages; only release.yml's keycloak-package and
+# keycloak-publish run in an environment; release.yml has no workflow-level env or permissions, and
+# among its jobs only keycloak-publish reads a secret; no other workflow reads one. A job may call a
+# reusable workflow only from e-skylab, pinned to a full commit SHA, and passes it no secrets.
 # Expression names are case-insensitive: any ${{ … }} naming the secrets context, and secrets: inherit.
 secret_use = /\$\{\{[^}]*\bsecrets\b|\bsecrets\s*:\s*inherit/i
 Dir.glob(File.join(root, ".github/workflows/*.{yml,yaml}")).sort.each do |workflow|
@@ -837,7 +854,9 @@ Dir.glob(File.join(root, ".github/workflows/*.{yml,yaml}")).sort.each do |workfl
       abort "#{workflow} #{job_name} must name each permission, not write-all or read-all"
     end
     writes_packages = permissions.is_a?(Hash) && permissions["packages"].to_s.strip == "write"
-    if writes_packages && !(name == "release.yml" && job_name == "keycloak-publish")
+    if writes_packages && !(name == "release.yml" && job_name == "keycloak-publish") &&
+        !(name == "surum.yml" && job_name == "etiket" &&
+          job["uses"].to_s.start_with?("skylab-kulubu/e-skylab/.github/workflows/surum-etiketi.yml@"))
       abort "#{workflow} #{job_name} must not write packages"
     end
     if job.key?("environment") && !(name == "release.yml" && %w[keycloak-package keycloak-publish].include?(job_name))
@@ -848,10 +867,14 @@ Dir.glob(File.join(root, ".github/workflows/*.{yml,yaml}")).sort.each do |workfl
       if job_text.match?(secret_use) || job_text.match?(/dokploy/i)
         abort "#{workflow} #{job_name} must not read secrets or deploy"
       end
-      # A reusable workflow call (uses:) or passed secrets (secrets:) would carry this job's
-      # secrets elsewhere.
-      if job.key?("uses") || job.key?("secrets")
-        abort "#{workflow} #{job_name} must not call a reusable workflow or pass secrets"
+      # Passed secrets (secrets:) would carry this job's secrets elsewhere; a reusable workflow
+      # (uses:) only from e-skylab at a full commit SHA, which receives none.
+      if job.key?("secrets")
+        abort "#{workflow} #{job_name} must not pass secrets"
+      end
+      if job.key?("uses") &&
+          !job["uses"].to_s.match?(%r{\Askylab-kulubu/e-skylab/\.github/workflows/[a-z0-9-]+\.yml@[0-9a-f]{40}\z})
+        abort "#{workflow} #{job_name} may call only e-skylab's shared workflows, pinned to a full commit SHA"
       end
     end
   end

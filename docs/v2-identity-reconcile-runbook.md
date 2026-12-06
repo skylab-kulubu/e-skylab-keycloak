@@ -4820,8 +4820,9 @@ kurar ve her koşuda geri koyar.
 | adresler | `KEYCLOAK_SKYMAIL_UI_ORIGINS` (boşlukla ayrılmış kökenler; varsayılan production `https://mail.yildizskylab.com`, sandbox `https://sandbox-mail.yildizskylab.com http://localhost:3000`): her köken için `<köken>/api/auth/callback/keycloak` yönlendirmesi, web origin ve çıkış dönüşü (`post.logout.redirect.uris`); `rootUrl` ilk köken, `baseUrl` onun kök sayfası; arka kanal çıkışı ilk köken + `/api/auth/backchannel-logout`, `backchannel.logout.session.required=true`. Başka giriş silinir. `http://localhost` yalnız sandbox realm'inde kabul edilir, yoksa koşu hiçbir şey okumadan durur (çıkış 2) |
 
 Beklenen token (YK üyesi): `azp` = `skymail`, `aud` ∋ `skymail`, `resource_access` yalnız
-`{"skymail":{"roles":["skymail:manage","skymail:use"]}}`, `realm_access` ve `groups` yok. Rolü
-olmayan kişi de `aud skymail` alır; arka uç ona 403 verir.
+`{"skymail":{"roles":["skymail:addresses","skymail:manage","skymail:use"]}}` (ADMIN üyesi:
+yalnız `skymail:addresses`), `realm_access` ve `groups` yok. Rolü olmayan kişi de `aud skymail` alır;
+arka uç ona 403 verir.
 
 **Roller.** `skymail` istemcisinde, açıklamalarıyla oluşturulur; Privileged rollerdir
 (SkyNotify'ınkilerle aynı kalıp, §25): tam uzlaştırma oluşturur ve tohumsuz olanlar için
@@ -4833,10 +4834,13 @@ adımı bir kez tohumlar ve `skylab.seeded-group-mappings` ile işaretler; sonra
 | `skymail:use` | YK | kendi kulüp adresinin postaları ("Benim postalarım"); yazma rolü |
 | `skymail:manage` | YK | `info@` ve sahipsiz posta (ekip kutusu), kulüp adresleri; yazma rolü |
 | `skymail:read` | DK | her şeyi salt okur görür, hiçbir şey yazmaz (ADR-0077'nin genel kuralı) |
+| `skymail:addresses` | ADMIN, YK | yalnız kulüp adresleri (Adres ver, geri al, bırak, YK'dan çıkış sorusu, Exchange adımları, ayrılanın postasını halefe verme); posta okumaz; yazma rolü |
 
-ADMIN'e verilmez (kutu kulübündür, YK yürütür). `/ROLLER` yaprağı açılmaz: rolleri iki kök taşır
-(ADR-0076 K4), core'un haber rolleri gibi; kök dışındaki biri için yaprak ayrı karardır.
-`config/dk-read-only.sh` `skymail:use` ve `skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar;
+ADMIN'e posta okuyan rol verilmez (kutu kulübündür, YK yürütür); ADMIN yalnız adresleri yönetir
+(`skymail:addresses`; Yusuf, 2026-12-06: Exchange Online'da alıcı yönetimi ile posta kutusu erişimi
+ayrı izinlerdir). `/ROLLER` yaprağı açılmaz: rolleri kökler taşır (ADR-0076 K4), core'un haber
+rolleri gibi; kök dışındaki biri için yaprak ayrı karardır.
+`config/dk-read-only.sh` `skymail:use`, `skymail:manage` ve `skymail:addresses`'i yazma, `skymail:read`'i okuma rolü sayar;
 `app-assignments` (sapma alarmı) tohumları kod alanı bilir: tohumdan sonra YK ve DK'daki eşleme
 panelindir (S2-tohum, BİLGİ), DK'daki yazma rolü ve tohum kümesi dışındaki eşleme sapmadır (S2-fazla).
 
@@ -4902,9 +4906,9 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
 **Beklenen satırlar (yeni realm).**
 - Tam uzlaştırma: `client skymail: created`, `client skymail: updated (…)`, `client scope
   skymail-api-audience: created`, `client skymail addresses (https://mail.yildizskylab.com): updated
-  (…)`, `Privileged roles of skymail (3): created (skymail:use, skymail:manage, skymail:read)`,
-  `WARNING: skymail roles not yet granted to the Privileged groups: skymail:use skymail:manage
-  skymail:read …`, `client skymail-service: created`, `role scope of skymail-service: updated
+  (…)`, `Privileged roles of skymail (4): created (skymail:use, skymail:manage, skymail:read,
+  skymail:addresses)`, `WARNING: skymail roles not yet granted to the Privileged groups: skymail:use
+  skymail:manage skymail:read skymail:addresses …`, `client skymail-service: created`, `role scope of skymail-service: updated
   (+skynotify/skynotify:notifications:send; fullScopeAllowed is false)`, `WARNING:
   skynotify:notifications:send is not yet granted to service account service-account-skymail-service
   by the operator step …`; aynısı `skynotify:access` için (`role scope of skymail-service: updated
@@ -4924,6 +4928,9 @@ uygulanmıştır, yayının tam uzlaştırması SkyMail'in henüz kullanamadığ
 - `core-roles` (production): `skymail role skymail:use: seeded once to /UYELER/YK (granted to:
   /UYELER/YK)`, aynısı `skymail:manage`; `skymail role skymail:read: seeded once to /UYELER/DK (granted
   to: /UYELER/DK)`. Kuru koşuda 2 eşleme yazımı (YK'ya iki rol tek istekte, DK'ya bir) ve 3 işaret yazımı.
+  `skymail:addresses` (2026-12-06) ayrı tohum kümesidir: `skymail role skymail:addresses: seeded once to
+  /ADMIN,/UYELER/YK (granted to: /ADMIN, /UYELER/YK)`; öbür üçü tohumlanmış bir realm'de yalnız bu satır,
+  2 eşleme yazımı (ADMIN'e ve YK'ya birer) ve 1 işaret yazımı.
 - `service-roles`: `would grant skynotify:notifications:send to service account
   service-account-skymail-service` ve kaydın iki hesapla yeniden yazılması (`would record the grant of
   skynotify:notifications:send (… service-account-core,service-account-skymail-service)`); `would grant
@@ -4962,7 +4969,7 @@ ortamına referansı girer; ikisi de operatör adımıdır). Gece rotasyonu (ADR
 listesiyle tanır; sırlar o listeye eklenmeden otomatik dönmez (rotasyon betiği).
 
 **Doğrulama.** Admin Console → Clients → `skymail` → Client scopes → Evaluate → YK üyesi: access
-token yukarıdaki biçimdedir; DK üyesi için `skymail:read`. `skymail-service` için kullanıcı
+token yukarıdaki biçimdedir; DK üyesi için `skymail:read`, ADMIN üyesi için yalnız `skymail:addresses`. `skymail-service` için kullanıcı
 `service-account-skymail-service`, işçi için `service-account-skymail-exchange-worker`.
 
 **Geri dönüş.** Admin Console → Clients → `skymail` (ya da `skymail-service`, `skymail-exchange-worker`) → Enabled kapalı: giriş
@@ -5024,6 +5031,25 @@ Sayfa:
   gider: kanıtlanınca birincil olur.
 - "Şimdilik geç" yok: başka her POST (`skip`, boş, `cancel-aia`) sayfayı yeniden gösterir. Kulüp
   adresi sayfada hiç görünmez (yazılan kulüp adresi de geri basılmaz).
+- Çıkış yolu "Farklı bir hesapla giriş yap" bağlantısıdır (Keycloak'ın `login-actions/restart`'ı,
+  Microsoft'un "Use a different account"ı): bu girişi ve oturumunu bitirir, ilk ekrana döner; adım bu
+  hesabın bir sonraki girişinde yine çıkar.
+
+Adımdan önceki yollar kulüp kutusuna posta göndermez (`ClubPrimaryChange.due`, adım açık ya da kapalı):
+- "Şifremi unuttum" (`sky-reset-credentials-choose-user`): kişi seçilmez, sayfa yine "gönderdik" der
+  (olay `INVALID_EMAIL`, `reason=club_domain_primary`); form, SSO çerezi ve eylem jetonu yollarının hepsi.
+- Giriş kodu: okul e-postasına (doğrulanmış YTÜ hesabı), yoksa kanıtlı kişisel e-postaya gider, ikisi de
+  yoksa hiçbir yere; sayfa aynıdır. Kod kulüp adresini doğrulanmış saymaz.
+- Sudo e-posta kodu: sunulmaz (`sudoEmailCodeAvailable=false`, gönderim `409`).
+- Giriş kodu hiçbir yere gitmeyince olay `LOGIN_ERROR`, `sky_email_code=club_domain_primary`.
+- Bağlantılı başka Keycloak postası (e-posta doğrulama, yöneticinin "eylemleri gönder" postası, IdP bağlama)
+  gönderici düzeyinde gitmez (`SkyNotifyEmailSenderProvider`): ne SkyNotify ne SMTP; çağıran gönderildi
+  sanır, günlükte tek satır `skynotify_withheld reason=club_domain_primary template=...`. Bağlantısız
+  güvenlik bildirimleri gider.
+- Destek: kulüp alanlı birincili olan, doğrulanmış YTÜ bağı ve kanıtlı kişisel e-postası olmayan, parolasını
+  unutmuş kişi kendi başına giremez (sayfa yine "gönderdik" der). Yönetici kişinin kimliğini doğrulayıp
+  Keycloak yönetim konsolunda birincil e-postayı kişinin kendi adresine çevirir; sonra "Şifremi unuttum"
+  çalışır. Prod'da böyle hesap yok (bilet 31 sayımı, 2026-12-04); yeni yazımları #204 engeller.
 
 Olaylar: `CUSTOM_REQUIRED_ACTION`, `custom_required_action=sky-club-primary`, ayrıntı
 `sky_club_primary` = `shown`, `code_sent`, `school`, `personal`, `added` (ve kodun hataları); seçimde

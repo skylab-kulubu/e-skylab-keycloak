@@ -512,7 +512,8 @@ tarayıcıya ve sonucu SPI'ye taşıyan BFF'dir.
 - `usernameChangeAvailableAt`: kullanıcı adı en son 14 günden kısa süre önce
   değiştiyse bir sonraki izinli an; değilse `null`.
 - `sudoEmailCodeAvailable`: parola, passkey ve TOTP yok **ve** Keycloak `email`
-  alanı geçerli, boş olmayan, `emailVerified=true` birincil adres. BFF yalnız bu
+  alanı geçerli, boş olmayan, `emailVerified=true` ve kulüp alan adında olmayan
+  birincil adres (kulüp alan adındaki birincil ortak kutudur; `sky-club-primary`). BFF yalnız bu
   capability `true` ise e-posta yöntemini sunar; eski SPI yanıtında alan yoksa
   `false` kabul eder. `verifiedYtu=true` ise Microsoft yedeği de birlikte sunulur.
   Passkey/parola/TOTP eklenince capability bir sonraki okumada `false` olur;

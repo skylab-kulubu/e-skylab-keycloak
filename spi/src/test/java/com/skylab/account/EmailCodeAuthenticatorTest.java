@@ -602,6 +602,51 @@ class EmailCodeAuthenticatorTest {
         assertTrue(mail.sent.stream().noneMatch(sent -> sent.address().endsWith("@yildizskylab.com")));
     }
 
+    // A Primary e-mail still on the club's domain is the club's shared mailbox: the code goes to the
+    // School e-mail of a Verified YTÜ account, else to the proven Personal e-mail, else nowhere, and
+    // the page is the same in every case.
+    @Test
+    void aClubDomainPrimaryNeverReceivesTheCode() {
+        person("ytu", "ytu-user", "ortak@yildizskylab.com", IdentityResource.SCHOOL_EMAIL_ATTRIBUTE + "=Yeni@std.yildiz.edu.tr");
+        linkedToYtu.add("ytu");
+        person("own", "own-user", "ortak2@yildizskylab.com", PersonalEmailProof.ADDRESS_ATTRIBUTE + "=own@example.org",
+                PersonalEmailProof.VERIFIED_AT_ATTRIBUTE + "=2026-12-01T10:00:00Z");
+        person("unproven", "unproven-user", "ortak3@yildizskylab.com", PersonalEmailProof.ADDRESS_ATTRIBUTE + "=pending@example.org");
+        person("unlinked", "unlinked-user", "ortak4@yildizskylab.com", IdentityResource.SCHOOL_EMAIL_ATTRIBUTE + "=old@std.yildiz.edu.tr");
+
+        Browser school = new Browser("root-club-1", "203.0.113.7");
+        school.send("ytu-user");
+        assertEquals(new Sent("ytu", "Yeni@std.yildiz.edu.tr", mail.last().code(), "login"), mail.last());
+        assertTrue(school.failures.isEmpty(), "a code that went somewhere is not a failure");
+        new Browser("root-club-2", "203.0.113.7").send("own-user");
+        assertEquals(new Sent("own", "own@example.org", mail.last().code(), "login"), mail.last());
+        for (String typed : List.of("unproven-user", "unlinked-user")) {
+            Browser nowhere = new Browser("root-club-" + typed, "203.0.113.7");
+            nowhere.send(typed);
+            assertEquals("code", nowhere.stage(), typed);
+            assertEquals(1, nowhere.failures.size(), typed);
+            verify(nowhere.failures.get(0)).error("invalid_email");
+            assertEquals(EmailCodeAuthenticator.CLUB_DOMAIN_PRIMARY, nowhere.lastFailure().get(EmailCodeAuthenticator.EVENT_DETAIL), typed);
+        }
+        assertEquals(2, mail.sent.size());
+        assertTrue(mail.sent.stream().noneMatch(sent -> sent.address().endsWith("@yildizskylab.com")));
+    }
+
+    // The code that went to the School e-mail signs the person in; it never marks the club-domain
+    // Primary e-mail verified (that address got nothing).
+    @Test
+    void theSchoolCodeOfAClubDomainPrimarySignsThePersonIn() {
+        UserModel ytu = person("ytu", "ytu-user", "ortak@yildizskylab.com", IdentityResource.SCHOOL_EMAIL_ATTRIBUTE + "=Yeni@std.yildiz.edu.tr");
+        when(ytu.isEmailVerified()).thenReturn(false);
+        linkedToYtu.add("ytu");
+        browser.send("ytu-user");
+
+        browser.verify(mail.last().code());
+
+        assertTrue(browser.succeeded);
+        verify(ytu, never()).setEmailVerified(true);
+    }
+
     @Test
     void aSchoolAddressWithoutTheYtuLinkReceivesNothing() {
         person("unlinked", "unlinked", null, IdentityResource.SCHOOL_EMAIL_ATTRIBUTE + "=old@std.yildiz.edu.tr");

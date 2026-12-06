@@ -61,6 +61,23 @@ class RabbitMqPublisherTest {
         assertEquals(1, broker.channels.get(), "one channel");
     }
 
+    /** A channel whose confirm.select fails is closed, not left holding one of the connection's channels. */
+    @Test
+    void aChannelWhoseConfirmSelectFailsIsClosed() {
+        publisher();
+        broker.failConfirmSelect = true;
+
+        assertFalse(publisher.ready(true));
+
+        assertEquals(1, broker.channels.get());
+        assertTrue(broker.calls.contains("channel.close"), broker.calls.toString());
+        assertEquals(1, publisher.connectFailures());
+
+        broker.failConfirmSelect = false;
+        now.addAndGet(RabbitMqPublisher.MAX_RETRY_MILLIS);
+        assertTrue(publisher.ready(false));
+    }
+
     @Test
     void everyMessageOfAMixedBatchGetsItsOwnOutcome() {
         publisher();

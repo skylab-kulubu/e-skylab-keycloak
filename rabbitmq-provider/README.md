@@ -2,13 +2,13 @@
 
 Keycloak'ın kullanıcı ve yönetici olaylarından **yalnız olay kataloğundakileri**, **yalnız
 kimliklerle** RabbitMQ'ya yayımlayan olay dinleyicisi. İmajda
-`/opt/keycloak/providers/keycloak-to-rabbit-3.6.0.jar` olarak bulunur; realm'de dinleyici adı
+`/opt/keycloak/providers/keycloak-to-rabbit-3.6.1.jar` olarak bulunur; realm'de dinleyici adı
 `keycloak-to-rabbitmq`'dur. Tüketici core'dur: olayı yalnız eşitlemeyi hızlandıran bir uyarı
 olarak kullanır, verinin kendisini Keycloak'tan okur.
 
 | | |
 | --- | --- |
-| Maven koordinatı | `com.skylab.keycloak:keycloak-to-rabbit:3.6.0` |
+| Maven koordinatı | `com.skylab.keycloak:keycloak-to-rabbit:3.6.1` |
 | Java / Keycloak | 21 / 26.7.4 |
 | Köken | [`aznamier/keycloak-event-listener-rabbitmq`](https://github.com/aznamier/keycloak-event-listener-rabbitmq) çatalı, Apache-2.0 ([`LICENSE`](LICENSE), değişiklikler: [`NOTICE.md`](NOTICE.md)) |
 | Sözleşme | [`asyncapi.json`](asyncapi.json) (AsyncAPI 3.0.0) |
@@ -28,7 +28,8 @@ olarak kullanır, verinin kendisini Keycloak'tan okur.
 - Gövdede IP adresi, oturum, olay ayrıntısı ve yönetici gösterimi yoktur; yalnız kimlikler.
 - Giden kutusu (3.6.0): olay, onu doğuran Keycloak işleminde `SKY_EVENT_OUTBOX` tablosuna yazılır
   (sağlayıcının Liquibase değişiklik seti, Keycloak açılışta uygular); işlem geri alınırsa olay da
-  gider. Arka plandaki aktarıcı satırları publisher confirms ve `mandatory` ile yayımlar, broker
+  gider. Yazım başarısızsa değişiklik geri alınır ve istek sunucu hatasıyla (5xx) biter (3.6.1).
+  Arka plandaki aktarıcı satırları publisher confirms ve `mandatory` ile yayımlar, broker
   onaylayınca siler; onaylanmayan satır 1 sn'den 5 dk'ya katlanarak yeniden denenir, broker kapalı
   ya da engelliyken bekler. Keycloak isteği broker'ı beklemez. Aktarıcı hiçbir satırdan vazgeçmez:
   onaylanmayan satır kalır, en eski bekleyenin yaşı alarm verir. Metrikler `skylab_outbox_*`

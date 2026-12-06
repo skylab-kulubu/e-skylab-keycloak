@@ -118,8 +118,12 @@ public final class ClubPrimaryChange implements RequiredActionProvider, Required
         }
     }
 
-    /** Whether the page is due: the person (not a service account) has a Primary e-mail on the club's domain. */
-    static boolean due(UserModel user) {
+    /**
+     * Whether the page is due: the person (not a service account) has a Primary e-mail on the club's
+     * domain. The same test keeps account mail that would land in the club's shared mailbox from going
+     * there before the step ran (the reset-password step, Login codes, Sudo mode's e-mail code).
+     */
+    public static boolean due(UserModel user) {
         if (user == null || user.getServiceAccountClientLink() != null) {
             return false;
         }

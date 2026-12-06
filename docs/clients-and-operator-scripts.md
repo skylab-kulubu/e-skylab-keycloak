@@ -299,13 +299,14 @@ kurar (runbook §37):
 | `skymail:use` | YK | "Benim postalarım": kişinin kendi kulüp adresinin postaları |
 | `skymail:manage` | YK | "info@ / Sahipsiz" ekip kutusu (oku, yanıtla, ata, `info@` adına gönder) ve kulüp adresleri |
 | `skymail:read` | DK | Her şeyi salt okur görür (her YK üyesinin görünümü ve ekip kutusu), hiçbir şey yazmaz (ADR-0077) |
+| `skymail:addresses` | ADMIN, YK | Yalnız kulüp adresleri (Adres ver, geri al, bırak, YK'dan çıkış sorusu, Exchange adımları, ayrılanın postasını halefe verme); posta okumaz: ekip kutusu ve kimsenin "Benim postalarım"ı açılmaz (Exchange Online'da alıcı yönetimiyle posta kutusu erişiminin ayrı izinler olması gibi; Yusuf, 2026-12-06) |
 | `skymail:exchange` | Tohum yok: yalnız `service-account-skymail-exchange-worker` (doğrudan, `service-roles` adımı) | Uygulama izni (ADR 0101, ADR 0104): Exchange işçisi canlı bir Exchange komutunun kaydını okur, `GET /v1/exchange-commands/{id}`. Kişiye, gruba, bileşik ya da varsayılan role girmez |
 
-ADMIN'e SkyMail rolü verilmez; `/ROLLER` yaprağı da yoktur (rolleri YK ve DK kökleri taşır, ADR-0076
-K4). Roller Privileged rollerdir: tam uzlaştırma oluşturur, operatörün `core-roles` adımı bir kez
+ADMIN'e posta okuyan SkyMail rolü verilmez, yalnız `skymail:addresses`; `/ROLLER` yaprağı da yoktur
+(rolleri ADMIN, YK ve DK kökleri taşır, ADR-0076 K4). Roller Privileged rollerdir: tam uzlaştırma oluşturur, operatörün `core-roles` adımı bir kez
 tohumlar (`skylab.seeded-group-mappings`), sonrasını panel yönetir. Uygulama ataması sapma alarmı
-(`app-assignments`) bu tohumları kod alanı sayar; `config/dk-read-only.sh` `skymail:use` ve
-`skymail:manage`'i yazma, `skymail:read`'i okuma rolü sayar. `skynotify:notifications:send`'i, `skynotify:access`'i,
+(`app-assignments`) bu tohumları kod alanı sayar; `config/dk-read-only.sh` `skymail:use`,
+`skymail:manage` ve `skymail:addresses`'i yazma, `skymail:read`'i okuma rolü sayar. `skynotify:notifications:send`'i, `skynotify:access`'i,
 core'un `members:read`'ini ve kendi `club-email:write`'ını `skymail-service`'e (`members:read`'i SkyNotify'ın servis hesabı `skynotify-backend`'e de: silme komutu kişinin core'da silinip silinmediğini `POST /v1/members/resolve` ile sorar, skynotify-backend #180), `skymail:exchange`'i Exchange işçisinin servis hesabına `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
 `KEYCLOAK_RECONCILE_ONLY=skymail` operatör adımı yapar (önce `KEYCLOAK_RECONCILE_CHECK=true`).
 

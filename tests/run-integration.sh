@@ -2374,8 +2374,9 @@ unexpected_mapper_count=$(kcadm get \
   || fail "failed reconciliation mutated mapper state after its read failed"
 
 # The session drift is production's hand-made state before the session settings entered
-# config/account-center-realm.json: client sessions cut at 30 minutes idle, remember-me off; the SSO
-# idle time is the 2 hours of before KM5 (the desired one is 30 minutes).
+# config/account-center-realm.json: client sessions cut when idle (production's 30 minutes; 15 here,
+# so the ordinary refresh token below tells an unrepaired client idle from the SSO idle of 30
+# minutes), remember-me off; the SSO idle time is the 2 hours of before KM5.
 # Production's 10-hour client max (36000) cannot be injected: Keycloak refuses a client session
 # max above the realm SSO max ("Client session max lifespan cannot exceed realm SSO session max
 # lifespan."), so the drifted client max stays under the drifted SSO max.
@@ -2385,7 +2386,7 @@ kcadm update realms/e-skylab-test \
   -s rememberMe=false \
   -s ssoSessionIdleTimeoutRememberMe=0 \
   -s ssoSessionMaxLifespanRememberMe=0 \
-  -s clientSessionIdleTimeout=1800 \
+  -s clientSessionIdleTimeout=900 \
   -s clientSessionMaxLifespan=120 \
   -s accessTokenLifespan=600 \
   -s webAuthnPolicyPasswordlessPasskeysEnabled=false \
@@ -2442,8 +2443,9 @@ realm=$(kcadm get realms/e-skylab-test -c)
 json_assert "$realm" \
   '.sslRequired == "external" and .registrationAllowed == false and .resetPasswordAllowed == true and .accessCodeLifespanUserAction == 300 and .internationalizationEnabled == true and .defaultLocale == "tr" and (.supportedLocales | sort) == ["en", "tr"] and .loginTheme == "e-skylab-theme"' \
   'realm security or theme desired state differs'
-# Sessions: 30 minutes idle and 12 hours at most (NIST SP 800-63B AAL2); remember-me 7 days idle and 30 days at most; client
-# sessions inherit the SSO session (0), so a refresh token lives as long as the SSO session does.
+# Sessions: 30 minutes idle and 12 hours at most (NIST SP 800-63B-3 AAL2); remember-me 7 days idle
+# and 30 days at most; client sessions inherit the SSO session (0), so a refresh token lives as long
+# as the SSO session does.
 # Access tokens live 5 minutes: a role change reaches the person with the next token.
 json_assert "$realm" \
   '.accessTokenLifespan == 300 and .ssoSessionIdleTimeout == 1800 and .ssoSessionMaxLifespan == 43200 and .rememberMe == true and .ssoSessionIdleTimeoutRememberMe == 604800 and .ssoSessionMaxLifespanRememberMe == 2592000 and .clientSessionIdleTimeout == 0 and .clientSessionMaxLifespan == 0' \

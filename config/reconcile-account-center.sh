@@ -3187,9 +3187,10 @@ remove_groups_claim() {
 # (SessionExpirationUtils), so a panel refresh token dies 12 hours after the panel's client session
 # began, even in a 30-day remember-me session, whatever the panel's code checks. It asks for no
 # credential: while the SSO session lives, a silent panel login starts a new client session (another
-# 12 hours); re-authentication is the panel's max_age (43200 too). 43200 is the realm's ssoSessionMaxLifespan in
-# config/account-center-realm.json: Keycloak refuses a client max above the realm's SSO max (the
-# remember-me max when remember-me is on), so lowering that one means lowering this one. A PUT that
+# 12 hours); re-authentication is the panel's max_age (43200 too). 43200 is the realm's
+# ssoSessionMaxLifespan in config/account-center-realm.json, kept equal on purpose: Keycloak refuses
+# a client max above the realm's SSO max (the remember-me max when remember-me is on), so lowering
+# that one with remember-me off means lowering this one. A PUT that
 # carries "attributes" writes only the attributes it names; the client's other attributes stay.
 #
 # A missing client is skipped with a warning. A public one fails the run before anything is written

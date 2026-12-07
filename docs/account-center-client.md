@@ -96,7 +96,7 @@ anlayana kadar açılmaz. Harness: JUnit (`SkyGroupOverageMapperTest`) ve `tests
 Realm oturumu, giriş ayarları ve tema `config/account-center-realm.json`
 (`editUsernameAllowed=false`, `loginWithEmailAllowed=true`,
 `duplicateEmailsAllowed=false`; SSO oturumu 30 dakika hareketsizlikte, en geç 12 saatte
-biter, NIST SP 800-63B AAL2: `ssoSessionIdleTimeout=1800`, `ssoSessionMaxLifespan=43200`; "Beni hatırla"
+biter (NIST SP 800-63B-3 AAL2 süreleri): `ssoSessionIdleTimeout=1800`, `ssoSessionMaxLifespan=43200`; "Beni hatırla"
 açık, o oturum 7 gün hareketsizlikte, en geç 30 günde biter:
 `rememberMe=true`, `ssoSessionIdleTimeoutRememberMe=604800`,
 `ssoSessionMaxLifespanRememberMe=2592000`; istemci oturumu SSO oturumundan miras

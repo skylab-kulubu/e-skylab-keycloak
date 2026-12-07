@@ -1,6 +1,7 @@
 <#-- "Birincil e-postanı değiştir" (required action sky-club-primary) for a login theme without its own
      page; the SKY LAB login theme draws it in its own design. The texts are this extension's messages
-     (theme-resources/messages). There is no skip, and the club address is never on the page. The
+     (theme-resources/messages). There is no skip, and the club address is never on the page; the way out is
+     another account (Keycloak's restart of the flow ends this sign-in). The
      choices are a form of their own, so Enter in the address field sends the code (the first submit
      button of the field's form) and never chooses an address. -->
 <#import "template.ftl" as layout>
@@ -55,5 +56,10 @@
                 </div>
             </#if>
         </form>
+        <#if url.loginRestartFlowUrl??>
+            <div id="sky-club-primary-other-account-wrapper" class="${properties.kcFormOptionsWrapperClass!}">
+                <a id="sky-club-primary-other-account" href="${url.loginRestartFlowUrl}">${msg("clubPrimaryOtherAccount")}</a>
+            </div>
+        </#if>
     </#if>
 </@layout.registrationLayout>

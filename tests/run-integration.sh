@@ -23,15 +23,20 @@ ADMIN_CONFIG=/tmp/integration-kcadm.config
 #                   Privileged roles, group overage mapper
 #   roles-noop      (core-erasure fixture, operator state without core's service roles) core
 #                   service roles, exchange claims, no-op reconciliation, identity guardrails, the
-#                   whole reconciliation's dry run, the reconciliation session's byte equality
-#   login           (core-erasure fixture, operator state) OIDC/PAR basics, K4 sign-in by e-mail,
-#                   the K4 reconciler's refusal and interrupted swap, re-authentication forwarded
-#                   to Microsoft (PR #89)
-#   login-rollback  (core-erasure fixture, operator state, the K4 person) OIDC/PAR basics, the K4
-#                   and K4b reconciler rollback, forward again and no-op
+#                   whole reconciliation's dry run
+#   login           (core-erasure fixture, operator state) the reconciliation session's byte
+#                   equality, its dry-run half; OIDC/PAR basics, K4 sign-in by e-mail, the K4
+#                   reconciler's refusal and interrupted swap, re-authentication forwarded to
+#                   Microsoft (PR #89)
+#   login-rollback  (core-erasure fixture, operator state, the K4 person) the reconciliation
+#                   session's byte equality, its real-run half; OIDC/PAR basics, the K4 and K4b
+#                   reconciler rollback, forward again and no-op
 #   spi             (core-erasure fixture, operator state) OIDC/PAR basics, web handoff, browser
 #                   login and token contracts, Chromium, passkey cleanup, K5, K4b, Club e-mail,
 #                   the sky-club-email provider, sky-account SPI, passkey ceremonies
+# The session's byte equality is a roles-noop stage in the full run; its runs with a JVM per call
+# take about 5.5 minutes each, so CI makes one half in each of the two shortest groups (balance:
+# roles-noop took 23 of a full run's critical 27 minutes with them, login 9).
 # Every group ends with the RabbitMQ provider contract. tests/check-fresh-runner.sh keeps this
 # list and the CI matrix equal; release.yml reads its matrix from this line, and its package job
 # requires a passed run of every group listed here.
@@ -887,12 +892,20 @@ stage_v2_reconcile_check() {
 # run that repairs them, each from the same drifts, and the two real runs leave the same realm (ids
 # aside). Every other reconciliation of the harness runs with the session too (the compose default,
 # required). The times are the before and after of the change.
+# PART... is check (the dry runs), apply (the real runs, the realm they leave, the lost session) or
+# both: the full run makes both on one realm, CI one half a group (check, then a reconciliation that
+# repairs the drifts the dry runs leave, so the group's later stages find a reconciled realm).
 stage_reconcile_session_parity() {
-  CURRENT_STAGE='reconciliation session: the same bytes, status and writes as a JVM per call'
-  local dir="$TEST_STATE_DIR/session-parity" check
+  CURRENT_STAGE="reconciliation session: the same bytes, status and writes as a JVM per call ($*)"
+  local dir="$TEST_STATE_DIR/session-parity" check parts=" $* "
   mkdir -p "$dir"
   reconcile_session_parity_drift
   for check in true false; do
+    if [[ $check == true ]]; then
+      [[ $parts == *' check '* ]] || continue
+    else
+      [[ $parts == *' apply '* ]] || continue
+    fi
     reconcile_session_run off "$check" "$dir/check-$check-off.log"
     # The dry runs leave the drifts; the real run with a JVM per call repaired them.
     if [[ $check == false ]]; then
@@ -908,8 +921,17 @@ stage_reconcile_session_parity() {
       || { cat "$dir/check-$check-off.log" >&2; fail "the reconciliation (KEYCLOAK_RECONCILE_CHECK=$check) of the drifted realm failed"; }
   done
   # The dry run named the drifts and the real run repaired them, so the runs compared are whole ones.
-  [[ $(grep -Ec '^\[reconcile\] would kcadm ' "$dir/check-true-off.log") -ge 4 ]] \
-    || { cat "$dir/check-true-off.log" >&2; fail 'the dry run of the drifted realm did not withhold the four repairs'; }
+  if [[ $parts == *' check '* ]]; then
+    [[ $(grep -Ec '^\[reconcile\] would kcadm ' "$dir/check-true-off.log") -ge 4 ]] \
+      || { cat "$dir/check-true-off.log" >&2; fail 'the dry run of the drifted realm did not withhold the four repairs'; }
+  fi
+  if [[ $parts != *' apply '* ]]; then
+    reconcile_session_run required false "$dir/repair.log"
+    [[ $(tail -n 1 "$dir/repair.log") == 'exit 0' ]] \
+      || { cat "$dir/repair.log" >&2; fail 'the reconciliation after the dry runs did not repair their drifts'; }
+    reconcile_session_parity_repaired || { cat "$dir/repair.log" >&2; fail 'the reconciliation after the dry runs left a drift'; }
+    return 0
+  fi
   grep -Fq '[reconcile] realm session, login and theme settings: updated (ssoSessionIdleTimeout)' "$dir/check-false-off.log" \
     || { cat "$dir/check-false-off.log" >&2; fail 'the real run did not repair the realm setting'; }
   grep -Eq '^\[reconcile\] pruned protocol mappers from scope [0-9a-f-]+: harness-extra$' "$dir/check-false-off.log" \
@@ -955,6 +977,21 @@ reconcile_session_parity_drift() {
     | jq -r '.[] | select(.name == "sky_embed") | .id')
   [[ -n $mapper_uuid ]] || fail 'the sky_embed mapper of account-center-core-claims is missing before the drift'
   kcadm delete "client-scopes/$scope_uuid/protocol-mappers/models/$mapper_uuid" -r "$V2_REALM" >/dev/null
+}
+
+# The four drifts are gone (the check half's repair, which has no run with a JVM per call to compare
+# with): the realm setting, the scope attribute, the extra mapper and the deleted one.
+reconcile_session_parity_repaired() {
+  local scope_uuid=""
+  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 7200 ]] || return 1
+  scope_uuid=$(v2_scope_uuid account-center-account-api)
+  kcadm get "client-scopes/$scope_uuid" -r "$V2_REALM" -c \
+    | jq -e '.attributes."include.in.token.scope" == "false"' >/dev/null || return 1
+  kcadm get "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" -c \
+    | jq -e 'all(.[]; .name != "harness-extra")' >/dev/null || return 1
+  scope_uuid=$(v2_scope_uuid account-center-core-claims)
+  kcadm get "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" -c \
+    | jq -e 'any(.[]; .name == "sky_embed")' >/dev/null
 }
 
 # What the drifts touch after a real run, ids aside (the run creates sky_embed anew): the realm and
@@ -1846,11 +1883,99 @@ stage_rabbitmq_unavailable_broker() {
   printf '    broker stopped: 3 events waited in the outbox and all arrived once it was back\n'
 }
 
+# keycloak-to-rabbit 3.6.1: a catalog event that cannot be written to the outbox fails its request
+# (a server error) and rolls the change back. Keycloak's event builders swallow what a listener
+# throws, and a transaction marked rollback-only is rolled back silently at the end of the request,
+# so before 3.6.1 the client got its 2xx for a change that did not happen. Tested on both ends of a
+# request: the Admin API's user update commits in its resource, a group membership when Keycloak
+# closes the request's session. The INSERT fails on a CHECK constraint that no new row passes.
+
+# rabbit_admin_status METHOD PATH [BODY]: the HTTP status of an Admin API request in e-skylab-test.
+rabbit_admin_status() {
+  local data=()
+  [[ -n ${3:-} ]] && data=(--data "$3")
+  kcadm_rest_token || fail "no master token for $1 $2"
+  curl --silent --show-error --output /dev/null --write-out '%{http_code}' -X "$1" \
+    --header "@$KCADM_REST_DIR/header" --header 'content-type: application/json' ${data[@]+"${data[@]}"} \
+    "$KCADM_REST_URL/admin/realms/e-skylab-test/$2"
+}
+
+# rabbit_write_failures: keycloak_to_rabbitmq_outbox_write_failures_total, as an integer.
+rabbit_write_failures() {
+  rabbit_metrics | awk '$1 == "keycloak_to_rabbitmq_outbox_write_failures_total" { printf "%d\n", $2; found = 1 }
+    END { exit !found }'
+}
+
+stage_rabbitmq_outbox_write_failure() {
+  CURRENT_STAGE='RabbitMQ provider: a failed outbox write fails the request and rolls the change back'
+  local user_uuid group_uuid first_name body status failures_before failures_after groups arrived
+  user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
+  [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
+  first_name=$(kcadm get "users/$user_uuid" -r e-skylab-test -c | jq -r '.firstName // ""')
+  # GROUP CREATE is not a catalog event: the group is made before the outbox fails.
+  group_uuid=$(kcadm create groups -r e-skylab-test -i -s name=rabbitmq-write-failure)
+  failures_before=$(rabbit_write_failures) \
+    || fail 'Keycloak metrics do not show keycloak_to_rabbitmq_outbox_write_failures_total'
+  # A queue of its own takes the realm's admin events (the broker restart of the stage before took
+  # the non-durable contract queues, and the fixture's keycloak.events has no alternate exchange):
+  # the events of the requests that succeed arrive, none of the failed ones.
+  rabbit_api -X PUT -H 'content-type: application/json' -d '{"durable":false,"auto_delete":false,"arguments":{}}' \
+    http://localhost:15673/api/queues/%2F/keycloak-write-failure-test >/dev/null
+  rabbit_api -X POST -H 'content-type: application/json' \
+    -d '{"routing_key":"KK.EVENT.ADMIN.e-skylab-test.#","arguments":{}}' \
+    http://localhost:15673/api/bindings/%2F/e/keycloak.events/q/keycloak-write-failure-test >/dev/null
+
+  "${COMPOSE[@]}" exec -T postgres psql -U keycloak -d keycloak -qtAc \
+    'ALTER TABLE sky_event_outbox ADD CONSTRAINT sky_event_outbox_write_failure_test CHECK (false) NOT VALID' >/dev/null \
+    || fail 'the outbox could not be made to refuse new rows'
+
+  body=$(kcadm get "users/$user_uuid" -r e-skylab-test -c | jq -c '{username, email, firstName: "WriteFailure", lastName, enabled, emailVerified}')
+  status=$(rabbit_admin_status PUT "users/$user_uuid" "$body")
+  [[ $status == 5* ]] || fail "a user update whose event could not be written to the outbox answered HTTP $status (expected a server error)"
+  [[ $(kcadm get "users/$user_uuid" -r e-skylab-test -c | jq -r '.firstName // ""') == "$first_name" ]] \
+    || fail 'a user update whose event could not be written to the outbox was committed'
+  printf '    user update (committed in its resource): HTTP %s, the change rolled back\n' "$status"
+
+  status=$(rabbit_admin_status PUT "users/$user_uuid/groups/$group_uuid")
+  [[ $status == 5* ]] || fail "a group membership whose event could not be written to the outbox answered HTTP $status (expected a server error)"
+  groups=$(kcadm get "users/$user_uuid/groups" -r e-skylab-test -c)
+  if jq -e --arg group "$group_uuid" 'any(.[]; .id == $group)' <<<"$groups" >/dev/null; then
+    fail 'a group membership whose event could not be written to the outbox was committed'
+  fi
+  printf '    group membership (committed when the session closes): HTTP %s, the change rolled back\n' "$status"
+
+  failures_after=$(rabbit_write_failures) || fail 'Keycloak metrics did not answer'
+  ((failures_after >= failures_before + 2)) \
+    || fail "keycloak_to_rabbitmq_outbox_write_failures_total went from $failures_before to $failures_after (expected 2 more)"
+  "${COMPOSE[@]}" logs --no-color keycloak 2>&1 \
+    | grep -F 'could not write event KK.EVENT.ADMIN.e-skylab-test.SUCCESS.USER.UPDATE to the outbox' \
+    | grep -F 'its transaction is rolled back and the request fails' >/dev/null \
+    || fail 'Keycloak did not log the failed outbox write of the user update'
+
+  "${COMPOSE[@]}" exec -T postgres psql -U keycloak -d keycloak -qtAc \
+    'ALTER TABLE sky_event_outbox DROP CONSTRAINT sky_event_outbox_write_failure_test' >/dev/null \
+    || fail 'the outbox test constraint could not be dropped'
+  status=$(rabbit_admin_status PUT "users/$user_uuid/groups/$group_uuid")
+  [[ $status == 204 ]] || fail "a group membership answered HTTP $status once the outbox took rows again"
+  kcadm delete "groups/$group_uuid" -r e-skylab-test
+  rabbit_outbox_drained 60 || fail "the outbox did not drain after the write failure test ($(rabbit_outbox_rows) rows)"
+  arrived=$(rabbit_api -X POST -H 'content-type: application/json' \
+    -d '{"count":100,"ackmode":"ack_requeue_false","encoding":"auto"}' \
+    http://localhost:15673/api/queues/%2F/keycloak-write-failure-test/get | jq -r '.[].routing_key' | sort)
+  rabbit_api -X DELETE http://localhost:15673/api/queues/%2F/keycloak-write-failure-test >/dev/null
+  # One membership (the request that succeeded), no user update (the one that failed).
+  [[ $(grep -cxF 'KK.EVENT.ADMIN.e-skylab-test.SUCCESS.GROUP_MEMBERSHIP.CREATE' <<<"$arrived") == 1 ]] \
+    && ! grep -qxF 'KK.EVENT.ADMIN.e-skylab-test.SUCCESS.USER.UPDATE' <<<"$arrived" \
+    || fail "the broker got other than one membership and no user update: $(tr '\n' ' ' <<<"$arrived")"
+  printf '    outbox writable again: the membership committed, the outbox drained; the broker got its event and none of the failed requests\n'
+}
+
 # The end of every run: of a group that stops before the last stage of the full run, of the spi
 # group and of the full run.
 finish_group() {
   stage_rabbitmq_provider_contract
   stage_rabbitmq_unavailable_broker
+  stage_rabbitmq_outbox_write_failure
   if [[ $INTEGRATION_GROUP == all ]]; then
     printf 'Keycloak 26.7.4 Account Center integration contract passed.\n'
   else
@@ -2363,7 +2488,7 @@ skyapp_scope_count=$(kcadm get client-scopes -r e-skylab-test -c \
 [[ $skyapp_scope_count == 1 ]] || fail "skyapp audience scope is missing or duplicated"
 
 built_in_scope_after=$(kcadm get client-scopes -r e-skylab-test -c \
-  | jq -c '[.[] | select(.name != "account-center-account-api" and .name != "account-center-core-claims" and .name != "skyapp-account-center-audience" and .name != "skyforms-forms-audience" and .name != "skyforms-groups" and .name != "skyforms-core-audience" and .name != "skyapp-core-audience" and .name != "frontend-main-core-audience" and .name != "frontend-arge-core-audience" and .name != "skycms-audience" and .name != "skynotify-api-audience" and .name != "skymail-api-audience" and .name != "admin-panel-api-audience" and .name != "api-docs-api-audience" and .name != "api-docs-groups") | {id, name}] | sort_by(.id)')
+  | jq -c '[.[] | select(.name != "account-center-account-api" and .name != "account-center-core-claims" and .name != "skyapp-account-center-audience" and .name != "skyforms-forms-audience" and .name != "skyforms-groups" and .name != "skyforms-core-audience" and .name != "skyapp-core-audience" and .name != "frontend-main-core-audience" and .name != "frontend-arge-core-audience" and .name != "skycms-audience" and .name != "skynotify-api-audience" and .name != "skynotify-core-audience" and .name != "skymail-api-audience" and .name != "skymail-core-audience" and .name != "admin-panel-api-audience" and .name != "api-docs-api-audience" and .name != "api-docs-groups") | {id, name}] | sort_by(.id)')
 [[ $built_in_scope_after == "$built_in_scope_snapshot" ]] \
   || fail "a built-in client scope id or name was mutated"
 
@@ -2565,7 +2690,8 @@ if group_runs roles-noop; then
   stage_v2_reconcile_noop
   # Right after the no-op run: the realm is reconciled, so the dry run must withhold nothing.
   stage_v2_reconcile_check
-  stage_reconcile_session_parity
+  # CI makes this stage in the login groups, one half each (the list of groups at the top).
+  [[ $INTEGRATION_GROUP != all ]] || stage_reconcile_session_parity check apply
   stage_event_retention_after_noop_reconciliation
   stage_reset_choose_user_after_noop_reconciliation
   stage_v2_identity_guardrails
@@ -2573,6 +2699,14 @@ elif group_runs login login-rollback spi; then
   # The later reconciliations of these groups (K4's no-op runs among them) must find what the
   # operator stages above leave; without it they would warn about unseeded roles.
   setup_operator_state
+fi
+
+# The reconciliation session's byte equality, a roles-noop stage of the full run (above): CI makes
+# one half in each login group, before their own stages (the order of the full run).
+if [[ $INTEGRATION_GROUP == login ]]; then
+  stage_reconcile_session_parity check
+elif [[ $INTEGRATION_GROUP == login-rollback ]]; then
+  stage_reconcile_session_parity apply
 fi
 
 if group_runs erasure; then

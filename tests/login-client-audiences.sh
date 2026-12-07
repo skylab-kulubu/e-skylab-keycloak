@@ -18,6 +18,9 @@
 #   frontend-arge -> frontend-arge-core-audience (core-audience, aud += core; arge's CMS
 #                    uploads go to core /v1/media with the editor's token after the move to
 #                    inscribed, ADR-0056)
+#   skynotify     -> skynotify-core-audience     (core-audience, aud += core; the SkyNotify UI's BFF
+#                    calls core's GET /v1/users/me/shell with the person's token; made by the
+#                    reconciler; skymail gets skymail-core-audience the same way, tests/skymail-client.sh)
 # The fixture realm has skyforms but neither site client, like the sandbox realm: the first
 # reconciliation must skip both with a warning. skyforms gets the scope the way
 # the Admin Console made it in production, so the first reconciliation must adopt it in place.
@@ -101,6 +104,8 @@ stage_login_audiences_after_first_reconciliation() {
     || fail 'the first reconciliation did not narrow the skynotify client'
   grep -Fq '[reconcile] client scope skynotify-api-audience: created' "$log" \
     || fail 'the first reconciliation did not make the SkyNotify audience scope'
+  grep -Fq '[reconcile] client scope skynotify-core-audience: created' "$log" \
+    || fail 'the first reconciliation did not make the SkyNotify core audience scope'
   grep -Fq "[reconcile] client scope $LCA_SKYFORMS_CORE_SCOPE: created" "$log" \
     || fail 'the first reconciliation did not make the skyforms core audience scope'
   grep -Fq "[reconcile] client scope $LCA_SKYAPP_CORE_SCOPE: created" "$log" \
@@ -317,8 +322,10 @@ stage_login_audiences_after_second_reconciliation() {
   done
   lca_login skynotify "$LCA_SKYNOTIFY_REDIRECT" '' "$AP_USER" "$AP_PASSWORD" 'openid email profile'
   json_assert "$LCA_ACCESS_PAYLOAD" \
-    '(.aud | if type == "array" then . else [.] end) == ["skynotify"] and .resource_access == {"skynotify": {"roles": ["skynotify:access"]}} and (has("realm_access") | not) and (has("groups") | not)' \
-    'the skynotify token is not narrowed to aud skynotify and its own roles without groups'
+    '((.aud | if type == "array" then . else [.] end) | sort) == ["core", "skynotify"] and .resource_access == {"skynotify": {"roles": ["skynotify:access"]}} and (has("realm_access") | not) and (has("groups") | not)' \
+    'the skynotify token is not narrowed to aud skynotify and core (GET /v1/users/me/shell) and its own roles without groups'
+  json_assert "$LCA_ID_PAYLOAD" '((.aud | if type == "array" then . else [.] end) | index("core")) == null' \
+    'the skynotify ID token names core'
 
   # The in-app inbox (iletisim-servisi 04 and 08): a person's sky-app access token names skynotify beside
   # account-center (skynotify-api-audience, a default scope of skyapp), carries no client_id (SkyNotify's person

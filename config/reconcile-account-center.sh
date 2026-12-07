@@ -221,6 +221,13 @@ SKYFORMS_CORE_SCOPE_NAME=skyforms-core-audience
 # audience.
 SKYCMS_SCOPE_NAME=skycms-audience
 SKYNOTIFY_SCOPE_NAME=skynotify-api-audience
+# The SkyNotify UI calls core with the person's own skynotify token (GET /v1/users/me/shell: the app
+# launcher and the profile photo; sky_lab_genel urun-gecisi 2026-12-06), and core wants aud core on
+# every Bearer. skynotify is a public client (PKCE) whose token reaches the browser: with aud core it
+# is in sky-app's risk class (a person's token that core accepts, held on the device). skynotify's full scope is off, so audience-resolve never adds core: a fixed Audience
+# mapper in its own scope, as the admin panel's core-audience. Not in skynotify-api-audience, which
+# skyapp shares (reconcile_skyapp_audience).
+SKYNOTIFY_CORE_SCOPE_NAME=skynotify-core-audience
 # The SkyNotify UI's addresses (e-skylab ADR-0090; Yusuf, 2026-11-24): notify.yildizskylab.com,
 # sandbox-notify. in the sandbox realm, where local development (next dev on http://localhost:3000)
 # also signs in; production has no localhost. The old iletisim. and mail. names are not kept, not
@@ -263,7 +270,7 @@ check_ui_origins KEYCLOAK_SKYNOTIFY_UI_ORIGINS ${SKYNOTIFY_UI_ORIGINS[@]+"${SKYN
 # is exchanged and the tokens refreshed with the client secret on the UI's server, PKCE (S256) on top;
 # the browser never holds a token. The same client is skymail-backend's API audience (its
 # KEYCLOAK_CLIENT_ID): the backend takes a token only when aud names skymail and reads the roles of
-# resource_access.skymail (skymail:use, skymail:manage, skymail:read). Addresses as SkyNotify's:
+# resource_access.skymail (skymail:use, skymail:manage, skymail:read, skymail:addresses). Addresses as SkyNotify's:
 # mail.yildizskylab.com, sandbox-mail. and local development's http://localhost:3000 in the sandbox
 # realm; KEYCLOAK_SKYMAIL_UI_ORIGINS overrides the list (the first origin is rootUrl and baseUrl).
 # skymail-service is SkyMail's service account (client credentials only): the new mail notification
@@ -276,6 +283,9 @@ check_ui_origins KEYCLOAK_SKYNOTIFY_UI_ORIGINS ${SKYNOTIFY_UI_ORIGINS[@]+"${SKYN
 # SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). See reconcile_skymail_exchange_worker_client.
 SKYMAIL_CLIENT_ID=skymail
 SKYMAIL_SCOPE_NAME=skymail-api-audience
+# SkyMail's BFF calls core with the person's own skymail token (GET /v1/users/me/shell, as SkyNotify's
+# above): its own scope with one Audience mapper naming core.
+SKYMAIL_CORE_SCOPE_NAME=skymail-core-audience
 SKYMAIL_SERVICE_CLIENT_ID=skymail-service
 SKYMAIL_EXCHANGE_WORKER_CLIENT_ID=skymail-exchange-worker
 if [[ $TARGET_REALM == e-skylab-sandbox ]]; then
@@ -2939,7 +2949,9 @@ ensure_default_audience_scope() {
 #   skynotify (the SkyNotify UI) calls SkyNotify only, which verifies the access token locally
 #     against the realm's keys (no userinfo) and reads from it the client's own roles
 #     (resource_access.skynotify), sub, name and e-mail, and no groups (mailing lists read groups
-#     with SkyNotify's own service account).
+#     with SkyNotify's own service account); since 2026-12-06 the UI also calls core's
+#     GET /v1/users/me/shell with the person's token (aud core, no core role:
+#     skynotify-core-audience).
 # The contract per client: the API audiences come from hardcoded Audience mappers in default scopes
 # (a person without a role of the API keeps them; audience-resolve adds nothing once the full scope
 # is off, and production's skycms reached the sites' tokens only through it), no realm role and no
@@ -2961,7 +2973,8 @@ reconcile_login_clients() {
     "$FRONTEND_ARGE_SCOPE_NAME=$CONFIG_DIR/frontend-arge-core-audience-mappers.json" \
     "$SKYCMS_SCOPE_NAME=$CONFIG_DIR/skycms-audience-mappers.json"
   reconcile_narrowed_login_client "$SKYNOTIFY_CLIENT_ID" drop-groups \
-    "$SKYNOTIFY_SCOPE_NAME=$CONFIG_DIR/skynotify-api-audience-mappers.json"
+    "$SKYNOTIFY_SCOPE_NAME=$CONFIG_DIR/skynotify-api-audience-mappers.json" \
+    "$SKYNOTIFY_CORE_SCOPE_NAME=$CONFIG_DIR/skynotify-core-audience-mappers.json"
   reconcile_skynotify_client_addresses
 }
 
@@ -3953,7 +3966,7 @@ SKYMAIL_SERVICE_ROLE_DEFINITIONS=(
 # skynotify reach skymail-service: no second audience mapper. Granted by the operator's service-roles
 # step, or by the skymail step in one call. Service accounts only (services): a person, a group, a
 # composite or the default role holding it is reported. Never a Privileged role: no group seeding, no
-# panel assignment (SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS stays the three people's roles). Left alone,
+# panel assignment (SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS stays the people's roles). Left alone,
 # like every SkyMail step, while SkyNotify's old names are in the realm (skymail_name_free).
 SKYMAIL_API_SERVICE_ROLE_DEFINITIONS=(
   "skymail:exchange|$SKYMAIL_EXCHANGE_WORKER_CLIENT_ID|services|SkyMail: Exchange işçisi canlı bir Exchange komutunun kaydını okur (GET /v1/exchange-commands/{id}; uygulama izni, ADR 0101, ADR 0104). Yalnız skymail-exchange-worker servis hesabı; kişi ya da grup almaz."
@@ -4525,16 +4538,22 @@ ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS=(
 #   skymail:read    DK: reads everything and writes nothing (ADR-0077's general rule, no exception):
 #                   every YK member's own view and the Team inbox; skymail-backend refuses DK on every
 #                   write route and records each opening. config/dk-read-only.sh counts it a reading
-#                   role, the other two write roles.
-# ADMIN gets none: the mailbox is the club's, run by YK (ADR 0100); ADMIN is the platform's
-# administrator. No /ROLLER leaf either: the holders are the two roots (ADR-0076 K4), as for core's
-# News roles; a person outside them would get a leaf only by a decision of its own. SkyMail's roles,
+#                   role, the others write roles.
+#   skymail:addresses  ADMIN and YK: the club addresses alone (Adres ver, take back, release, the
+#                   release question, the Exchange steps, a leaver's mail to a successor), no mail: not
+#                   the Team inbox, nobody's own view (Yusuf, 2026-12-06; as Exchange Online's recipient
+#                   management and mailbox access are separate permissions). A write role.
+# ADMIN gets no mail role: the mailbox is the club's, run by YK (ADR 0100); ADMIN is the platform's
+# administrator and manages the addresses alone. No /ROLLER leaf either: the holders are the roots
+# (ADR-0076 K4), as for core's News roles; a person outside them would get a leaf only by a decision of
+# its own. SkyMail's roles,
 # made here (their descriptions) whenever the client exists; skymail_name_free keeps SkyNotify's old
 # client of the same name out of it.
 SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS=(
   'skymail:use|YK|SkyMail: kendi kulüp adresinin postaları, Benim postalarım (ADR 0100)'
   'skymail:manage|YK|SkyMail: info@ ve sahipsiz posta (ekip kutusu), kulüp adresleri (ADR 0100)'
   'skymail:read|DK|SkyMail: her şeyi salt okur görür, hiçbir şey yazmaz (DK; ADR 0100, ADR-0077)'
+  'skymail:addresses|ADMIN YK|SkyMail: kulüp adreslerini yönetir (Adres ver, geri al, bırak, devret); posta okumaz (ADR 0100)'
 )
 
 # reconcile_privileged_app_roles CLIENT_ID LABEL OWNER DEFINITIONS SECTION [ADDITIONS]: the Privileged
@@ -5176,10 +5195,10 @@ JSON
 # than turn SkyNotify's old login client into SkyMail's. skymail_name_free: 0 free, 1 taken (warned),
 # 2 a read failed.
 SKYMAIL_OLD_CLIENT_IDS=(skymail-backend skymail-seed)
-# Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the three
+# Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the four
 # Privileged roles and skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). When SkyMail's erase role
 # skymail:account:erase (core-erasure's, ortak-kutu ticket 20) is made on skymail, it joins this list too.
-SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:exchange)
+SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:addresses skymail:exchange)
 SKYMAIL_NAME_STATE=''
 skymail_name_free() {
   local old uuid roles role taken=''
@@ -5232,6 +5251,9 @@ skymail_name_free() {
 #   - aud skymail for everyone from its own default scope skymail-api-audience (one Audience mapper,
 #     access token and introspection only; config/skymail-api-audience-mappers.json): skymail-backend
 #     refuses any token whose aud does not name skymail;
+#   - aud core for everyone from its default scope skymail-core-audience (the same shape;
+#     config/skymail-core-audience-mappers.json): the BFF calls core's GET /v1/users/me/shell with the
+#     person's token; skymail-backend checks that aud names skymail, not that it names skymail alone;
 #   - no groups claim (skymail-backend reads none; YK's members come from core): every scope writing
 #     it is detached from skymail alone and a mapper of skymail writing it is deleted;
 #   - the default scopes SKYMAIL_LOGIN_SCOPES kept: basic (sub), roles (resource_access) and profile
@@ -5299,7 +5321,8 @@ reconcile_skymail_client() {
 JSON
   apply_fields_if_changed "client $client_id" "$desired_file" "clients/$client_uuid" -r "$TARGET_REALM"
   narrow_login_client "$client_id" "$client_uuid" drop-groups \
-    "$SKYMAIL_SCOPE_NAME=$CONFIG_DIR/skymail-api-audience-mappers.json"
+    "$SKYMAIL_SCOPE_NAME=$CONFIG_DIR/skymail-api-audience-mappers.json" \
+    "$SKYMAIL_CORE_SCOPE_NAME=$CONFIG_DIR/skymail-core-audience-mappers.json"
   ensure_login_client_default_scopes "$client_id" "$client_uuid" "${SKYMAIL_LOGIN_SCOPES[@]}"
   reconcile_ui_client_addresses "$client_id" "$client_uuid" SKYMAIL_UI_ORIGINS
 }

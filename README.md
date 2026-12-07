@@ -134,7 +134,7 @@ flowchart LR
 | Kimlik sunucusu | Keycloak, PostgreSQL için optimize imaj (`kc.sh build`) | 26.7.4, digest ile sabit (`Dockerfile`) |
 | Özellikler | `account-api:v1`, `account:v3`, `par:v1`, `passkeys:v1`, `web-authn:v1` | `Dockerfile` `KC_FEATURES` |
 | Uzantılar | SKY LAB SPI (`spi/`) | 1.31.0, Java 21 (`spi/pom.xml`) |
-| Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.6.0, Java 21 (`rabbitmq-provider/pom.xml`) |
+| Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.6.1, Java 21 (`rabbitmq-provider/pom.xml`) |
 | Giriş teması | Keycloakify + React, `@skylab-kulubu/skylcn-ui` token'ları | tema 2.0.1, Keycloakify 11.16.0, React 19.2.3 (`theme/package.json`) |
 | Derleme | Maven (Temurin 21), Node.js | 3.9.11, 22.22.1 (`Dockerfile`) |
 | Veritabanı | PostgreSQL | production: ortak PostgreSQL 18; CI: 17.6 |
@@ -159,7 +159,7 @@ flowchart LR
 ├── tests/                        # entegrasyon harness'i, sözleşme betikleri, fixture realm
 ├── scripts/                      # setup-production-webhook.sh
 ├── docs/                         # ayrıntılı belgeler
-└── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, release.yml
+└── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, release.yml, surum.yml, pr.yml, tarama.yml
 ```
 
 | Parça | Sorumluluğu |
@@ -291,7 +291,8 @@ Ayrıntı ve doğrulama sırası: [docs/development-and-ci.md](docs/development-
   kez tam test edilmez. Tek zorunlu kontrol `gate`'tir.
 - `full-ci.yml`: `full-ci` etiketli PR'da dalın başında tam koşu başlatır.
 - `integration-all.yml`: bütün aşamaları tek Keycloak'ta, haftada bir (pazartesi 03:17 UTC) ve elle.
-- `release.yml`: `production` dalı ve `v*` etiketleri; derlemez, CI'da test edilmiş aynı imajı yayımlar.
+- `release.yml`: `production` dalı; derlemez, CI'da test edilmiş aynı imajı yayımlar (`production`, `sha-<40>`, `sha-<7>`).
+- `surum.yml`: yayımlanan GitHub Release `vX.Y.Z` aynı imaja `vX.Y.Z`, `vX.Y`, `vX`, `latest` ekler; derlemez (ADR 0103). `pr.yml`: PR başlığı Conventional Commits. `tarama.yml`: haftalık Trivy taraması.
 - Dependabot bağımlılık güncellemelerini açar (`.github/dependabot.yml`).
 
 Ayrıntı: [docs/development-and-ci.md](docs/development-and-ci.md).

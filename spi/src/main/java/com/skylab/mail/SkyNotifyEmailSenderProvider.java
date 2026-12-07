@@ -1,5 +1,6 @@
 package com.skylab.mail;
 
+import com.skylab.account.ClubPrimaryChange;
 import org.jboss.logging.Logger;
 import org.keycloak.email.EmailException;
 import org.keycloak.email.EmailSenderProvider;
@@ -47,10 +48,34 @@ public final class SkyNotifyEmailSenderProvider implements EmailSenderProvider {
         this.realmIssuer = realmIssuer;
     }
 
+    /**
+     * Keycloak's mails to a person's Primary e-mail come here. A mail carrying a link (e-mail
+     * verification, an administrator's "execute actions" mail, a reset or an IdP link) is not sent
+     * when that Primary e-mail is still on the club's domain ({@link ClubPrimaryChange#due}): the
+     * address is the club's shared mailbox, and the link would let every reader of it act as the
+     * person. Nothing goes out, the caller sees a sent mail (as for a disabled person's reset), and one
+     * {@code skynotify_withheld} line records the reason and the template key only. Mails without a
+     * link (security notices) still go. The person meets the sky-club-primary page at their next
+     * sign-in; while the realm's required action is off ({@code KEYCLOAK_CLUB_PRIMARY_CHANGE} keep or
+     * off) this is the only guard.
+     */
     @Override
     public void send(Map<String, String> config, UserModel user, String subject, String textBody,
             String htmlBody) throws EmailException {
+        if (ClubPrimaryChange.due(user) && carriesLink(session.getAttribute(SkyNotifyMessage.SESSION_ATTRIBUTE))) {
+            LOG.info(withheldLine(takePendingMessage()));
+            return;
+        }
         send(config, user == null ? null : user.getEmail(), subject, textBody, htmlBody);
+    }
+
+    private static boolean carriesLink(Object pending) {
+        return pending instanceof SkyNotifyMessage message
+                && !message.variables().getOrDefault(SkyNotifyMessage.LINK, "").isBlank();
+    }
+
+    static String withheldLine(SkyNotifyMessage message) {
+        return "skynotify_withheld reason=club_domain_primary template=" + templateKey(message);
     }
 
     @Override

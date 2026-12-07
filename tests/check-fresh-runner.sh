@@ -884,6 +884,23 @@ Dir.glob(File.join(root, ".github/workflows/*.{yml,yaml}")).sort.each do |workfl
   end
 end
 
+# Every outside action and shared workflow runs at a full commit SHA (G12), in the workflows and in
+# this repository's composite actions; Dependabot moves the SHA and its # vX.Y.Z comment together.
+pinned_refs = lambda do |source, refs|
+  refs.compact.each do |ref|
+    next if ref.start_with?("./", "docker://")
+    abort "#{source} uses #{ref}: pin it to a full commit SHA" unless ref.match?(/@[0-9a-f]{40}\z/)
+  end
+end
+Dir.glob(File.join(root, ".github/workflows/*.{yml,yaml}")).sort.each do |workflow|
+  YAML.load_file(workflow, aliases: true).fetch("jobs").each do |job_name, job|
+    pinned_refs.call("#{workflow} #{job_name}", [job["uses"], *job.fetch("steps", []).map { |step| step["uses"] }])
+  end
+end
+Dir.glob(File.join(root, ".github/actions/*/action.{yml,yaml}")).sort.each do |action|
+  pinned_refs.call(action, YAML.load_file(action, aliases: true).dig("runs", "steps").to_a.map { |step| step["uses"] })
+end
+
 assert_finder(File.join(root, "tests/find-green-full-ci-run.sh"))
 assert_ci_branches(File.join(root, ".github/workflows/ci.yml"))
 assert_full_ci_label(File.join(root, ".github/workflows/ci.yml"), File.join(root, ".github/workflows/full-ci.yml"))

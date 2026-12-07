@@ -183,10 +183,24 @@ jobs:
           cache: npm
           cache-dependency-path: theme/package-lock.json
 
-      # Maven from the shared cache: keycloakify's theme jar runs mvn (.github/actions/maven-repository).
-      - uses: ./.github/actions/maven-repository
+      # Maven from the shared cache (.github/actions/maven-repository): keycloakify's theme jar runs
+      # mvn, and the image build reads the same repository as its maven-repository context.
+      - id: maven
+        uses: ./.github/actions/maven-repository
         with:
-          uses: theme
+          uses: image
+
+      - name: Resolve the providers' Maven dependencies for the image build (a new cache key only)
+        if: steps.maven.outputs.cache-hit != 'true'
+        run: |
+          mvn -B -ntp -q -f spi/pom.xml dependency:go-offline
+          mvn -B -ntp -q -f rabbitmq-provider/pom.xml dependency:go-offline
+
+      # The image build's context is this copy, taken before the theme build installs its jar into
+      # the repository: the Maven layers' cache keys include the context, and an exact cache hit
+      # gives the same bytes as the candidate job's, so the layers main cached still match.
+      - name: Copy the restored Maven repository for the image build
+        run: cp -a "$MAVEN_REPOSITORY" "$RUNNER_TEMP/maven-repository-image"
 
       - name: Build the login and landing page themes and check their contracts
         working-directory: theme
@@ -217,6 +231,7 @@ jobs:
           load: true
           platforms: linux/amd64
           tags: ${{ env.KEYCLOAK_TEST_IMAGE }}
+          build-contexts: maven-repository=${{ runner.temp }}/maven-repository-image
           # Reads the layers the integration groups cache on main; writes none.
           cache-from: type=gha
 
@@ -298,6 +313,12 @@ jobs:
           bash tests/check-version-consistency.sh
           bash tests/check-fresh-runner.sh
 
+      # The static job's Maven repository (it saves the image kind; this job only reads it).
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: image
+          save: 'false'
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Build candidate image once
@@ -308,6 +329,7 @@ jobs:
           push: false
           platforms: linux/amd64
           tags: ${{ env.KEYCLOAK_TEST_IMAGE }}
+          build-contexts: maven-repository=${{ env.MAVEN_REPOSITORY }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -347,6 +369,11 @@ jobs:
   # takes about 20-28 minutes; timeouts are about 1.5 times that. The groups do not wait for the
   # theme job: they are the longest jobs of a full run, and behind the theme job they queued after
   # the short jobs (run 39262199516: 31 minutes before the first group started).
+  # 2026-12-05, 19 full runs: roles-noop 23 minutes (median; up to 29), 12 of them the reconciliation
+  # session's byte equality (two whole reconciliations with a JVM per call, 5.5 minutes each); spi
+  # 15, erasure 13, roles 11, login and login-rollback 9. The byte equality now runs as one half in
+  # each login group (tests/run-integration.sh), so no group needs much over 15 minutes. The longest
+  # groups come first: under a full queue (the organisation's 20 concurrent jobs) they start first.
   # Full runs (as candidate); every group tests candidate's bytes and records them in a receipt
   # that release.yml requires (of a full push, schedule or manual run).
   integration-group:
@@ -358,19 +385,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - group: erasure
-            timeout: 45
-          - group: roles
-            timeout: 45
           - group: roles-noop
-            # Also the whole reconciliation's dry run (ekip-yetkileri ticket 03): about 38 minutes.
-            timeout: 55
-          - group: login
-            timeout: 45
-          - group: login-rollback
-            timeout: 45
+            # Also the whole reconciliation's dry run (ekip-yetkileri ticket 03).
+            timeout: 40
           - group: spi
-            timeout: 45
+            timeout: 40
+          - group: login-rollback
+            # With the real-run half of the session's byte equality.
+            timeout: 40
+          - group: login
+            # With the dry-run half of the session's byte equality.
+            timeout: 40
+          - group: erasure
+            timeout: 35
+          - group: roles
+            timeout: 35
     timeout-minutes: ${{ matrix.timeout }}
     env:
       KEYCLOAK_TEST_IMAGE: e-skylab-keycloak-candidate:ci

@@ -12,8 +12,12 @@ KEYCLOAK_TEST_IMAGE=account-keycloak:test bash tests/run-integration.sh
 
 Harness tek koşuda bütün aşamaları sırayla koşar (varsayılan `INTEGRATION_GROUP=all`).
 CI aynı betiği altı paralel işte koşar
-(`integration (erasure|roles|roles-noop|login|login-rollback|spi)`, sonra hepsini bekleyen
-`integration`; gruplar `theme` işini beklemez):
+(`integration (roles-noop|spi|login-rollback|login|erasure|roles)`, sonra hepsini bekleyen
+`integration`; gruplar `theme` işini beklemez; en uzunlar listede önde, kuyrukta önce koşucu
+alsınlar). Uzlaştırma oturumunun bayt eşitliği (oturumla ve çağrı başına JVM ile; çağrı başına
+JVM'li tam uzlaştırma ~5,5 dk) tam koşuda (`all`) bir `roles-noop` aşaması; CI'da yarıları en kısa
+iki grupta, kendi aşamalarından önce (`login`: kuru koşu, `login-rollback`: gerçek koşu, bıraktığı
+realm, yazarken kaybolan oturum):
 her grup kendi Keycloak'ını açar, ortak realm önekini (bootstrap, ilk uzlaştırma,
 drift, ikinci uzlaştırma) koşar, sonra kendi aşamalarını. Önceki bir grubun
 aşamalarına dayanan grup önce o aşamaların yazdığı durumu kurar (sözleşmelerini
@@ -76,7 +80,16 @@ Maven Central GitHub koşucularına 429 (Too Many Requests) döndürüyor; her �
 işler rastgele düşüyordu (2026-12-03..05 düşen işlerin çoğu). SPI'yı kullanan sözleşme işleri
 jar'ı önbellekle bir kez derleyip betiğe yolunu verir (`*_SPI_JAR`; betikler jar'ı Dockerfile'ın
 Maven imajında boş depoyla derlemez). Sağlayıcıların birim testleri her koşuda `static` işinin
-imaj derlemesinde (`mvn verify`) koşar; sözleşme işleri onları yeniden koşmaz.
+imaj derlemesinde (`mvn verify`) koşar; sözleşme işleri onları yeniden koşmaz. keycloakify `mvn`'i
+kendi boş deposuyla (`node_modules/.cache/keycloakify/.m2`) koşar; eylem
+`KEYCLOAKIFY_USE_DEFAULT_MAVEN_REPO=true` ile `~/.m2/repository`'yi kullandırır (yoksa tema her
+işte `maven-clean-plugin`'i Central'dan çekiyordu). Önbelleği yalnız `main` üstündeki koşular (push,
+gece, `main`'in elle koşusu) kaydeder; PR ve dalın elle koşusu (`full-ci` etiketi) `main`'inkini
+okur, kaydetmez. İmaj derlemesi de Central'a gitmez: `static`
+işi `image` türü önbelleği alır (yeni anahtarda sağlayıcıların `dependency:go-offline`'ı önce
+koşucuda), kopyasını Dockerfile'a `maven-repository` derleme bağlamı olarak verir; Dockerfile onu
+salt okur ikinci depo olarak okur (`maven.repo.local.tail`). `candidate` ve haftalık `all` aynı
+önbelleği yalnız okur. Bağlam verilmeyen yerel derlemede bu aşama boştur.
 
 **Test edilen baytlar terfi eder.** Tam koşuda `candidate` imajı bir kez derler, `docker save`
 ile kaydeder ve `keycloak-ci-candidate` artifact'i olarak 14 gün saklar (SHA-256'sı ve imaj
@@ -92,7 +105,16 @@ satırındaki her grubun makbuzunun bu ağacı, bu imaj kimliğini ve tarball SH
 söylediğini, tarball'ın SHA-256'sını ve yüklenen imajın kimliğini doğrular. `keycloak-package`
 aynı tarball'ı o koşudan indirir, fiziksel WebAuthn kapısını (`keycloak-production` ortamının
 değişkenleri, exact production commit'i) koşar ve tarball'ın kendisini paketler;
-`keycloak-publish` önceki gibi onu `keycloak-build`'in çıktılarına karşı doğrulayıp yayımlar.
+`keycloak-publish` önceki gibi onu `keycloak-build`'in çıktılarına karşı doğrulayıp yayımlar:
+`sha-<40>`, `production`, production commit'inin ve CI'ın test ettiği main commit'inin `sha-<7>`'si.
+`latest` ve sürüm etiketlerini (`vX.Y.Z`, `vX.Y`, `vX`) yalnız `surum.yml` ekler (ADR 0103):
+yayın sihirbazı production'da koşan özeti doğruladıktan sonra `vX.Y.Z` GitHub Release'ini açar,
+`surum.yml` e-skylab'ın ortak `surum-etiketi` iş akışıyla aynı imaja etiketleri ekler, derlemez.
+`release.yml` artık `v*` git etiketiyle koşmaz; `Extract and validate version` yalnız Dockerfile'daki
+Keycloak sürümünü (aday kaydı için) okur. `pr.yml` PR başlığını (Conventional Commits) denetler,
+`tarama.yml` `production` ve `latest`'i haftada bir Trivy ile tarar; üçü de ortak iş akışlarını tam
+commit SHA'sıyla sabitlenmiş olarak çağırır ve sır geçirmez. İmaj şimdilik yalnız linux/amd64 ve
+SBOM'suz: aday, makbuzlar ve WebAuthn kanıtı tek amd64 arşive bağlı.
 `keycloak-package` Touch ID kapısından, `keycloak-publish` GHCR girişinden hemen önce yayının
 hâlâ güncel `production` commit'ini gösterdiğini (`git ls-remote`) yeniden denetler: yeniden
 koşturulan eski bir yayın `:production`'ı ezemez. Yayınlar tek tek koşar
@@ -100,10 +122,11 @@ koşturulan eski bir yayın `:production`'ı ezemez. Yayınlar tek tek koşar
 edilmedi) `production` push'unun kendi `ci.yml` koşusu tam koşar; yeşil olunca yayın yeniden
 koşturulur (`gh run rerun <run> --failed`).
 `keycloak-package` ve `keycloak-publish` (GHCR'a itme ve Dokploy kancası) `keycloak-production`
-ortamında koşar; ortamın dağıtım politikası yalnız `production` dalını ve `v*` etiketlerini kabul
-eder. Dokploy kancası (`DOKPLOY_DEPLOY_HOOK`) bu ortamın sırrı olacak şekilde taşınır
+ortamında koşar; ortamın dağıtım politikası `production` dalını (ve eskiden kalma `v*`
+etiketlerini) kabul eder; `release.yml` artık yalnız `production` push'unda koşar. Dokploy kancası (`DOKPLOY_DEPLOY_HOOK`) bu ortamın sırrı olacak şekilde taşınır
 (`ops` sihirbazı; taşınana kadar ortam işi depo sırrını okur). `tests/check-fresh-runner.sh`
-bunu ve iş akışı düzenini (izinler açık yazılı, yalnız `keycloak-publish` paket yazar ve sır okur,
+bunu ve iş akışı düzenini (izinler açık yazılı, yalnız `keycloak-publish` ve `surum.yml`'nin `etiket` işi paket yazar, yalnız
+`keycloak-publish` sır okur, ortak iş akışı yalnız e-skylab'dan tam SHA'yla,
 `pull_request_target` yok) dürüst gerilemelere karşı denetler; güvenlik sınırı değildir: bir
 dalın kendi iş akışı bu denetimden kaçar. Sınır ortam politikası, ruleset'ler ve paketin erişim
 ayarıdır; GHCR'a itme bugün `GITHUB_TOKEN` ile yapıldığından ortama bağlı değil.

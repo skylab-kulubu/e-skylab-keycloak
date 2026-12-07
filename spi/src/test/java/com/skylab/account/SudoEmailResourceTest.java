@@ -100,6 +100,15 @@ class SudoEmailResourceTest {
         assertEquals(409, resource.sendEmailCode("{}").getStatus());
         assertFalse(SudoEmailEligibility.available(session, user));
     }
+    @Test void clubDomainPrimaryIsTheSharedMailboxAndGetsNoSudoCode() {
+        when(user.getEmail()).thenReturn("ortak@yildizskylab.com");
+        assertFalse(SudoEmailEligibility.available(session, user));
+        assertEquals(409, resource.sendEmailCode("{}").getStatus());
+        assertNull(sentCode.get());
+        when(user.getEmail()).thenReturn("ortak@mail.yildizskylab.com");
+        assertEquals(409, resource.sendEmailCode("{}").getStatus());
+        assertNull(sentCode.get());
+    }
     @Test void unverifiedOrMalformedPrimaryFailsClosed() {
         when(user.isEmailVerified()).thenReturn(false);
         assertEquals(409, resource.sendEmailCode("{}").getStatus());

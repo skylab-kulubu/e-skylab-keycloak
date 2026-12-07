@@ -39,7 +39,8 @@
 #     the sites, core and inscribed read (azp, sub, e-mail, name, flat roles, own roles, full-path
 #     groups) equal to before, for the Privileged person, a team leader and a plain member (who now
 #     also gets aud skycms); the sites' service-account tokens keep aud skycms and content:read +
-#     schema:sync; SkyNotify aud exactly skynotify, resource_access only skynotify with the same roles, no
+#     schema:sync; SkyNotify aud exactly skynotify and core (core from skynotify-core-audience: its BFF
+#     calls core's GET /v1/users/me/shell), resource_access only skynotify with the same roles, no
 #     groups, no realm_access, the same sub and scope, and Keycloak userinfo (SkyNotify's backend) still
 #     answers with sub, name and e-mail; every token is smaller;
 #   - the DK member's arge editor gate is shut after the step (the intended F15 fix), while the
@@ -523,6 +524,8 @@ for client in frontend-main frontend-arge skynotify; do
 done
 expect_line "$output" '[reconcile] client scope skynotify-api-audience: created' 'the SkyNotify audience scope was not made'
 expect_line "$output" "[reconcile] default client scope skynotify-api-audience attached to client $skynotify" 'the SkyNotify audience scope was not attached'
+expect_line "$output" '[reconcile] client scope skynotify-core-audience: created' 'the SkyNotify core audience scope was not made'
+expect_line "$output" "[reconcile] default client scope skynotify-core-audience attached to client $skynotify" 'the SkyNotify core audience scope was not attached'
 expect_line "$output" '[reconcile] groups claim of skynotify (none): updated (-default scope groups -optional scope microprofile-jwt)' \
   'the groups were not taken out of SkyNotify'"'"'s token'
 reject_line "$output" 'groups claim of frontend-' 'the sites'"'"' groups were touched'
@@ -567,8 +570,13 @@ json_assert "$(kcadm get "client-scopes/$skycms_scope/protocol-mappers/models" -
   'skycms-audience is not in the shape site-clients.sh makes'
 json_assert "$(kcadm get "clients/$main/default-client-scopes" -r "$REALM")" 'any(.[]; .name == "groups") and any(.[]; .name == "skycms-audience") and any(.[]; .name == "frontend-main-core-audience")' \
   'frontend-main lost its groups or an audience scope'
-json_assert "$(kcadm get "clients/$skynotify/default-client-scopes" -r "$REALM")" '(any(.[]; .name == "groups") | not) and any(.[]; .name == "skynotify-api-audience")' \
-  'skynotify still has the groups scope or lacks its audience scope'
+json_assert "$(kcadm get "clients/$skynotify/default-client-scopes" -r "$REALM")" '(any(.[]; .name == "groups") | not) and any(.[]; .name == "skynotify-api-audience") and any(.[]; .name == "skynotify-core-audience")' \
+  'skynotify still has the groups scope or lacks an audience scope'
+json_assert "$(kcadm get "client-scopes/$(scope_uuid skynotify-core-audience)/protocol-mappers/models" -r "$REALM")" \
+  'length == 1 and (.[0] as $m | $want[0][0] as $w | $m.name == $w.name and $m.protocolMapper == $w.protocolMapper
+     and ($w.config | to_entries | all(.value == $m.config[.key])))' \
+  'skynotify-core-audience differs from config/skynotify-core-audience-mappers.json' \
+  --slurpfile want "$REPOSITORY_ROOT/config/skynotify-core-audience-mappers.json"
 json_assert "$(kcadm get "clients/$skynotify/optional-client-scopes" -r "$REALM")" '(any(.[]; .name == "microprofile-jwt") | not)' \
   'skynotify still has microprofile-jwt'
 json_assert "$(kcadm get default-optional-client-scopes -r "$REALM")" 'any(.[]; .name == "microprofile-jwt")' \
@@ -619,8 +627,8 @@ json_assert "$(access_of "$(kept after-arge-dkmember)")" "($EDITOR_GATE | not)" 
 for key in mail-privileged mail-leader; do
   before=$(access_of "$(kept before-$key)")
   after=$(access_of "$(kept after-$key)")
-  json_assert "$after" "$AUD == [\"skynotify\"] and (has(\"realm_access\") | not) and (has(\"groups\") | not) and ((.resource_access // {}) | keys) == [\"skynotify\"]" \
-    "$key: aud is not exactly skynotify, or realm roles, groups or another client's roles remain"
+  json_assert "$after" "$AUD == [\"core\", \"skynotify\"] and (has(\"realm_access\") | not) and (has(\"groups\") | not) and ((.resource_access // {}) | keys) == [\"skynotify\"]" \
+    "$key: aud is not exactly core and skynotify, or realm roles, groups or another client's roles remain"
   [[ $(jq -c "$MAIL_VIEW" <<<"$after") == "$(jq -c "$MAIL_VIEW" <<<"$before")" ]] \
     || { jq -c "$MAIL_VIEW" <<<"$before" >&2; jq -c "$MAIL_VIEW" <<<"$after" >&2; fail "$key: a claim SkyNotify reads changed"; }
   json_assert "$(id_of "$(kept after-$key)")" '(.name | length) > 0 and (.email | length) > 0 and (has("groups") | not)' \
@@ -648,7 +656,7 @@ for pair in 'main-privileged frontend-main' 'arge-leader frontend-arge' 'mail-pr
   before=$(access_of "$(kept before-$key)")
   after=$(access_of "$refreshed")
   if [[ $client == skynotify ]]; then
-    json_assert "$after" "$AUD == [\"skynotify\"] and (has(\"groups\") | not) and (has(\"realm_access\") | not)" "$key: the refreshed token is not narrowed"
+    json_assert "$after" "$AUD == [\"core\", \"skynotify\"] and (has(\"groups\") | not) and (has(\"realm_access\") | not)" "$key: the refreshed token is not narrowed"
     [[ $(jq -c "$MAIL_VIEW" <<<"$after") == "$(jq -c "$MAIL_VIEW" <<<"$before")" ]] || fail "$key: the refresh changed a claim SkyNotify reads"
   else
     json_assert "$after" "$AUD == [\"core\", \"skycms\"] and (has(\"realm_access\") | not) and ((.resource_access // {}) | keys) == [\$c]" \
@@ -768,7 +776,7 @@ done
   || fail 'the old SkyNotify address added back by hand was not taken out'
 json_assert "$(access_of "$(tokens frontend-arge "$ARGE_CALLBACK" privileged)")" "$AUD == [\"core\", \"skycms\"] and (has(\"realm_access\") | not) and ((.resource_access // {}) | keys) == [\"frontend-arge\"]" \
   'the repaired frontend-arge token differs from the contract'
-json_assert "$(access_of "$(tokens skynotify "$MAIL_CALLBACK" privileged)")" "$AUD == [\"skynotify\"] and (has(\"groups\") | not)" \
+json_assert "$(access_of "$(tokens skynotify "$MAIL_CALLBACK" privileged)")" "$AUD == [\"core\", \"skynotify\"] and (has(\"groups\") | not)" \
   'the repaired SkyNotify token differs from the contract'
 event_before=$(newest_admin_event)
 sleep 1
@@ -794,7 +802,7 @@ event_before=$(newest_admin_event "$SANDBOX_REALM")
 sleep 1
 output=$(step "$SANDBOX_REALM") || { printf '%s\n' "$output" >&2; fail 'the step failed in the sandbox'; }
 printf '%s\n' "$output" | sed 's/^/    /'
-expect_line "$output" "[reconcile] WARNING: client skynotify does not exist in realm $SANDBOX_REALM; skipped client scope skynotify-api-audience and its token narrowing" \
+expect_line "$output" "[reconcile] WARNING: client skynotify does not exist in realm $SANDBOX_REALM; skipped client scope skynotify-api-audience, skynotify-core-audience and its token narrowing" \
   'the missing sandbox skynotify was not reported'
 expect_line "$output" "[reconcile] default client scope skycms-audience attached to client $(client_uuid frontend-arge "$SANDBOX_REALM")" \
   'skycms-audience was not attached to the sandbox frontend-arge'

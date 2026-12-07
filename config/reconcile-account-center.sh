@@ -5737,7 +5737,7 @@ reconcile_admin_api_audience() {
   for client in "${ADMIN_API_CALLER_CLIENTS[@]}"; do
     client_uuid=$(optional_lookup client_id_by_client_id "$client")
     if [[ -z $client_uuid ]]; then
-      log "Admin API audience of $client: client absent (skipped)"
+      log "Admin API audience of $client: unchanged (absent)"
       continue
     fi
     scope_ids=$(kcadm get "clients/$client_uuid/default-client-scopes" -r "$TARGET_REALM" \

@@ -1082,17 +1082,29 @@ stage_v2_assert_token_contract() {
 # for every role once full scope is on. The fixture person receives view-users; the positive
 # control shows that a full-scope token would open Admin REST, the reconciled client's token
 # is refused and its sky_authorization view still names no management client.
+# Keycloak 26.8.2 also refuses (401) a token without the client scope kc-admin-api (its Admin API
+# audience and scope name), which account-center never has. To test the role scope on its own, the
+# positive control and the first refusal run with kc-admin-api lent to account-center as a default
+# scope (removed again before the contract token below): full scope opens Admin REST (200), the
+# reconciled role scope refuses it (403). The reconciled client's own token gets 401.
 stage_v2_admin_rest_is_not_reachable_with_account_center_tokens() {
   CURRENT_STAGE='v2 Admin REST refuses account-center tokens of a realm-management role holder'
   local client_secret=$1
-  local client_uuid realm_management_uuid role_body status
+  local client_uuid realm_management_uuid role_body status admin_api_scope
   client_uuid=$(v2_client_uuid account-center)
   realm_management_uuid=$(v2_client_uuid realm-management)
   role_body=$(v2_role_body "$realm_management_uuid" view-users)
   [[ $(jq length <<<"$role_body") == 1 ]] || fail 'realm-management view-users role is missing'
+  admin_api_scope=$(v2_scope_uuid kc-admin-api)
+  [[ -n $admin_api_scope && $admin_api_scope != *$'\n'* ]] \
+    || fail 'the realm has no single kc-admin-api client scope'
+  kcadm get "clients/$client_uuid/default-client-scopes" -r "$V2_REALM" -c \
+    | jq -e --arg id "$admin_api_scope" 'all(.[]; .id != $id)' >/dev/null \
+    || fail 'account-center already has the kc-admin-api client scope'
   kcadm create "users/$V2_FIXTURE_USER_UUID/role-mappings/clients/$realm_management_uuid" \
     -r "$V2_REALM" -b "$role_body" >/dev/null
 
+  kcadm update "clients/$client_uuid/default-client-scopes/$admin_api_scope" -r "$V2_REALM" -n -b '{}' >/dev/null
   kcadm update "clients/$client_uuid" -r "$V2_REALM" -s fullScopeAllowed=true >/dev/null
   v2_login_account_center full-scope fixture-password-change-me "$client_secret"
   status=$(v2_admin_rest_status "$V2_ACCESS_TOKEN" 'users?max=1')
@@ -1100,13 +1112,22 @@ stage_v2_admin_rest_is_not_reachable_with_account_center_tokens() {
   [[ $status == 200 ]] \
     || fail "positive control: a full-scope account-center token did not open Admin REST (HTTP $status)"
 
-  v2_login_account_center reconciled fixture-password-change-me "$client_secret"
+  v2_login_account_center reconciled-admin-api fixture-password-change-me "$client_secret"
+  kcadm delete "clients/$client_uuid/default-client-scopes/$admin_api_scope" -r "$V2_REALM" >/dev/null
+  kcadm get "clients/$client_uuid/default-client-scopes" -r "$V2_REALM" -c \
+    | jq -e --arg id "$admin_api_scope" 'all(.[]; .id != $id)' >/dev/null \
+    || fail 'the kc-admin-api client scope lent to account-center was not removed'
   status=$(v2_admin_rest_status "$V2_ACCESS_TOKEN" 'users?max=1')
   [[ $status == 403 ]] \
     || fail "Admin REST accepted an account-center token of a view-users holder (HTTP $status)"
   status=$(v2_admin_rest_status "$V2_ACCESS_TOKEN" 'users/count')
   [[ $status == 403 ]] \
     || fail "Admin REST user count accepted an account-center token of a view-users holder (HTTP $status)"
+
+  v2_login_account_center reconciled fixture-password-change-me "$client_secret"
+  status=$(v2_admin_rest_status "$V2_ACCESS_TOKEN" 'users?max=1')
+  [[ $status == 401 ]] \
+    || fail "Admin REST took an account-center token without kc-admin-api (HTTP $status, want 401)"
   json_assert "$V2_ACCESS_PAYLOAD" \
     '.sky_authorization == {"core": {"roles": ["url:create"]}} and (.sky_authorization | has("realm-management") | not)' \
     'sky_authorization must list the core roles and never the realm-management client'

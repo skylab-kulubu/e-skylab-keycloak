@@ -86,10 +86,12 @@ session_unavailable() {
 # The kcadm versions whose classes the session was checked against (Globals.main, the static state of
 # Globals, HttpUtil and FileConfigHandler, the System.exit paths; config/ReconcileSession.java): 26.4
 # (a whole dry run compared byte for byte), 26.7 and 26.8 (the image; the tests compare whole runs).
-# 26.7.4 -> 26.8.2 changed, of the admin CLI's sources, only HttpUtil's custom truststore (no blanket
-# trust of self-signed certificates) and IoUtil (a config file is set to owner-only on every write);
+# 26.7.4 -> 26.8.2: of the classes the session touches, HttpUtil changed only its custom truststore (no
+# blanket trust of self-signed certificates) and IoUtil sets a config file owner-only on every write;
 # KcAdmMain, KcAdmCmd, Globals, BaseGlobalOptionsCmd, BaseAuthOptionsCmd, ClassLoaderUtil,
-# FileConfigHandler, HttpUtil's static client and kcadm.sh's launch line are the same. Another version
+# FileConfigHandler, HttpUtil's static client and kcadm.sh's launch line are the same. The kcadm v2
+# commands and the shaded keycloak-core JSON layer changed too; the session does not touch them, and the
+# required test runs compare whole runs with and without it. Another version
 # runs without the session until it is checked and added here and to the case in start_session; the
 # tests (required) stop on it.
 SESSION_KCADM_VERSIONS='26.4.* | 26.7.* | 26.8.*'

@@ -169,6 +169,10 @@ source "$SCRIPT_DIR/skymail-client.sh"
 # The API reference page's public client api-docs (ADR 0102); stages called below.
 # shellcheck source=api-docs-client.sh
 source "$SCRIPT_DIR/api-docs-client.sh"
+# Keycloak 26.8.2's Admin REST API audience (kc-admin-api) and its operator step admin-api after the
+# upgrade; stage called below.
+# shellcheck source=admin-api-audience.sh
+source "$SCRIPT_DIR/admin-api-audience.sh"
 # The realm's user and admin event retention (account erasure ticket 09); stages called below.
 # shellcheck source=event-retention.sh
 source "$SCRIPT_DIR/event-retention.sh"
@@ -2707,6 +2711,10 @@ if group_runs roles-noop; then
   # admin-token-authz K1: what core, forms and inscribed read survives the panel's token exchange
   # for a Privileged person (core's roles as seeded above), a Leader and a plain member.
   stage_admin_panel_exchange_claims
+  # The realm as Keycloak 26.8.2's upgrade leaves a 26.7.4 one (no kc-admin-api on the callers): the
+  # reconciler identity is refused, the admin-api operator step repairs it; the no-op run below then
+  # proves the full reconciliation leaves what it gave.
+  stage_admin_api_audience_after_upgrade
 
   stage_v2_reconcile_noop
   # Right after the no-op run: the realm is reconciled, so the dry run must withhold nothing.

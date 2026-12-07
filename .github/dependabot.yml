@@ -1,9 +1,10 @@
 # ADR 0055 / ADR 0064: only @skylab-kulubu/* packages (skylcn-ui), weekly,
-# in one grouped PR. Other dependencies get no version-update PRs. Of the
-# workflows' actions only e-skylab's shared workflows (pinned by commit SHA and
-# their release, # vX.Y.Z; surum.yml, pr.yml, tarama.yml): the other actions'
-# versions are asserted by tests/check-fresh-runner.sh. PR titles follow
-# Conventional Commits (pr.yml, ADR 0103).
+# in one grouped PR. Other dependencies get no version-update PRs. The
+# workflows' actions and e-skylab's shared workflows, all pinned by commit SHA
+# and their release (# vX.Y.Z), weekly. PR titles follow Conventional Commits
+# (pr.yml, ADR 0103).
+# Major updates of images and actions come in their own grouped pull request,
+# apart from the minor and patch updates, so a major jump is never merged by accident.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -23,12 +24,18 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    allow:
-      - dependency-name: "skylab-kulubu/e-skylab*"
     groups:
-      e-skylab:
+      github-actions:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      github-actions-major:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
     commit-message:
       prefix: "ci"
 # tests/asyncapi is a byte-for-byte copy of e-skylab's tools/asyncapi, whose Dependabot updates it;

@@ -74,7 +74,7 @@ def assert_order(workflow, job_name)
     step.fetch("run", "").include?("tests/check-fresh-runner.sh")
   end
   build_index = steps.index do |step|
-    step["uses"] == "docker/build-push-action@v7"
+    step["uses"].to_s.start_with?("docker/build-push-action@")
   end
   integration_index = steps.index do |step|
     step.fetch("run", "").include?("tests/run-integration.sh")
@@ -197,12 +197,12 @@ def assert_release_boundary(workflow)
   end
 
   download_index = package_steps.index do |step|
-    step["uses"] == "actions/download-artifact@v5" && step.fetch("with", {})["name"] == "keycloak-ci-candidate" &&
+    step["uses"].to_s.start_with?("actions/download-artifact@") && step.fetch("with", {})["name"] == "keycloak-ci-candidate" &&
       step.fetch("with", {})["run-id"] == "${{ needs.keycloak-build.outputs.ci-run }}"
   end
   gate_index = package_steps.index { |step| step.fetch("run", "").include?("tests/check-physical-webauthn-release.sh") }
   package_index = package_steps.index { |step| step.fetch("name", "") == "Package the tested image bytes" }
-  upload_index = package_steps.index { |step| step.fetch("uses", "") == "actions/upload-artifact@v4" }
+  upload_index = package_steps.index { |step| step.fetch("uses", "").start_with?("actions/upload-artifact@") }
   unless download_index && gate_index && package_index && upload_index &&
       download_index < gate_index && gate_index < package_index && package_index < upload_index
     abort "#{workflow} must download the CI run's tested candidate, physically approve, package and upload it in that order"
@@ -211,7 +211,7 @@ def assert_release_boundary(workflow)
   unless binds_to_build_outputs?(packaging) && packaging.include?('cp "$tested"')
     abort "#{workflow} packaging must package the tarball verified against keycloak-build's outputs"
   end
-  if package_steps.any? { |step| step["uses"] == "docker/build-push-action@v7" }
+  if package_steps.any? { |step| step["uses"].to_s.start_with?("docker/build-push-action@") }
     abort "#{workflow} keycloak-package must load the tested artifact, not rebuild it"
   end
 
@@ -220,9 +220,9 @@ def assert_release_boundary(workflow)
     abort "#{workflow} must bind the short-lived candidate artifact to the release commit"
   end
 
-  download_index = publish_steps.index { |step| step.fetch("uses", "") == "actions/download-artifact@v5" }
+  download_index = publish_steps.index { |step| step.fetch("uses", "").start_with?("actions/download-artifact@") }
   verify_index = publish_steps.index { |step| step.fetch("name", "") == "Verify and load the tested candidate" }
-  login_index = publish_steps.index { |step| step.fetch("uses", "") == "docker/login-action@v4" }
+  login_index = publish_steps.index { |step| step.fetch("uses", "").start_with?("docker/login-action@") }
   publish_index = publish_steps.index { |step| step.fetch("name", "") == "Publish the tested image bytes" }
   webhook_index = publish_steps.index { |step| step.fetch("name", "") == "Trigger the production Dokploy deployment" }
   unless download_index && verify_index && login_index && publish_index &&
@@ -253,7 +253,7 @@ def assert_release_boundary(workflow)
   unless binds_to_build_outputs?(verification)
     abort "#{workflow} publish verification must check the tarball and image against keycloak-build's outputs"
   end
-  if publish_steps.any? { |step| step["uses"] == "docker/build-push-action@v7" }
+  if publish_steps.any? { |step| step["uses"].to_s.start_with?("docker/build-push-action@") }
     abort "#{workflow} keycloak-publish must load the tested artifact, not rebuild it"
   end
 
@@ -398,17 +398,17 @@ def assert_release_candidate_flow(workflow)
   end
   test_image = build_job.fetch("env").fetch("KEYCLOAK_TEST_IMAGE")
   abort "#{workflow} keycloak-build must name the candidate image explicitly" if test_image.to_s.empty?
-  if jobs.any? { |_, job| job.fetch("steps").any? { |step| step["uses"] == "docker/build-push-action@v7" || step.fetch("run", "").include?("bash tests/run-integration.sh") } }
+  if jobs.any? { |_, job| job.fetch("steps").any? { |step| step["uses"].to_s.start_with?("docker/build-push-action@") || step.fetch("run", "").include?("bash tests/run-integration.sh") } }
     abort "#{workflow} must promote CI's tested candidate, not build or test one"
   end
   source_index = steps.index { |step| step.fetch("name", "") == "Require the release to point at current production" }
   run_index = steps.index { |step| step.fetch("name", "") == "Require a fully green full CI run of this tree" }
   static_index = steps.index { |step| step.fetch("run", "").include?("tests/check-fresh-runner.sh") }
   candidate_index = steps.index do |step|
-    step["uses"] == "actions/download-artifact@v5" && step.fetch("with", {})["name"] == "keycloak-ci-candidate"
+    step["uses"].to_s.start_with?("actions/download-artifact@") && step.fetch("with", {})["name"] == "keycloak-ci-candidate"
   end
   receipts_index = steps.index do |step|
-    step["uses"] == "actions/download-artifact@v5" && step.fetch("with", {})["pattern"] == "keycloak-ci-tested-*"
+    step["uses"].to_s.start_with?("actions/download-artifact@") && step.fetch("with", {})["pattern"] == "keycloak-ci-tested-*"
   end
   verify_index = steps.index { |step| step.fetch("name", "") == "Require every integration group to have tested these bytes" }
   unless source_index && run_index && static_index && candidate_index && receipts_index && verify_index &&
@@ -518,9 +518,9 @@ def assert_ci_scope(ci)
   candidate = jobs.fetch("candidate")
   steps = candidate.fetch("steps")
   static_index = steps.index { |step| step.fetch("run", "").include?("tests/check-fresh-runner.sh") }
-  build_index = steps.index { |step| step["uses"] == "docker/build-push-action@v7" }
+  build_index = steps.index { |step| step["uses"].to_s.start_with?("docker/build-push-action@") }
   save_index = steps.index { |step| step.fetch("run", "").include?("docker save") }
-  upload_index = steps.index { |step| step["uses"] == "actions/upload-artifact@v4" }
+  upload_index = steps.index { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") }
   unless candidate.fetch("if") == group_if && Array(candidate.fetch("needs")).sort == %w[mode scope] &&
       static_index && build_index && save_index && upload_index &&
       static_index < build_index && build_index < save_index && save_index < upload_index &&
@@ -540,17 +540,17 @@ def assert_ci_scope(ci)
     abort "#{ci} integration-group must test candidate's image in every full run"
   end
   static_index = steps.index { |step| step.fetch("run", "").include?("tests/check-fresh-runner.sh") }
-  download_index = steps.index { |step| step["uses"] == "actions/download-artifact@v5" && step.fetch("with", {})["name"] == "keycloak-ci-candidate" }
+  download_index = steps.index { |step| step["uses"].to_s.start_with?("actions/download-artifact@") && step.fetch("with", {})["name"] == "keycloak-ci-candidate" }
   verify_index = steps.index { |step| step.fetch("name", "") == "Verify and load the built candidate" }
   integration_index = steps.index { |step| step.fetch("run", "").include?("bash tests/run-integration.sh") }
   record_index = steps.index { |step| step.fetch("name", "") == "Record the image this group tested" }
-  receipt_index = steps.index { |step| step["uses"] == "actions/upload-artifact@v4" && step.fetch("with", {})["name"] == "keycloak-ci-tested-${{ matrix.group }}" }
+  receipt_index = steps.index { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") && step.fetch("with", {})["name"] == "keycloak-ci-tested-${{ matrix.group }}" }
   unless static_index && download_index && verify_index && integration_index && record_index && receipt_index &&
       static_index < download_index && download_index < verify_index && verify_index < integration_index &&
       integration_index < record_index && record_index < receipt_index
     abort "#{ci} integration-group must verify and load the candidate, test it, then record it"
   end
-  if steps.any? { |step| step["uses"] == "docker/build-push-action@v7" }
+  if steps.any? { |step| step["uses"].to_s.start_with?("docker/build-push-action@") }
     abort "#{ci} integration-group must load the built candidate, not rebuild it"
   end
   unless binds_to_build_outputs?(steps.fetch(verify_index).fetch("run", ""))

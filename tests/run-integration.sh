@@ -936,7 +936,7 @@ stage_reconcile_session_parity() {
     || { cat "$dir/check-false-off.log" >&2; fail 'the real run did not repair the realm setting'; }
   grep -Eq '^\[reconcile\] pruned protocol mappers from scope [0-9a-f-]+: harness-extra$' "$dir/check-false-off.log" \
     || { cat "$dir/check-false-off.log" >&2; fail 'the real run did not delete the extra protocol mapper'; }
-  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 7200 ]] \
+  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 1800 ]] \
     || fail 'the real run with the session left the realm setting drifted'
   reconcile_session_parity_state >"$dir/state-session.json"
   if ! cmp -s "$dir/state-off.json" "$dir/state-session.json"; then
@@ -966,7 +966,7 @@ stage_reconcile_session_parity() {
 # The four drifts of stage_reconcile_session_parity.
 reconcile_session_parity_drift() {
   local scope_uuid mapper_uuid
-  kcadm update "realms/$V2_REALM" -s ssoSessionIdleTimeout=1800 >/dev/null
+  kcadm update "realms/$V2_REALM" -s ssoSessionIdleTimeout=7200 >/dev/null
   scope_uuid=$(v2_scope_uuid account-center-account-api)
   kcadm update "client-scopes/$scope_uuid" -r "$V2_REALM" -s 'attributes."include.in.token.scope"=true' >/dev/null
   kcadm create "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" \
@@ -983,7 +983,7 @@ reconcile_session_parity_drift() {
 # with): the realm setting, the scope attribute, the extra mapper and the deleted one.
 reconcile_session_parity_repaired() {
   local scope_uuid=""
-  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 7200 ]] || return 1
+  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 1800 ]] || return 1
   scope_uuid=$(v2_scope_uuid account-center-account-api)
   kcadm get "client-scopes/$scope_uuid" -r "$V2_REALM" -c \
     | jq -e '.attributes."include.in.token.scope" == "false"' >/dev/null || return 1
@@ -2374,12 +2374,13 @@ unexpected_mapper_count=$(kcadm get \
   || fail "failed reconciliation mutated mapper state after its read failed"
 
 # The session drift is production's hand-made state before the session settings entered
-# config/account-center-realm.json: client sessions cut at 30 minutes idle, remember-me off.
+# config/account-center-realm.json: client sessions cut at 30 minutes idle, remember-me off; the SSO
+# idle time is the 2 hours of before KM5 (the desired one is 30 minutes).
 # Production's 10-hour client max (36000) cannot be injected: Keycloak refuses a client session
 # max above the realm SSO max ("Client session max lifespan cannot exceed realm SSO session max
 # lifespan."), so the drifted client max stays under the drifted SSO max.
 kcadm update realms/e-skylab-test \
-  -s ssoSessionIdleTimeout=1800 \
+  -s ssoSessionIdleTimeout=7200 \
   -s ssoSessionMaxLifespan=123 \
   -s rememberMe=false \
   -s ssoSessionIdleTimeoutRememberMe=0 \
@@ -2441,11 +2442,11 @@ realm=$(kcadm get realms/e-skylab-test -c)
 json_assert "$realm" \
   '.sslRequired == "external" and .registrationAllowed == false and .resetPasswordAllowed == true and .accessCodeLifespanUserAction == 300 and .internationalizationEnabled == true and .defaultLocale == "tr" and (.supportedLocales | sort) == ["en", "tr"] and .loginTheme == "e-skylab-theme"' \
   'realm security or theme desired state differs'
-# Sessions: 2 hours idle and 8 hours at most; remember-me 7 days idle and 30 days at most; client
+# Sessions: 30 minutes idle and 12 hours at most (NIST SP 800-63B AAL2); remember-me 7 days idle and 30 days at most; client
 # sessions inherit the SSO session (0), so a refresh token lives as long as the SSO session does.
 # Access tokens live 5 minutes: a role change reaches the person with the next token.
 json_assert "$realm" \
-  '.accessTokenLifespan == 300 and .ssoSessionIdleTimeout == 7200 and .ssoSessionMaxLifespan == 28800 and .rememberMe == true and .ssoSessionIdleTimeoutRememberMe == 604800 and .ssoSessionMaxLifespanRememberMe == 2592000 and .clientSessionIdleTimeout == 0 and .clientSessionMaxLifespan == 0' \
+  '.accessTokenLifespan == 300 and .ssoSessionIdleTimeout == 1800 and .ssoSessionMaxLifespan == 43200 and .rememberMe == true and .ssoSessionIdleTimeoutRememberMe == 604800 and .ssoSessionMaxLifespanRememberMe == 2592000 and .clientSessionIdleTimeout == 0 and .clientSessionMaxLifespan == 0' \
   'realm session desired state differs'
 grep -Eq '^\[reconcile\] realm session, login and theme settings: updated \(.*clientSessionIdleTimeout' \
   "$TEST_STATE_DIR/reconcile-second.log" \
@@ -2753,10 +2754,10 @@ skyapp_token_response=$(curl --fail --silent --show-error \
 skyapp_access_token=$(jq -r .access_token <<<"$skyapp_token_response")
 [[ -n $skyapp_access_token && $skyapp_access_token != null ]] \
   || fail 'skyapp direct grant did not return an access token'
-# The refresh token of an ordinary session lives as long as the SSO session's 2-hour idle time: the
-# realm's client session settings are 0 (inherited), so they no longer cut it at 30 minutes.
-json_assert "$skyapp_token_response" '.refresh_expires_in >= 7190 and .refresh_expires_in <= 7200' \
-  'an ordinary refresh token does not live for the SSO session idle time (2 hours)'
+# The refresh token of an ordinary session lives as long as the SSO session's 30-minute idle time:
+# the realm's client session settings are 0 (inherited), so nothing else cuts it.
+json_assert "$skyapp_token_response" '.refresh_expires_in >= 1790 and .refresh_expires_in <= 1800' \
+  'an ordinary refresh token does not live for the SSO session idle time (30 minutes)'
 skyapp_payload_segment=$(cut -d. -f2 <<<"$skyapp_access_token")
 case $((${#skyapp_payload_segment} % 4)) in
   2) skyapp_payload_segment="${skyapp_payload_segment}==" ;;

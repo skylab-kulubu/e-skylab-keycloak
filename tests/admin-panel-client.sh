@@ -188,8 +188,8 @@ ap_assert_contract() {
   local client scope_uuid mappings resource resource_uuid mapped every
   client=$(kcadm get "clients/$AP_UUID" -r "$V2_REALM" -c)
   json_assert "$client" \
-    '.clientId == $client and .publicClient == false and .fullScopeAllowed == false and .attributes["standard.token.exchange.enabled"] == "true" and .attributes["client.session.max.lifespan"] == "28800" and .redirectUris == [$redirect]' \
-    'the admin client differs from the contract (confidential, no full scope, standard token exchange, 8-hour client session, redirect kept)' \
+    '.clientId == $client and .publicClient == false and .fullScopeAllowed == false and .attributes["standard.token.exchange.enabled"] == "true" and .attributes["client.session.max.lifespan"] == "43200" and .redirectUris == [$redirect]' \
+    'the admin client differs from the contract (confidential, no full scope, standard token exchange, 12-hour client session, redirect kept)' \
     --arg client "$AP_CLIENT" --arg redirect "$AP_REDIRECT"
   json_assert "$client" '[.protocolMappers[].name] | sort == ["groups", "inscribed-roles"]' \
     "the reconciler touched the admin client's own mappers"
@@ -259,7 +259,7 @@ stage_admin_panel_after_first_reconciliation() {
   [[ $(lca_client_uuid "$AP_CLIENT") == "$AP_UUID" ]] || fail 'the admin client was replaced instead of adopted'
   ap_assert_contract core
 
-  # Drift: full scope back on, token exchange off, the 8-hour client session removed (Keycloak drops
+  # Drift: full scope back on, token exchange off, the 12-hour client session removed (Keycloak drops
   # an attribute set to ""), a core role out of the scope, a realm role and a
   # foreign client role in it, the audience scope among the optional scopes, one audience mapper
   # into the ID token and a foreign mapper.
@@ -367,14 +367,14 @@ stage_admin_panel_tokens() {
     --arg client "$AP_CLIENT" --arg forms_role "$AP_FORMS_ROLE"
   json_assert "$payload" '.roles == ["content:read"] and .groups == ["/UYELER/YK"]' \
     "the panel token lost inscribed's flat roles claim or the group paths"
-  # The panel's refresh token: an ordinary login lives for the SSO idle time (2 hours); a remember-me
-  # login would live 7 days idle in any other client, the panel's client session cuts it at 8 hours.
-  if [[ ! $LCA_REFRESH_EXPIRES_IN =~ ^[0-9]+$ ]] || ((LCA_REFRESH_EXPIRES_IN < 7190 || LCA_REFRESH_EXPIRES_IN > 7200)); then
+  # The panel's refresh token: an ordinary login lives for the SSO idle time (30 minutes); a remember-me
+  # login would live 7 days idle in any other client, the panel's client session cuts it at 12 hours.
+  if [[ ! $LCA_REFRESH_EXPIRES_IN =~ ^[0-9]+$ ]] || ((LCA_REFRESH_EXPIRES_IN < 1790 || LCA_REFRESH_EXPIRES_IN > 1800)); then
     fail "the panel's ordinary refresh token does not live for the SSO idle time (refresh_expires_in $LCA_REFRESH_EXPIRES_IN)"
   fi
   lca_login "$AP_CLIENT" "$AP_REDIRECT" "$AP_SECRET" "$AP_USER" "$AP_PASSWORD" "$AP_PANEL_SCOPE" on
-  if [[ ! $LCA_REFRESH_EXPIRES_IN =~ ^[0-9]+$ ]] || ((LCA_REFRESH_EXPIRES_IN < 28790 || LCA_REFRESH_EXPIRES_IN > 28800)); then
-    fail "the panel's remember-me refresh token is not cut at 8 hours by its client session (refresh_expires_in $LCA_REFRESH_EXPIRES_IN)"
+  if [[ ! $LCA_REFRESH_EXPIRES_IN =~ ^[0-9]+$ ]] || ((LCA_REFRESH_EXPIRES_IN < 43190 || LCA_REFRESH_EXPIRES_IN > 43200)); then
+    fail "the panel's remember-me refresh token is not cut at 12 hours by its client session (refresh_expires_in $LCA_REFRESH_EXPIRES_IN)"
   fi
   # A person without a role of any API still gets all three audiences: they come from the hardcoded
   # mappers, not from audience-resolve (the reason members got 401 on SkyForms).

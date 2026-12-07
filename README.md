@@ -322,7 +322,8 @@ Ayrıntı: [docs/release.md](docs/release.md).
   tanımlayıcı yazılmaz.
 - RabbitMQ olayları yalnız kimlik taşır: IP, oturum, olay ayrıntısı ya da yönetici gösterimi
   yoktur.
-- Oturum: SSO 2 saat hareketsizlikte, en geç 8 saatte biter ("Beni hatırla" ile 7 / 30 gün);
+- Oturum: SSO 30 dakika hareketsizlikte, en geç 12 saatte biter (NIST SP 800-63B AAL2; "Beni
+  hatırla" ile 7 / 30 gün);
   erişim token'ı 5 dakika yaşar. Hesap Merkezi token'ı Admin REST'te geçmez
   (`fullScopeAllowed=false`).
 - Parola politikası: en az 8 karakter, kullanıcı adı ve e-posta olamaz, yaygın parola kara

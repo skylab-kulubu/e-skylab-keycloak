@@ -2,10 +2,10 @@
 
 README'nin ayrıntı belgelerinden biri; özet ve belge listesi: [README](../README.md).
 
-## Parolalı girişte dört tanımlayıcı (K4)
+## Parolalı girişte dört tanımlayıcı
 
 Parolalı girişte kullanıcı adı alanı kullanıcı adını, birincil e-postayı, YTÜ bağlantılı
-hesabın okul e-postasını ya da kodla kanıtlanmış kişisel e-postayı alır (K4). Bunu SPI'daki
+hesabın okul e-postasını ya da kodla kanıtlanmış kişisel e-postayı alır. Bunu SPI'daki
 `sky-username-password-form` (`com.skylab.authenticator.SkyUsernamePasswordFormFactory`) yapar:
 Keycloak'ın `UsernamePasswordForm`'u, yalnız araması değişmiş; parola denetimi, brute force,
 devre dışı hesap, hata mesajları ve passkey yolu Keycloak'ındır. İki kişiyi gösteren ya da
@@ -15,11 +15,11 @@ aynı önceliğe koyar; `KEYCLOAK_PASSWORD_FORM=auth-username-password-form` ger
 geri dönüş sırası:
 [`docs/v2-identity-reconcile-runbook.md`](v2-identity-reconcile-runbook.md) §15.
 
-## Parola sıfırlama (K4b) ve OTP doğrulaması
+## Parola sıfırlama ve OTP doğrulaması
 
-Parola sıfırlamada ("Şifremi unuttum") da aynı dört tanımlayıcı geçer (K4b). Bunu SPI'daki
+Parola sıfırlamada ("Şifremi unuttum") da aynı dört tanımlayıcı geçer. Bunu SPI'daki
 `sky-reset-credentials-choose-user` (`com.skylab.authenticator.SkyResetCredentialChooseUser`)
-yapar: Keycloak'ın `reset-credentials-choose-user`'ı, yalnız araması K4'ünki. Sayfa her girdide
+yapar: Keycloak'ın `reset-credentials-choose-user`'ı, yalnız araması parolalı girişinki. Sayfa her girdide
 aynı "e-posta gönderildi" cevabını verir; bağlantı her zaman kişinin birincil e-postasına gider,
 yazılan adrese değil. Keycloak'ın yerleşik `reset credentials` akışı değiştirilemediği için
 uzlaştırıcı onu bir kez `sky reset credentials` adıyla kopyalar, adımı kopyada değiştirir, sonra
@@ -212,13 +212,13 @@ istekte posta gitmez, ekran aynı kalır, oturumun eski kodu da yerini postalanm
 (güvenlik incelemesi B3: kalan deneme sayısı iki tanımlayıcının aynı hesaba çıktığını söylemesin); genel sınır giriş
 kodunu durdurmaz, yarısında ve dolduğunda `/ADMIN` grubunun etkin ve adresi olan üyelerine posta
 (`SKY_EMAIL_CODE_ALARM_GROUP`, `off` ile yalnız `sky_email_code_budget` log satırı) gider. Hesap başına
-günde yaklaşık 10 yanlış kod (`SKY_EMAIL_CODE_WRONG_CODES_PER_ACCOUNT`, güvenlik incelemesi K2; eşzamanlı oturumlar birkaç deneme aşabilir): tavana
+günde yaklaşık 10 yanlış kod (`SKY_EMAIL_CODE_WRONG_CODES_PER_ACCOUNT`, güvenlik incelemesi; eşzamanlı oturumlar birkaç deneme aşabilir): tavana
 ulaşan hesaba gün bitene kadar kod postalanmaz, ekran aynı kalır, önceden gönderilmiş kod artık
 denetlenmez (denemesi yanlış sayılır); günün ilk böyle hesabı aynı alarm grubuna posta, her biri
 `sky_email_code_wrong_ceiling` log satırı yazar. Sayfa hiçbir zaman "hesap yok" demez: kimseye
 postalanmamış bir kodun tutturulması süresi dolmuş kod gibi görünür (olayda `no_account`). Koddan
-sonraki OTP Admin Console'da kapatılırsa OTP'li kişi kodla giremez (`otp_unguarded`, güvenlik incelemesi
-K1). Posta SkyNotify'ın `keycloak.login-code` şablonuyla (SkyNotify
+sonraki OTP Admin Console'da kapatılırsa OTP'li kişi kodla giremez (`otp_unguarded`, güvenlik
+incelemesi). Posta SkyNotify'ın `keycloak.login-code` şablonuyla (SkyNotify
 yoksa SPI'nın FreeMarker kopyası) çıkar: konuda kod yok, bağlantı yok. Olaylar: başarılı giriş
 Keycloak'ın `LOGIN` olayı, ayrıntısı `sky_method=email_code`; her ret `LOGIN_ERROR`, ayrıntısı
 `sky_email_code` (`wrong_code`, `rate_limited`, `rate_limited_address`, `account_locked`, …), IP'siz

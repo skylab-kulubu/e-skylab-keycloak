@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Idempotent application role groups under /ROLLER (rol-temizligi ticket 05; decisions R1, R3, S4,
-# S5, S7, S8 in sky_lab_genel .scratch/rol-temizligi). Microsoft Entra assigns an application role to
+# Idempotent application role groups under /ROLLER (permissions come only from groups: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0076-permissions-come-only-from-groups-and-the-console-uses-separate-master-accounts.md).
+# Microsoft Entra assigns an application role to
 # a security group, never to a person; here a person gets a client role by being a member of a leaf
 # /ROLLER/<APP>-<ROLE>, and the leaf holds that one client's roles.
 #
 # config/role-groups.json lists the leaves (name, client, roles, display_name_tr, description_tr). A
-# group path leaf names group_path_app instead of a client and roles (Yusuf's R7 of 2026-12-07:
+# group path leaf names group_path_app instead of a client and roles (Yusuf, 2026-12-07:
 # OpenBao's administrators are /ROLLER/OPENBAO-ADMIN, not /ADMIN): the app reads the group by its full
 # path in the token's groups claim (OpenBao's OIDC role binds bound_claims to it, on OpenBao's side), so
 # the leaf holds no role. The script
@@ -16,7 +16,7 @@
 #     to /ROLLER itself, a subgroup under a leaf and a group under /ROLLER that the file does not list
 #     are WARNINGs and are never taken away;
 #   - never adds or removes a member: membership is made in the SKY LAB admin panel (and moved there
-#     from the direct grants by the rol-temizligi F2 wizard).
+#     from the direct grants by the role clean-up wizard's step F2).
 # A role leaf whose client or one of whose roles does not exist in the realm is a WARNING and is skipped
 # (not created), so the same file serves e-skylab and e-skylab-sandbox; a group path leaf needs neither
 # and is created in both. A leaf name that contains a
@@ -28,10 +28,10 @@
 # person's name:
 #   K1  people (service accounts excluded) who hold client roles or realm roles directly, per role;
 #       an app role (config/app-assignments.json, core's AppRoles) held by a person is a panel
-#       assignment (ekip-yetkileri ticket 03, Yusuf's S1 of 2026-10-23: Microsoft Entra's individual
+#       assignment (Yusuf, 2026-10-23: Microsoft Entra's individual
 #       assignment) and is counted apart; the target 0 is for admin, unclassified and realm roles;
 #   K3  people and groups that hold a realm-management role;
-#   K4  groups that hold a role outside the allowed places (ekip-yetkileri ticket 03 §6):
+#   K4  groups that hold a role outside the allowed places:
 #       - every role: a Privileged root itself (/ADMIN, /YK, /DK, /UYELER/ADMIN, /UYELER/YK,
 #         /UYELER/DK; production has three of them) and a leaf /ROLLER/<NAME> without subgroups;
 #       - an app role also: any team group under /UYELER/<area>/<team> (a top team, a Sub-team, a
@@ -557,7 +557,7 @@ if [[ $AUDIT == true ]]; then
   done <<<"$expected"
 fi
 # allowed_place PATH LABEL: true for the places the role LABEL ("client/role", "realm/role") may be
-# mapped to (ekip-yetkileri ticket 03 §6; core's RolePlacement for the Privileged roots and the role
+# mapped to (core's RolePlacement for the Privileged roots and the role
 # groups).
 declare -A roles_not_leaf=()
 allowed_place() {

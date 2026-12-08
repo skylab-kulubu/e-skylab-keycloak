@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Idempotent provisioning of the event sites' Site clients (ADR-0056, addendum of 2026-10-03:
-# event sites are CMS tenants too) in the production realm (e-skylab) or the sandbox realm
+# Idempotent provisioning of the event sites' Site clients (event sites are CMS tenants too: the CMS
+# is stock inscribed, https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md, addendum of 2026-10-03) in the production realm (e-skylab) or the sandbox realm
 # (e-skylab-sandbox). One client per site, made by this script and owned by it:
 #   frontend-artlab     https://artlab.yildizskylab.com      (sandbox https://sandbox-artlab.yildizskylab.com)
 #   frontend-yildizjam  https://yildizjam.yildizskylab.com   (sandbox https://sandbox-yildizjam.yildizskylab.com)

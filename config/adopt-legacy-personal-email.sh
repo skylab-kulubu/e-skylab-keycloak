@@ -12,7 +12,7 @@
 # and GET identity reads primary=personal. Nothing else on the account changes.
 #
 # Never adopted, only counted:
-#   - an unverified legacy primary: the person proves it with the code on my./email (K3c flow);
+#   - an unverified legacy primary: the person proves it with the code on my./email (the e-mail code proof);
 #   - an address on yildiz.edu.tr or any of its subdomains: a school address is not personal;
 #   - an address on the club's domain (SKY_CLUB_EMAIL_DOMAIN, default yildizskylab.com) or any of
 #     its subdomains: mail to it lands in the club's shared mailbox (clubDomain);

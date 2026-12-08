@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The master realm's console: groups, hardening and a passkey sign-in (rol-temizligi ticket 03;
-# decisions S1, S2, S3 and spec §4.4 in sky_lab_genel .scratch/rol-temizligi). Console accounts live
+# The master realm's console: groups, hardening and a passkey sign-in (the console uses separate
+# master accounts: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0076-permissions-come-only-from-groups-and-the-console-uses-separate-master-accounts.md). Console accounts live
 # in master, one per person (Microsoft Entra's separate admin account); their rights come from the
 # groups under /KONSOL, not from master's realm role admin, which stays with the operator's account and
 # the two emergency accounts. master is outside the reconciler (core-internal-auth 17, item 4): this
@@ -17,7 +17,7 @@
 #     the file does not list are WARNINGs and are never taken away. A leaf whose client does not exist
 #     (no such realm on this server) is a WARNING and is skipped. A default group at or under /KONSOL is
 #     a PROBLEM and nothing is written. Membership is never touched: who is in a leaf is data
-#     (rol-temizligi ticket 04, the F1 step of the wizard, or the console itself).
+#     (the role clean-up wizard's console step F1, or the console itself).
 #   - the sign-in: the top-level flow konsol-passkey (Username Password Form, then WebAuthn
 #     Authenticator, both REQUIRED; no Cookie step, so an open SSO session never stands in for the
 #     two factors; no conditional-role subflow, spec §4.4: a renamed role would skip the second factor
@@ -35,7 +35,7 @@
 #     bearer-only) that is not bound is a WARNING with its client id.
 #   - realm settings: brute force detection with e-skylab's values (the brute force fields of
 #     config/account-center-realm-security.json, the reconciler's file); user and admin events on,
-#     both kept 30 days (adminEventsExpiration), admin event details on (ticket 18's mail reads master's
+#     both kept 30 days (adminEventsExpiration), admin event details on (the break-glass mail reads master's
 #     LOGIN events). Listeners and enabled event types are never sent.
 #   Every realm settings write goes on the whole live realm (kcadm --merge): Keycloak's realm update
 #   resets the CIBA, PAR and device code settings to their defaults when a PUT leaves them out. The
@@ -52,7 +52,7 @@
 #   - people holding a role of a "<realm>-realm" client directly or through a group outside /KONSOL/*;
 #     a WARNING when any;
 #   - console people (admin holders and leaf members) without a WebAuthn credential; a WARNING when
-#     any (they register one at their next sign-in, rol-temizligi F1). A disabled account cannot sign
+#     any (they register one at their next sign-in, the role clean-up's step F1). A disabled account cannot sign
 #     in: it is counted apart and left out of the passkey count.
 # e-skylab's own side (K3: no person and no group holds a realm-management role) is counted by
 # KEYCLOAK_REALM=e-skylab config/role-groups.sh --audit.

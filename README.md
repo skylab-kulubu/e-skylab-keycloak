@@ -197,7 +197,7 @@ Terimler e-skylab [CONTEXT.md](https://github.com/skylab-kulubu/e-skylab/blob/ma
 - **OIDC / OAuth 2.0**: Keycloak'ın standart uçları,
   `https://e.yildizskylab.com/realms/e-skylab/.well-known/openid-configuration`. İstemciler
   Authorization Code + PKCE (`S256`) kullanır; Hesap Merkezi ayrıca PAR zorunlu tutar.
-- **Servisler arası çağrılar** (e-skylab ADR 0101): servis, kendi servis hesabının client
+- **Servisler arası çağrılar** ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)): servis, kendi servis hesabının client
   credentials token'ıyla ve çağrılan uygulamanın istemci rolüyle (Uygulama izni) gelir; kişinin
   token'ı rol taşısa da reddedilir. Bu depodaki örneği `sky-club-email`'dir.
 - **SKY LAB REST uzantıları** (OpenAPI dosyası yok; sözleşmeler `docs/`'tadır):
@@ -205,8 +205,8 @@ Terimler e-skylab [CONTEXT.md](https://github.com/skylab-kulubu/e-skylab/blob/ma
 | Uzantı | Taban yol | Ne yapar | Sözleşme |
 | --- | --- | --- | --- |
 | `sky-account` | `/realms/{realm}/sky-account/v1` | Hesap Merkezi'nin kişi adına yaptığı kimlik ve kimlik bilgisi değişikliklerini Keycloak içinde uygular | [docs/sky-account-api.md](docs/sky-account-api.md) |
-| `sky-handoff` | `/realms/{realm}/sky-handoff/v1` | SkyApp'in bir SKY LAB sitesini WebView'inde oturum açık açmasını sağlar (ADR-0048) | [docs/sky-handoff-api.md](docs/sky-handoff-api.md) |
-| `sky-club-email` | `/realms/{realm}/sky-club-email/v1` | SkyMail'in verdiği etkin kulüp adresini kişinin hesabına `clubEmail` olarak yazar (ortak-kutu 30, ADR-0100'ün 2026-12-03 eki) | [docs/sky-club-email-api.md](docs/sky-club-email-api.md) |
+| `sky-handoff` | `/realms/{realm}/sky-handoff/v1` | SkyApp'in bir SKY LAB sitesini WebView'inde oturum açık açmasını sağlar ([ADR 0048](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md)) | [docs/sky-handoff-api.md](docs/sky-handoff-api.md) |
+| `sky-club-email` | `/realms/{realm}/sky-club-email/v1` | SkyMail'in verdiği etkin kulüp adresini kişinin hesabına `clubEmail` olarak yazar ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)) | [docs/sky-club-email-api.md](docs/sky-club-email-api.md) |
 
 Platformun ortak API belge sayfası (Scalar) `api.yildizskylab.com` kökünde hazırlanıyor;
 henüz canlı değil.
@@ -292,7 +292,7 @@ Ayrıntı ve doğrulama sırası: [docs/development-and-ci.md](docs/development-
 - `full-ci.yml`: `full-ci` etiketli PR'da dalın başında tam koşu başlatır.
 - `integration-all.yml`: bütün aşamaları tek Keycloak'ta, haftada bir (pazartesi 03:17 UTC) ve elle.
 - `release.yml`: `production` dalı; derlemez, CI'da test edilmiş aynı imajı yayımlar (`production`, `sha-<40>`, `sha-<7>`).
-- `surum.yml`: yayımlanan GitHub Release `vX.Y.Z` aynı imaja `vX.Y.Z`, `vX.Y`, `vX`, `latest` ekler; derlemez (ADR 0103). `pr.yml`: PR başlığı Conventional Commits. `tarama.yml`: haftalık Trivy taraması.
+- `surum.yml`: yayımlanan GitHub Release `vX.Y.Z` aynı imaja `vX.Y.Z`, `vX.Y`, `vX`, `latest` ekler; derlemez ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)). `pr.yml`: PR başlığı Conventional Commits. `tarama.yml`: haftalık Trivy taraması.
 - Dependabot bağımlılık güncellemelerini açar (`.github/dependabot.yml`).
 
 Ayrıntı: [docs/development-and-ci.md](docs/development-and-ci.md).
@@ -329,7 +329,7 @@ Ayrıntı: [docs/release.md](docs/release.md).
 - Parola politikası: en az 8 karakter, kullanıcı adı ve e-posta olamaz, yaygın parola kara
   listesi ([password-blacklists/](password-blacklists/README.md)); brute-force koruması açık,
   kalıcı kilit yok.
-- Hesap silmede (ADR-0051) silmeyi core yürütür; Keycloak kimliği en son silinir.
+- Hesap silmede ([ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)) silmeyi core yürütür; Keycloak kimliği en son silinir.
 - Güvenlik açığı bulursanız herkese açık issue açmayın; [skylab-kulubu](https://github.com/skylab-kulubu)
   yöneticilerine özel olarak bildirin.
 

@@ -48,7 +48,7 @@ animasyonlu SKY LAB logolu tanıtım paneli, KVKK altbilgisi, dil seçimi) çize
 `https://e.yildizskylab.com/` adresini doğrudan açan kişi Keycloak'ın
 karşılama sayfası yerine e-SKY LAB'in tanıtım sayfasını görür: e-SKY LAB nedir,
 hangi uygulamalarda kullanılır, bugün nasıl giriş yapılır, okul şifresi ve
-Microsoft'tan alınan bilgiler (ADR-0063'ün güven metni), Hesap Merkezi ve KVKK
+Microsoft'tan alınan bilgiler ([ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md)'ün güven metni), Hesap Merkezi ve KVKK
 Aydınlatma Metni bağlantıları. Sayfa `theme/src/welcome/` içindeki React
 bileşenlerinden (`AnimatedSkyLabLogo`, `YtuMark` giriş temasıyla ortak) derleme
 sırasında bir kez durağan HTML'e çevrilir (`npm run build-welcome-theme`); betik,

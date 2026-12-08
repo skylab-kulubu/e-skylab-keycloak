@@ -107,7 +107,7 @@ aynı tarball'ı o koşudan indirir, fiziksel WebAuthn kapısını (`keycloak-pr
 değişkenleri, exact production commit'i) koşar ve tarball'ın kendisini paketler;
 `keycloak-publish` önceki gibi onu `keycloak-build`'in çıktılarına karşı doğrulayıp yayımlar:
 `sha-<40>`, `production`, production commit'inin ve CI'ın test ettiği main commit'inin `sha-<7>`'si.
-`latest` ve sürüm etiketlerini (`vX.Y.Z`, `vX.Y`, `vX`) yalnız `surum.yml` ekler (ADR 0103):
+`latest` ve sürüm etiketlerini (`vX.Y.Z`, `vX.Y`, `vX`) yalnız `surum.yml` ekler ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)):
 yayın sihirbazı production'da koşan özeti doğruladıktan sonra `vX.Y.Z` GitHub Release'ini açar,
 `surum.yml` e-skylab'ın ortak `surum-etiketi` iş akışıyla aynı imaja etiketleri ekler, derlemez.
 `release.yml` artık `v*` git etiketiyle koşmaz; `Extract and validate version` yalnız Dockerfile'daki

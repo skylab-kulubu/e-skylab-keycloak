@@ -25,7 +25,7 @@ Taban adres: `https://e.yildizskylab.com/realms/e-skylab/sky-account/v1`
   (passkey kaydı); `DELETE credentials/{id}` (OTP ve passkey; parola asla);
   `POST email/change-request|confirm|primary`, `GET email/pending`, `DELETE email/personal`
   (kişisel e-posta ve birincil adres).
-- Kişisel e-posta (ADR-0044): `POST email/change-request` adresi Keycloak'ın kendi
+- Kişisel e-posta ([ADR 0044](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0044-two-e-mails-per-person-either-signs-in-primary-is-chosen.md)): `POST email/change-request` adresi Keycloak'ın kendi
   e-posta doğrulayıcısıyla sınar, küçük harfe çevirir, kişinin kendi adreslerini,
   üniversite alan adını ve her alt alan adını (`400 email_school_domain`, `field: "address"`;
   `confirm` de yeniden bakar), kulüp alan adını (`SKY_CLUB_EMAIL_DOMAIN`, varsayılan
@@ -96,7 +96,7 @@ Taban adres: `https://e.yildizskylab.com/realms/e-skylab/sky-account/v1`
   `detail`. Parola, kod, sır ve token günlüğe yazılmaz.
 - YTÜ Microsoft IdP alias'ı `SKY_ACCOUNT_YTU_IDP_ALIAS` ortam değişkeniyle
   (varsayılan `OBS`) ayarlanır.
-- Kulüp e-postası (ADR-0100 2026-12-03 eki, ortak-kutu 29): `clubEmail` özniteliği.
+- Kulüp e-postası ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)): `clubEmail` özniteliği.
   User Profile'da kişi ve yönetici görür, kimse düzenleyemez (`edit: []`; Admin REST
   oluştururken düşürür, değiştirmeyi `error-user-attribute-read-only` ile reddeder, aynı
   değeri taşıyan ya da hiç taşımayan oku-değiştir-yaz geçer ve değeri korur). Yalnız
@@ -497,8 +497,7 @@ tarayıcıya ve sonucu SPI'ye taşıyan BFF'dir.
   `personalEmailVerifiedAt` (ISO-8601 UTC) damgası okunabiliyor. Özniteliğe doğrudan
   (Admin REST, içe aktarma) yazılmış bir adres doğrulanmış sayılmaz ve birincil
   yapılamaz.
-- `clubEmail`: SkyMail'in yazdığı kulüp e-postası (`clubEmail` özniteliği; ADR-0100
-  2026-12-03 eki), salt okur. Öznitelik yoksa ya da değer kulüp adresi değilse
+- `clubEmail`: SkyMail'in yazdığı kulüp e-postası (`clubEmail` özniteliği; [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)), salt okur. Öznitelik yoksa ya da değer kulüp adresi değilse
   (ASCII, küçük harfe çevrilerek karşılaştırılır, tam olarak kulüp alan adı
   `SKY_CLUB_EMAIL_DOMAIN`, varsayılan `yildizskylab.com`) `null`; değer küçük harfle
   döner. Token'a claim olarak girmez; Hesap Merkezi bu alanı okur. Girişte kullanıcı adı
@@ -832,7 +831,7 @@ ayrıca `REMOVE_TOTP`.
 
 ### Kişisel e-posta ve birincil adres (`email/*`)
 
-ADR-0044: kişinin **Okul e-postası** (`schoolEmail` özniteliği) YTÜ Microsoft
+[ADR 0044](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0044-two-e-mails-per-person-either-signs-in-primary-is-chosen.md): kişinin **Okul e-postası** (`schoolEmail` özniteliği) YTÜ Microsoft
 bağlantısıyla gelir ve buradan hiç yazılmaz; **Kişisel e-posta** (`personalEmail`)
 kişinin eklediği ve postasına gelen kodu kendi oturumunda girerek kanıtladığı adrestir; **Birincil e-posta**
 ikisinden kişinin seçtiğidir ve Keycloak `email` alanının ta kendisidir. Birincili
@@ -914,7 +913,7 @@ değişikliğiyle karşılaştırılır. Kodu kim okursa okusun, adresi başka b
 bağlayamaz; başka bir oturumdan denenen kod `404 no_pending_email_change` alır ve
 asıl sahibinin değişikliğine dokunmaz. (Link modeli bu yüzden bırakıldı: oturumsuz
 çalışan bir link, kendi hesabına kurbanın adresini ekleyen birinin, kurbana linke
-bastırarak adresi kendi hesabına bağlamasına izin veriyordu. ADR-0044 güncellemesi.)
+bastırarak adresi kendi hesabına bağlamasına izin veriyordu. [ADR 0044](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0044-two-e-mails-per-person-either-signs-in-primary-is-chosen.md) güncellemesi.)
 
 Her deneme kaydı depodan atomik olarak alır (`SingleUseObjectProvider.remove`):
 

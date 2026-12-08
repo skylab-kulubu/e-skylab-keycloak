@@ -36,8 +36,8 @@ Keycloak'ın adımını geri koyar. Ayrıntı: runbook §17.1.
 
 Faz 2'den önce YTÜ girişiyle açılan hesapların birincil e-postası (`email`) yoktur:
 `MicrosoftMapper` ilk girişte adresi siler. Operatör `config/fill-missing-primary-from-school.sh`
-ile bu hesaplara bir kereye mahsus okul adresini birincil yapar (eskylab-login-ux bilet 06, karar
-O5). Yalnız dört koşulun hepsi sağlanırsa yazar: `email` boş, OBS bağlantısı var, `schoolEmail`
+ile bu hesaplara bir kereye mahsus okul adresini birincil yapar.
+Yalnız dört koşulun hepsi sağlanırsa yazar: `email` boş, OBS bağlantısı var, `schoolEmail`
 dolu ve geçerli bir adres, adres başka hiçbir hesabın `email`, `schoolEmail` ya da
 `personalEmail` değeri değil. Yazılan: `email` = kırpılmış, küçük harfli okul adresi,
 `emailVerified=true`; hesabın geri kalanı okunduğu gibi kalır, posta gönderilmez, her yazma bir
@@ -50,7 +50,7 @@ derlenir; imaj yayını gerekmez. Production sunucusunda operatör sihirbazıyla
 
 ## İlk YTÜ girişi ve broker akışları
 
-Faz 2'den sonra (eskylab-login-ux bilet 07, ADR-0063 karar 5) ilk YTÜ girişiyle açılan hesap
+Faz 2'den sonra ([ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md)) ilk YTÜ girişiyle açılan hesap
 okul adresini doğrulanmış birincil e-posta olarak alır; boş birincil kalmaz. Bunu SPI'daki
 `sky-ytu-first-login` (`com.skylab.authenticator.SkyYtuFirstLogin`) yapar: first broker login
 akışının ilk adımıdır, `MicrosoftMapper`'ın boşalttığı aracı e-postasına `schoolEmail`'i
@@ -67,14 +67,14 @@ kipinde ve e-postası gelen kimlikte hiçbir şey yapmaz.
 Uzlaştırıcı Keycloak'ın yerleşik `first broker login` akışını bir kez `sky first broker login`
 adıyla kopyalar, adımı "review profile"dan önce REQUIRED ekler, profil sayfasını yalnız eksik
 alan varsa gösterir (`update.profile.on.first.login=missing`), bağlantıyla doğrulamayı
-(`idp-email-verification`) kapatır (ADR-0044), sonra realm'in first broker login bağlamasını
+(`idp-email-verification`) kapatır ([ADR 0044](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0044-two-e-mails-per-person-either-signs-in-primary-is-chosen.md)), sonra realm'in first broker login bağlamasını
 kopyaya çevirir. Bu yalnız açıkça istenince olur: `KEYCLOAK_YTU_FIRST_LOGIN=on` açar, `off` realm'i
 yerleşik akışa geri bağlar; varsayılan `keep` bağlamayı olduğu gibi bırakır (tam uzlaştırma
 özelliği açıp kapatmaz, bağlı kopyayı yalnız onarır). Kendi ilk giriş akışı seçili olan bir IdP
 realm bağlamasını görmez; uzlaştırıcı kimliği IdP okuyamadığı için OBS'yi bir kez operatör oturumu
 (`KEYCLOAK_RECONCILE_ONLY=first-broker-login`) realm bağlamasına bırakır. Üretimdeki OBS'nin elle
 yapılmış `first broker login for obs` geçersiz kılması da yalnız biçimi yerleşik akışla aynıysa
-kaldırılır (adı OBS'ye not edilir, akış silinmez); `off` onu geri yazar (bilet 22). Ayrıntı, üretim sırası ve geri dönüş: runbook §22. Harness
+kaldırılır (adı OBS'ye not edilir, akış silinmez); `off` onu geri yazar. Ayrıntı, üretim sırası ve geri dönüş: runbook §22. Harness
 `tests/ytu-first-login.sh` tek başına çalışır (stok imaj, SPI jar'ı, taklit YTÜ kiracısı).
 Üretimde elle yapılmış iki broker akışı da koddadır (keycloak-yayin 02, operatör adımı
 `KEYCLOAK_RECONCILE_ONLY=broker-flows`, kuru koşusu `KEYCLOAK_RECONCILE_CHECK=true`): OBS'nin post broker
@@ -102,7 +102,7 @@ tüm örnekler yeni SPI'ye geçmeli ve yeni alarm şablonu seed edilmiş olmalı
 ## Mevcut hesaba bağlama (SPI 1.25.0)
 
 SPI 1.25.0, yeni Microsoft hesabını mevcut SKY LAB hesabına kanıtla bağlamak için
-`sky-existing-account-prompt` ekler (bilet 12). `KEYCLOAK_EXISTING_ACCOUNT_PROMPT=on` yalnız etkin
+`sky-existing-account-prompt` ekler. `KEYCLOAK_EXISTING_ACCOUNT_PROMPT=on` yalnız etkin
 SKY LAB first-broker kopyasında soru, native parola/passkey + TOTP veya current-primary'ye altı
 haneli link kodu sunar; varsayılan `keep` kurulmamış özelliği açmaz. Primary ve doğrulama durumu
 korunur; native/A6 callback'leri PostgreSQL'de aynı Microsoft subject'in çift hesaba bağlanmasını
@@ -163,7 +163,7 @@ doğrulamada (`prompt=login`, `max_age`: Keycloak o oturumu olduğu gibi tutar) 
 bir kez sorulur. Olay `CUSTOM_REQUIRED_ACTION`, ayrıntı `sky_stay_signed_in` = `yes` ya da `no`.
 Parola ve geçiş anahtarı girişindeki "Beni hatırla" kutusu değişmedi. Tema sayfası
 `sky-stay-signed-in.ftl` (`theme/src/login/StaySignedIn.tsx`); temasız realm için SPI'nın yedek
-şablonu vardır. SPI 1.22.0'dan sonra soru e-postaya gelen kodla girişte de çıkar (bilet 08b). Uzlaştırıcı: `KEYCLOAK_STAY_SIGNED_IN=on` eylemi kaydeder, açar ve realm'in bütün
+şablonu vardır. SPI 1.22.0'dan sonra soru e-postaya gelen kodla girişte de çıkar. Uzlaştırıcı: `KEYCLOAK_STAY_SIGNED_IN=on` eylemi kaydeder, açar ve realm'in bütün
 gerekli eylemlerinden sonraya koyar (kişisel e-posta önerisinden sonra); `off` kapatır (geri dönüş);
 varsayılan `keep` dokunmaz, sıra bozulmuşsa uyarır. Ayrıntı: runbook §24.
 
@@ -193,7 +193,7 @@ OBS; Microsoft'a gidilmez, yalnız Keycloak'ın yönlendirmesi okunur); optimize
 ## E-postayla devam et: giriş kodu (SPI 1.21.0)
 
 SPI 1.21.0'dan sonra "E-postayla devam et": herkes e-postasına gelen 6 haneli kodla girebilir
-(eskylab-login-ux bilet 08, ADR-0063 karar 2, CONTEXT "Login code"). Bunu SPI'daki `sky-email-code`
+([ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md); e-skylab sözlüğünde "Login code"). Bunu SPI'daki `sky-email-code`
 (`com.skylab.account.EmailCodeAuthenticator`) yapar: kişi e-posta adresini ya da kullanıcı adını yazar,
 kod hesabın birincil e-postasına (birincili olmayan YTÜ hesabında okul adresine) gider, hangi
 tanımlayıcı yazılmış olursa olsun (parolalı girişin `LoginIdentifiers` kuralı). Adres sayfası her
@@ -206,7 +206,7 @@ SPI 1.22.1'e geçişte önceki sürümden kalan 8 haneli kodlar kabul edilmez; k
 ile bir kez yeni kod ister. Hata hesabın varlığına göre değişmez. Yanlış kod
 Keycloak'ın kaba kuvvet sayacına kişinin hatası olarak yazılır; kilitli ya da kapalı kişi doğru kodla da
 giremez. Doğru koddan sonra realm'in koşullu OTP'si gelir: TOTP'si olan kişiye TOTP yine sorulur
-(ADR-0063 S6). Gönderim sınırı: giriş oturumu başına saatte 5, IP sınıfı başına saatte 100, adres başına
+([ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md)). Gönderim sınırı: giriş oturumu başına saatte 5, IP sınıfı başına saatte 100, adres başına
 15 dakikada 3 ve günde 10, realm genelinde günde 500 (`SKY_EMAIL_CODE_DAILY_LIMIT`). Adres sınırını aşan
 istekte posta gitmez, ekran aynı kalır, oturumun eski kodu da yerini postalanmayan yeni koda bırakır
 (güvenlik incelemesi B3: kalan deneme sayısı iki tanımlayıcının aynı hesaba çıktığını söylemesin); genel sınır giriş
@@ -228,7 +228,7 @@ ve yazılan tanımlayıcı olmadan (olaylar jboss-logging ile sunucu günlüğü
 DISABLED yapar (geri dönüş), varsayılan `keep` dokunmaz; operatör adımı
 `KEYCLOAK_RECONCILE_ONLY=email-code-login`. Ayrıntı, üretim sırası ve geri dönüş: runbook §29. Harness
 `tests/login-by-email-code.sh` tek başına çalışır (stok imaj, SPI jar'ı, SkyNotify fixture'ı, Mailpit).
-Giriş teması (bilet 08b): ilk ekrandaki e-posta düğmesi, Keycloak adımı `auth.authenticationSelections`'ta
+Giriş teması: ilk ekrandaki e-posta düğmesi, Keycloak adımı `auth.authenticationSelections`'ta
 sunuyorsa (`sky-email-code-display-name`) koda geçer, sunmuyorsa bugünkü parola görünümünü açar;
 `sky-email-code.ftl` sayfası (`theme/src/login/EmailCode.tsx`) adres ve kod aşamalarını, 60 saniyelik
 yeniden gönderme sayacını, `one-time-code` alanını, "Parolanla gir"i ve passkey'i taşır. SPI 1.22.0'dan
@@ -237,7 +237,7 @@ yok) ve son sayfa olduğu için `LOGIN` olayının `sky_method=email_code` ayrı
 
 ## E-postayla kayıt (SPI 1.23.0)
 
-SPI 1.23.0'dan sonra aynı kapıdan e-postayla kayıt (eskylab-login-ux bilet 09, ADR-0063 karar 1, CONTEXT
+SPI 1.23.0'dan sonra aynı kapıdan e-postayla kayıt ([ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md); e-skylab sözlüğünde
 "Self-registration"); realm başına, varsayılan kapalı. Ayar `sky-email-code` yürütmesinin Keycloak
 yapılandırmasındadır (`sign-up`, yapılandırma adı `sky email code sign-up`); Keycloak'ın hazır kayıt
 sayfası (`registrationAllowed`) kapalı kalır. Açıkken hiçbir hesaba çıkmayan bir e-posta adresine kayıt
@@ -250,15 +250,15 @@ bağlamı, realm'in ad ve adres doğrulamaları): adres doğrulanmış birincil 
 `[a-z0-9._]{3,30}` alfabesi, çakışmada sayı), parola, grup ve realm varsayılanı dışında rol yok,
 `REGISTER` olayı (`register_method` ve `sky_method` `email_code`; RabbitMQ'ya kimlikleriyle gider,
 [`docs/keycloak-events-to-rabbitmq.md`](keycloak-events-to-rabbitmq.md)); kişi girer, oturum notu
-`sky-email-code.signed-up` bilet 10'un soruları içindir. YTÜ alan adındaki adres hesap açmaz, YTÜ
+`sky-email-code.signed-up` kayıt sonrası sorular ([after-sign-up-credentials.md](after-sign-up-credentials.md)) içindir. YTÜ alan adındaki adres hesap açmaz, YTÜ
 girişine (OBS) yönlendirilir. Adres bu arada bir hesaba eklendiyse ikinci hesap açılmaz, kod o hesapla
 girer; aynı adresin iki kaydı tek hesap açar (adres başına bir dakikalık kilit ve veritabanının tekil
 e-postası). Tema "Hesap aç"ı yürütme seçimiyle birlikte `sky-email-code-intent=sign-up` göndererek
 açar; hesabı olan kişi koddan sonra "Bu adresle zaten hesabın vardı, giriş yaptın." görür. Parola formu
 sayfası kaydın açık olduğunu `skyEmailCodeSignUp` ile söyler. Uzlaştırıcı `KEYCLOAK_EMAIL_CODE_SIGN_UP=on`
 ayarı açar, `off` kapatır (geri dönüş), `keep` dokunmaz; aynı operatör adımı
-(`KEYCLOAK_RECONCILE_ONLY=email-code-login`). Canlıda bilet 11 (Sudo e-posta kodu) ve 12 (çift hesap
-koruması) olmadan açılmaz; 10 (kayıt sonrası), 13 (hoş geldin) ve 24 (ardışık yanlış kod sayacı) de açılış bağımlılığıdır. Ayrıntı: runbook §30. Harness `tests/sign-up-by-email-code.sh` tek başına
+(`KEYCLOAK_RECONCILE_ONLY=email-code-login`). Canlıda Sudo e-posta kodu ve çift hesap
+koruması olmadan açılmaz; kayıt sonrası sorular, hoş geldin sayfası ve ardışık yanlış kod sayacı da açılmadan önce yayında olmalıdır. Ayrıntı: runbook §30. Harness `tests/sign-up-by-email-code.sh` tek başına
 çalışır.
 
 ## Silme sürerken giriş (SPI 1.28.0)

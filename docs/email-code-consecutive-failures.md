@@ -1,4 +1,4 @@
-# E-posta kodunda hesap başına kalıcı ardışık hata sınırı (bilet 24)
+# E-posta kodunda hesap başına kalıcı ardışık hata sınırı
 
 Bu değişiklik altı haneli kodun mevcut günlük yaklaşık 10 yanlış tavanına ek olarak, yerel
 hesabın ardışık yanlış kod sayısını veritabanında saklar. Sınır **100**: o hesaba yeni kod

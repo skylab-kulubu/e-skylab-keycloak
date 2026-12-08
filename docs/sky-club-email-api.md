@@ -3,16 +3,16 @@
 `sky-club-email`, SKY LAB Keycloak imajının içinde çalışan ayrı bir `RealmResourceProvider`
 uzantısıdır (`spi/src/main/java/com/skylab/clubemail`). SkyMail, verdiği etkin kulüp adresini
 kişinin hesabına **Kulüp e-postası** (`clubEmail` özniteliği) olarak buradan yazar, koşullu siler
-ve her gece listeyle uzlaştırır (e-skylab ADR-0100, 2026-12-03 eki; CONTEXT "Club e-mail").
+ve her gece listeyle uzlaştırır ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md); e-skylab sözlüğünde "Club e-mail").
 Hesaptaki başka hiçbir şeye dokunmaz. `sky-account` uzantısından ve onun bekçisinden bağımsızdır.
 
 Taban adres: `https://e.yildizskylab.com/realms/e-skylab/sky-club-email/v1`
 (entegrasyon: `http://localhost:18080/realms/e-skylab-test/sky-club-email/v1`). SkyMail
-çağrısı kenardan geçmez, Docker DNS üzerinden yapılır (ADR-0016).
+çağrısı kenardan geçmez, Docker DNS üzerinden yapılır ([ADR 0016](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0016-ingress-vs-internal-dns.md)).
 
 ## Genel bakış
 
-- **Uygulama izni** (e-skylab ADR 0101): yalnız `skymail-service`'in client credentials token'ı
+- **Uygulama izni** ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)): yalnız `skymail-service`'in client credentials token'ı
   (`azp` = `client_id`, kullanıcısı istemcinin kendi servis hesabı) ve `skymail-service`'in kendi
   rolü `club-email:write` (`resource_access.skymail-service`; servis hesabı hâlâ tutmalı). Kişinin
   token'ı rolü taşısa da, başka servis hesabının token'ı da `403`; token yoksa `401`. İstemci
@@ -43,7 +43,7 @@ bitmesini, koşullu silmeyi, keyset sayfalı listeyi ve günlükte adres olmamas
 
 | | |
 | --- | --- |
-| İzin türü | **Uygulama izni** (e-skylab ADR 0101; Microsoft Graph "Permissions: Application") |
+| İzin türü | **Uygulama izni** ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md); Microsoft Graph "Permissions: Application") |
 | Rol | `club-email:write`, `skymail-service` istemcisinin kendi rolü |
 | Kimde | yalnız `service-account-skymail-service` (operatörün `service-roles` adımı verir) |
 | Kişinin token'ı | **reddedilir** (`403`), rolü taşısa da |
@@ -66,7 +66,7 @@ Bekçi sırası:
 `skymail-service`'e hiçbir Keycloak yönetim rolü (`realm-management`) verilmez; bu uç yalnız
 `clubEmail`'i yazar.
 
-Rol neden `skymail-service`'in kendi rolü: ADR 0101'de rol, ucu sunan servisin istemcisindedir
+Rol neden `skymail-service`'in kendi rolü: [ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)'de rol, ucu sunan servisin istemcisindedir
 (core'un `members:read`'i gibi). Burada ucu sunan Keycloak'ın kendisidir ve API'si için ayrı bir
 istemcisi yoktur; Keycloak'ın yönetim istemcisine (`realm-management`) rol eklemek SkyMail'e
 yönetim yetkisi veriyormuş gibi görünürdü. Rol bu yüzden çağıranın kendi istemcisindedir (News
@@ -107,8 +107,8 @@ denetimleri yapar, hiçbir şey yazmaz (SkyMail'in `dry-run` kipi).
 | `400 invalid_request` | gövde ya da `check` sözleşme dışı |
 | `404 user_not_found` | `{sub}` bir kişi değil (yok ya da servis hesabı) |
 | `409 address_taken` | adres başka bir hesabın beş yuvasından birinde: kullanıcı adı, birincil (`email`), okul (`schoolEmail`), kişisel (`personalEmail`) ya da kulüp e-postası (`clubEmail`); harf duyarsız |
-| `409 address_is_primary` | adres kişinin kendi birincil e-postası (kuraldan önceki veri; bilet 36) |
-| `409 address_is_personal` | adres kişinin kendi kişisel e-postası (kuraldan önceki veri; ADR-0100 eki: kulüp alan adında kişisel ya da birincil duran adres Kulüp e-postası olarak yazılamaz) |
+| `409 address_is_primary` | adres kişinin kendi birincil e-postası (kuraldan önceki veri) |
+| `409 address_is_personal` | adres kişinin kendi kişisel e-postası (kuraldan önceki veri; [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md): kulüp alan adında kişisel ya da birincil duran adres Kulüp e-postası olarak yazılamaz) |
 | `422 invalid_address` | Kulüp e-postası değil |
 | `503 ownership_unavailable` | sahiplik kilidi alınamadı ya da sahiplik denetimi koşamadı; hiçbir şey yazılmadı, `Retry-After: 5` |
 
@@ -149,7 +149,7 @@ RFC 7807 (`application/problem+json`, `Cache-Control: no-store`): `type`
 günlükte ve olaylarda adres, token ya da gövde yoktur. Keycloak günlüğüne yalnız `sub` ve sonuç
 yazılır (`sky-club-email: put <sub> written|unchanged|checked`, `… refused <code>`,
 `delete <sub> removed|absent|no_account`). Yönetim olayı ve kullanıcı olayı üretilmez: atamanın
-ve bırakmanın izi SkyMail'in denetim kaydındadır (ADR-0100 eki, ADR-0062).
+ve bırakmanın izi SkyMail'in denetim kaydındadır ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md), [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)).
 
 ## User Profile bekçisi ile ilişki
 

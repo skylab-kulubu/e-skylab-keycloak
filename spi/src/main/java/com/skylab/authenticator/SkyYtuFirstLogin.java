@@ -27,7 +27,7 @@ import java.util.Map;
 
 /**
  * {@code sky-ytu-first-login}: the first step of the realm's first broker login flow
- * (eskylab-login-ux ticket 07, ADR-0063 decision 5). A new account opened by a first YTÜ login
+ * (ADR 0063). A new account opened by a first YTÜ login
  * starts with the School e-mail as its Primary e-mail (CONTEXT, Primary e-mail).
  *
  * <p>{@code MicrosoftMapper} empties the brokered e-mail on every YTÜ login, so that no login ever

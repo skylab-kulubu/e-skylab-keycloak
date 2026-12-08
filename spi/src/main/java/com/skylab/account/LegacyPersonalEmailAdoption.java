@@ -59,7 +59,7 @@ public final class LegacyPersonalEmailAdoption {
         UNVERIFIED,
         /** Legacy primary on a YTÜ domain: a school address is never a Personal e-mail. */
         SCHOOL_DOMAIN,
-        /** Legacy primary on the club's domain: never a Personal e-mail (ADR-0100's addendum of 2026-12-03). */
+        /** Legacy primary on the club's domain: never a Personal e-mail (ADR 0100). */
         CLUB_DOMAIN,
         /** Another verified legacy primary is the same address: neither is adopted. */
         DUPLICATE,

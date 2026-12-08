@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * The Club e-mail (CONTEXT "Club e-mail", ADR-0100's addendum of 2026-12-03): the club address
+ * The Club e-mail (CONTEXT "Club e-mail", ADR 0100): the club address
  * SkyMail gave a person, kept on the account as {@value #ATTRIBUTE} while the address is active.
  * Only SkyMail writes it, through this extension's sky-club-email endpoint; the User Profile lets
  * nobody edit it ({@code permissions.edit = []}, config/account-center-user-profile.json), neither

@@ -23,7 +23,7 @@ import java.util.function.LongSupplier;
 /**
  * The provider's one connection to the broker, used by the relay's thread only ({@link OutboxRelay}).
  * It publishes a batch of outbox messages on one confirm channel, one after the other without waiting
- * (order is not guaranteed, ADR-0071 decision 5), every message persistent and {@code mandatory},
+ * (order is not guaranteed, ADR 0071), every message persistent and {@code mandatory},
  * and says for each one whether the broker confirmed it ({@code basic.ack} for a message it did not
  * return) or why not ({@link Outcome}). Only a confirmed message leaves the outbox. RabbitMQ's
  * reliability guide: publisher confirms, persistent messages, mandatory.

@@ -26,7 +26,7 @@ import org.keycloak.protocol.oidc.OIDCLoginProtocol;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
 /**
- * {@code sky-email-code}: "E-postayla devam et", sign-in with a Login code (ADR-0063 decision 2,
+ * {@code sky-email-code}: "E-postayla devam et", sign-in with a Login code (ADR 0063,
  * CONTEXT "Login code", eskylab-login-ux 08). The person types an e-mail address or a username and
  * asks for a code; a six-digit code goes to the account's Primary e-mail (its School e-mail when it
  * has no Primary e-mail and is a Verified YTÜ account; spec S4), whichever identifier was typed;
@@ -46,15 +46,15 @@ import org.keycloak.sessions.AuthenticationSessionModel;
  * A disabled account whose Account erasure is running gets the same page and code; it is mailed,
  * after the request, that the account is being deleted ({@link AccountErasureNotice}).
  *
- * <p>Self-registration (ticket 09, ADR-0063 decision 1, CONTEXT "Self-registration"; off unless the
+ * <p>Self-registration (ADR 0063, CONTEXT "Self-registration"; off unless the
  * execution's {@value EmailCodeSignUp#CONFIG} setting is {@code true}, {@link EmailCodeSignUp}): an
  * e-mail address that names nobody is mailed a sign-up code instead of none, on the same page, in the
  * same budgets (the overall one stops sign-up codes when it is used up; sign-in codes go on). Only
  * the right code tells the two apart: it opens the sign-up form ({@link EmailCodeSignUp#TEMPLATE}),
  * or, for an address on a YTÜ school domain, sends the person to the YTÜ sign-in and opens nothing
  * (spec S3). An address on the club's domain ({@link ClubEmail#isClubDomain}) is never mailed a
- * sign-up code: the page is the same, the event says {@value #CLUB_DOMAIN} (ADR-0100's addendum of
- * 2026-12-03). The form takes a first and a last name and opens the account
+ * sign-up code: the page is the same, the event says {@value #CLUB_DOMAIN} (ADR 0100).
+ * The form takes a first and a last name and opens the account
  * ({@link SignUpAccounts}): the proven address as its verified Primary e-mail and Personal e-mail,
  * a username derived from it ({@link SignUpUsernames}), no password, no rights, a {@code REGISTER}
  * event; then the person is signed in. When the address got an account meanwhile (another sign-up,
@@ -365,7 +365,7 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
             failure(context, user, WRONG_CODE_CEILING, RATE_LIMITED_ERROR);
             mailable = false;
         } else if (signUpAddress != null && ClubEmail.isClubDomain(signUpAddress)) {
-            // ADR-0100's addendum of 2026-12-03, decision 7: a sign-up code to the club's domain would
+            // ADR 0100: a sign-up code to the club's domain would
             // land in the club's shared mailbox. Nothing is mailed; the page is the one anybody gets.
             signUpFailure(context, CLUB_DOMAIN, Errors.INVALID_REGISTRATION);
             signUpAddress = null;

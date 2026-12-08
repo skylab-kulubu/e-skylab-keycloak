@@ -34,7 +34,7 @@ import java.util.Set;
  *
  * <p>No address on the club's domain ({@link ClubEmail#isClubDomain}, subdomains and Unicode
  * look-alikes included) becomes a Personal or a Primary e-mail: mail to it lands in the club's
- * shared mailbox ({@code 400 email_club_domain}, ADR-0100's addendum of 2026-12-03). The Club e-mail
+ * shared mailbox ({@code 400 email_club_domain}, ADR 0100). The Club e-mail
  * itself is never written here.
  */
 public final class EmailResource {
@@ -298,7 +298,7 @@ public final class EmailResource {
         MISSING,
         /**
          * It is on the club's domain (a Personal e-mail from before the rule) and not yet the verified
-         * primary: it never becomes one (ADR-0100's addendum of 2026-12-03, decision 6).
+         * primary: it never becomes one (ADR 0100).
          */
         CLUB_DOMAIN,
         /** It exists but nobody proved it: the personal code was never confirmed, or the school
@@ -340,7 +340,7 @@ public final class EmailResource {
         EventBuilder event = request.event(caller).detail(Details.CONTEXT, PROFILE_CONTEXT);
         switch (PrimaryEmail.write(request.session(), request.realm(), user, address, event)) {
             // No address on the club's domain becomes the primary: account mail would land in the
-            // club's shared mailbox (ADR-0100's addendum of 2026-12-03, decision 6).
+            // club's shared mailbox (ADR 0100).
             case CLUB_DOMAIN -> throw Problems.primaryClubDomain().exception();
             case TAKEN -> throw Problems.emailTaken().exception();
             case UNCHANGED, WRITTEN -> { }

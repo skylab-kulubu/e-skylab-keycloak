@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Self-registration on the "E-postayla devam et" door (eskylab-login-ux 09, ADR-0063 decision 1,
+ * Self-registration on the "E-postayla devam et" door (ADR 0063,
  * CONTEXT "Self-registration"): the switch, the page and the names that {@link EmailCodeAuthenticator}
  * shares with the theme. The flow itself is the authenticator's.
  *

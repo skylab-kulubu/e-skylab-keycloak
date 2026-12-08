@@ -28,7 +28,7 @@ kcadm komutları `get`, `create`, `update`, `delete`, `add-roles`, `remove-roles
 (varsayılan; oturum başlayamazsa çağrı başına JVM, stderr'de `[reconcile] ` öneki olmayan tek
 `Reconciliation session not started (…)` satırıyla), `off` (çağrı başına JVM, eski davranış ve geri
 dönüş, runbook §7) ya da `required` (oturum başlayamazsa koşu durur; harness). Oturum yalnız
-sınıfları denetlenmiş kcadm sürümlerinde açılır (26.4 ve 26.7, `config/reconcile-session.sh`'te `SESSION_KCADM_VERSIONS`);
+sınıfları denetlenmiş kcadm sürümlerinde açılır (26.4, 26.7 ve 26.8, `config/reconcile-session.sh`'te `SESSION_KCADM_VERSIONS`);
 Keycloak yükseltmesinde harness'in `required` koşusu durur ve liste denetimden sonra genişletilir.
 Oturum koşu ortasında durursa (JVM ölümü, yazılamayan çıktı) koşu yeni istek göndermeden exit 1 ile
 biter; son satır nedeni söyler. O sırada bir yazma sürüyorsa Keycloak'a ulaşıp ulaşmadığı bilinmez
@@ -62,3 +62,17 @@ kendi kcadm oturumuyla tek başına koştuğu admin paneli adımıdır ([Admin p
 `account-center-config` istemcisinin oluşturulması veya gizli anahtarının döndürülmesi ayrı ve
 denetlenebilir bir başlangıç adımıdır; ana yönetici bilgileri normal Compose
 yığınına girmez.
+
+Keycloak 26.8.2'den beri Admin REST API yalnız kendisi için verilmiş token'ı kabul eder: `aud`
+realm'in Admin API adresini, `scope` `kc-admin-api`'yi taşımalıdır (yerleşik `kc-admin-api` istemci
+kapsamı; RFC 9700). Keycloak'ın göçü bu kapsamı yalnız `admin-cli` ve `security-admin-console`'a
+verir. Admin REST API'yi kendi istemci kimliğiyle (client credentials) çağıran istemcilere
+uzlaştırıcı onu varsayılan istemci kapsamı olarak verir (`reconcile_admin_api_audience`,
+`ADMIN_API_CALLER_CLIENTS`): `account-center-config`, `core`, `skynotify-backend` ve OpenBao
+döndürücüsünün `secret-rotator`'ı (realm'de yoksa atlanır). Listede olmayan bir istemci Admin REST
+API'den 401 alır. Yükseltmeden sonraki ilk koşuda uzlaştırıcının kendi token'ı da reddedilir; bu
+yüzden adım önce bir kez operatör oturumuyla tek başına koşar (`KEYCLOAK_RECONCILE_ONLY=admin-api`,
+`KEYCLOAK_RECONCILE_KCADM_CONFIG`; `KEYCLOAK_RECONCILE_CHECK=true` ile kuru koşu). Uzlaştırıcı
+kimliği kurulamazsa ilk okumada bunu söyleyen satırla durur. `config/bootstrap-reconciler.sh`
+kapsamı `account-center-config`'e kendisi de verir. Sandbox realm'inde uzlaştırıcı kimliği
+olmadığından adım her seferinde operatör oturumuyla koşar.

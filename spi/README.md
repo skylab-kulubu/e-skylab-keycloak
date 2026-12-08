@@ -13,7 +13,7 @@ sağlayıcıları, olay kaydı, User Profile) kullanır; ikinci bir kullanıcı 
 | --- | --- |
 | Maven koordinatı | `com.skylab:e-skylab-spi:1.31.0` |
 | Java | 21 (`maven.compiler.release`) |
-| Keycloak API'si | `keycloak-server-spi`, `keycloak-server-spi-private`, `keycloak-services`, `keycloak-model-jpa` 26.7.4 (`provided`) |
+| Keycloak API'si | `keycloak-server-spi`, `keycloak-server-spi-private`, `keycloak-services`, `keycloak-model-jpa` 26.8.2 (`provided`) |
 | Test | JUnit 5.13.4, Mockito 5.20.0 (birim) + depo kökündeki `tests/` harness'i (gerçek Keycloak) |
 
 ## Sağlayıcılar
@@ -111,11 +111,12 @@ mvn -B -f spi/pom.xml verify
 
 - Modül Keycloak'ın iç API'lerine (`keycloak-services`, `keycloak-server-spi-private`,
   `keycloak-model-jpa`) karşı derlenir; bu API'ler sürümler arasında değişebildiği için JAR
-  yalnız derlendiği Keycloak sürümüyle (bugün **26.7.4**) çalıştırılır.
+  yalnız derlendiği Keycloak sürümüyle (bugün **26.8.2**) çalıştırılır.
 - `pom.xml`'deki `keycloak.version`, `Dockerfile`'daki Keycloak imajı ve
   `rabbitmq-provider/pom.xml` aynı sürümü söylemelidir; `tests/check-version-consistency.sh`
   bunu CI'da denetler.
 - Keycloak yükseltmesi bu üçünü birlikte değiştirir, ardından tam CI ve yükseltme runbook'u
-  ([docs/keycloak-26.7.4-upgrade-runbook.md](../docs/keycloak-26.7.4-upgrade-runbook.md)) izlenir.
+  ([docs/keycloak-26.8.2-upgrade.md](../docs/keycloak-26.8.2-upgrade.md), yedek ve geri dönüş için
+  [docs/keycloak-26.7.4-upgrade-runbook.md](../docs/keycloak-26.7.4-upgrade-runbook.md)) izlenir.
 - SPI sürümü (`pom.xml` `version`) her davranış değişikliğinde artar; `Dockerfile`'daki JAR adı
   aynı sürümü taşır ve sürüm denetimi ikisini karşılaştırır.

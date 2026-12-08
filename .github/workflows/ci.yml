@@ -55,7 +55,7 @@ jobs:
       full: ${{ steps.mode.outputs.full }}
       promoted-from: ${{ steps.mode.outputs.promoted-from }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Choose the full or the fast set
         id: mode
@@ -99,7 +99,7 @@ jobs:
       other: ${{ steps.scope.outputs.other }}
       affected: ${{ steps.scope.outputs.affected }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A pull request checks out GitHub's merge commit: HEAD^1 is the base it merges into; a
           # push to main or production its squash commit: HEAD^1 is the commit it replaces.
@@ -170,14 +170,14 @@ jobs:
     env:
       KEYCLOAK_TEST_IMAGE: account-keycloak:static
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify Keycloak and fixture image pins and the workflow wiring
         run: |
           bash tests/check-version-consistency.sh
           bash tests/check-fresh-runner.sh
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.22.1
           cache: npm
@@ -222,10 +222,10 @@ jobs:
           producer: keycloak
           document: rabbitmq-provider/asyncapi.json
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build the Keycloak image (SPI and RabbitMQ provider tests included)
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
@@ -259,9 +259,9 @@ jobs:
       # Marks the image the screenshot baselines were rendered in, so visual.spec.ts runs.
       SL_VISUAL_BASELINE_ENV: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.22.1
           cache: npm
@@ -282,7 +282,7 @@ jobs:
 
       - name: Keep screenshot diffs when the visual baselines drift
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: theme-visual-diffs
           path: theme/test-results
@@ -311,7 +311,7 @@ jobs:
     env:
       KEYCLOAK_TEST_IMAGE: e-skylab-keycloak-candidate:ci
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify Keycloak and fixture image pins
         run: |
@@ -324,10 +324,10 @@ jobs:
           uses: image
           save: 'false'
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build candidate image once
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
@@ -363,7 +363,7 @@ jobs:
           subject-path: ${{ runner.temp }}/keycloak-ci-candidate/candidate-image.tar.gz
 
       - name: Upload the built candidate
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: keycloak-ci-candidate
           path: ${{ runner.temp }}/keycloak-ci-candidate
@@ -421,14 +421,14 @@ jobs:
       IMAGE_ID: ${{ needs.candidate.outputs.image-id }}
       IMAGE_SHA256: ${{ needs.candidate.outputs.image-sha256 }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify Keycloak and fixture image pins
         run: |
           bash tests/check-version-consistency.sh
           bash tests/check-fresh-runner.sh
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.22.1
           cache: npm
@@ -475,7 +475,7 @@ jobs:
           bash ../tests/check-welcome-theme.sh
 
       - name: Download the built candidate
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           name: keycloak-ci-candidate
           path: ${{ runner.temp }}/keycloak-ci-candidate
@@ -506,7 +506,7 @@ jobs:
             > "$receipt_dir/$INTEGRATION_GROUP"
 
       - name: Upload this group's receipt
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: keycloak-ci-tested-${{ matrix.group }}
           path: ${{ runner.temp }}/keycloak-ci-tested
@@ -515,7 +515,7 @@ jobs:
 
       - name: Keep only the whitelisted WebAuthn failure diagnostic
         if: failure() && matrix.group == 'spi'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spi-webauthn-safe-diagnostic
           path: theme/test-results/**/webauthn-safe-diagnostic.json
@@ -558,7 +558,7 @@ jobs:
     # the drift alarm's runs on the sandbox (ekip-yetkileri ticket 07) included.
     timeout-minutes: 70
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Role groups and Leader application roles against a throwaway Keycloak
         run: bash tests/role-groups.sh
@@ -578,9 +578,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: 21
@@ -589,7 +589,7 @@ jobs:
         with:
           uses: spi-theme
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.22.1
           cache: npm
@@ -644,7 +644,7 @@ jobs:
     # site-clients 7-9 minutes, skyapp-cms-editor 3-4 (19 full runs to 2026-12-04).
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: event site clients and editor grants against a throwaway Keycloak
         run: bash tests/site-clients.sh
@@ -665,7 +665,7 @@ jobs:
     # login-clients 4-6 minutes, inscribed-cms-roles 3-4, sandbox-admin-local-client 2-3.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: login client narrowing against a throwaway Keycloak
         run: bash tests/login-clients.sh
@@ -689,9 +689,9 @@ jobs:
     # master-console 5-7 minutes, dk-read-only 4-5.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.22.1
           cache: npm
@@ -716,7 +716,7 @@ jobs:
 
       - name: Keep the console sign-in screenshots when it fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: master-console-screenshots
           path: theme/test-results
@@ -736,7 +736,7 @@ jobs:
     # About 2, 2, 1 and 3 minutes.
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: sandbox site clients script against a throwaway Keycloak
         run: bash tests/sandbox-site-clients.sh
@@ -759,7 +759,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: SkyNotify rename script against a throwaway Keycloak
         run: bash tests/skynotify-rename.sh
@@ -777,15 +777,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.22.1
           cache: npm
           cache-dependency-path: theme/package-lock.json
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: 21
@@ -831,9 +831,9 @@ jobs:
     env:
       B12_PG_IMAGE: postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: 21
@@ -842,7 +842,7 @@ jobs:
         with:
           uses: spi
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.22.1
           cache: npm
@@ -895,7 +895,7 @@ jobs:
 
       - name: Keep the native passkey browser traces when one fails
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: email-code-and-account-link-trace
           path: theme/test-results
@@ -921,9 +921,9 @@ jobs:
     # About 2, 3 and 4 minutes.
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: 21
@@ -987,7 +987,7 @@ jobs:
       - integration-group
       - integration
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Every selected job passed
         env:

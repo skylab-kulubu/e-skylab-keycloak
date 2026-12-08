@@ -940,7 +940,7 @@ done <"$SECRETS_FILE"
 # ---------------------------------------------------------------------------------------------
 CURRENT_STAGE='web handoff claims on ordinary logins'
 # The realm keeps remember-me on (config/account-center-realm.json: a 30-day SSO max next to the
-# 8-hour one); this stage switches it on for a realm the reconciler has not made so, and puts it back.
+# 12-hour one); this stage switches it on for a realm the reconciler has not made so, and puts it back.
 realm_session_before=$(kcadm get "realms/$REALM" -c | jq -c '{rememberMe, ssoSessionMaxLifespanRememberMe}')
 kcadm update "realms/$REALM" -s rememberMe=true -s ssoSessionMaxLifespanRememberMe=2592000 >/dev/null
 for remember in off on; do

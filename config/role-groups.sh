@@ -4,18 +4,22 @@
 # a security group, never to a person; here a person gets a client role by being a member of a leaf
 # /ROLLER/<APP>-<ROLE>, and the leaf holds that one client's roles.
 #
-# config/role-groups.json lists the leaves (name, client, roles, display_name_tr, description_tr). The
-# script
+# config/role-groups.json lists the leaves (name, client, roles, display_name_tr, description_tr). A
+# group path leaf names group_path_app instead of a client and roles (Yusuf's R7 of 2026-12-07:
+# OpenBao's administrators are /ROLLER/OPENBAO-ADMIN, not /ADMIN): the app reads the group by its full
+# path in the token's groups claim (OpenBao's OIDC role binds bound_claims to it, on OpenBao's side), so
+# the leaf holds no role. The script
 #   - creates /ROLLER (it holds no role) and every leaf that is missing, with the attributes
 #     display_name_tr and description_tr (written again when they differ);
-#   - maps each leaf's roles to it; a role mapped to a leaf beyond its list (another role of the
-#     client, another client's role, a realm role), a role mapped to /ROLLER itself, a subgroup under
-#     a leaf and a group under /ROLLER that the file does not list are WARNINGs and are never taken
-#     away;
+#   - maps each role leaf's roles to it; a role mapped to a leaf beyond its list (another role of the
+#     client, another client's role, a realm role), any role mapped to a group path leaf, a role mapped
+#     to /ROLLER itself, a subgroup under a leaf and a group under /ROLLER that the file does not list
+#     are WARNINGs and are never taken away;
 #   - never adds or removes a member: membership is made in the SKY LAB admin panel (and moved there
 #     from the direct grants by the rol-temizligi F2 wizard).
-# A leaf whose client or one of whose roles does not exist in the realm is a WARNING and is skipped
-# (not created), so the same file serves e-skylab and e-skylab-sandbox. A leaf name that contains a
+# A role leaf whose client or one of whose roles does not exist in the realm is a WARNING and is skipped
+# (not created), so the same file serves e-skylab and e-skylab-sandbox; a group path leaf needs neither
+# and is created in both. A leaf name that contains a
 # team code of the realm (a top team /UYELER/<area>/<team> or a Sub-team right under one) is a
 # PROBLEM and is skipped (spec §7.3: role group names never read as a team). A default group at or under /ROLLER is a PROBLEM and
 # nothing is written (every new user would get the roles).
@@ -375,6 +379,42 @@ else
 fi
 
 # --- the leaves -------------------------------------------------------------------------------------
+# path_leaf NAME PATH DISPLAY DESCRIPTION APP: a group path leaf (group_path_app): created with its
+# attributes, never given a role; a role it holds is a WARNING and stays.
+path_leaf() {
+  local name=$1 path=$2 display=$3 description=$4 app=$5 id held held_client held_role extra='' subgroups
+  id=${existing[$name]:-}
+  if [[ -z $id ]]; then
+    change "create the group path leaf $path ($app reads it by its path in the groups claim; no role, no member)"
+    if [[ $MODE == apply ]]; then
+      attribute_options "$display" "$description"
+      kcadm_write create "groups/$root_id/children" -r "$TARGET_REALM" -s "name=$name" "${ATTRIBUTE_OPTIONS[@]}"
+      id=$(group_id "$path")
+      [[ -n $id ]] || problem "$path could not be read back after it was created"
+    fi
+    return 0
+  fi
+  if [[ $(attribute "$id" display_name_tr) != "$display" || $(attribute "$id" description_tr) != "$description" ]]; then
+    change "write display_name_tr and description_tr of $path"
+    if [[ $MODE == apply ]]; then
+      attribute_options "$display" "$description"
+      kcadm_write update "groups/$id" -r "$TARGET_REALM" "${ATTRIBUTE_OPTIONS[@]}"
+    fi
+  else
+    log "$path: unchanged (group path leaf of $app, no role)"
+  fi
+  held=$(mappings "$id")
+  while IFS=$'\t' read -r held_client held_role; do
+    [[ -n $held_role ]] || continue
+    [[ $held_client == - ]] && held_client=realm
+    extra+=", $held_client/$held_role"
+  done <<<"$held"
+  [[ -z $extra ]] || warning "$path holds ${extra#, } (a group path leaf holds no role: $app reads the group by its path); not taken away"
+  subgroups=$(children "$id")
+  subgroups=$(sed '/^$/d' <<<"$subgroups" | wc -l | tr -d ' ')
+  [[ $subgroups == 0 ]] || warning "$path has $subgroups subgroup(s): a role group is a leaf ($app matches its own path, never a subgroup's); not removed"
+  return 0
+}
 declare -A existing=() client_uuids=()
 if [[ -n $root_id ]]; then
   leaves_read=$(children "$root_id")
@@ -384,7 +424,8 @@ if [[ -n $root_id ]]; then
 fi
 managed=()
 for leaf in "${LEAVES[@]}"; do
-  IFS=$'\t' read -r name client roles display description <<<"$leaf"
+  # client and roles are "-" for a group path leaf, app is "-" for a role leaf (ReconcileJson).
+  IFS=$'\t' read -r name client roles display description app <<<"$leaf"
   managed+=("$name")
   path="/$ROOT/$name"
   for code in ${team_codes[@]+"${team_codes[@]}"}; do
@@ -393,6 +434,10 @@ for leaf in "${LEAVES[@]}"; do
       continue 2
     fi
   done
+  if [[ $app != - ]]; then
+    path_leaf "$name" "$path" "$display" "$description" "$app"
+    continue
+  fi
   if [[ -z ${client_uuids[$client]+set} ]]; then
     client_uuids[$client]=$(uuid_by "$client")
   fi

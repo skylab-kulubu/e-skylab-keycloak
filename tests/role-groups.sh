@@ -19,13 +19,16 @@
 # What it proves:
 #   - every realm but e-skylab and e-skylab-sandbox is refused before a login (exit 2), an invalid
 #     role group file too;
-#   - role-groups: --check plans /ROLLER and the 15 leaves with their roles and writes nothing;
-#     --apply makes exactly that (attributes, one client's roles a leaf, no member); a second --apply
-#     writes nothing (no admin event); drift (a role taken away, an attribute changed) is repaired,
-#     and what is beyond the file (an extra role on a leaf, a role on /ROLLER, a subgroup, a group
-#     the file does not list) is a WARNING and stays; a member of a leaf carries its role in the
-#     token; a default group under /ROLLER and a leaf named like a team are PROBLEMs (exit 1); in the
-#     sandbox a leaf whose client is missing is skipped with a WARNING (exit 0);
+#   - role-groups: --check plans /ROLLER, the 15 role leaves with their roles and the group path leaf
+#     OPENBAO-ADMIN (group_path_app: no client, no role) and writes nothing; --apply makes exactly that
+#     (attributes, one client's roles a role leaf, no role on the group path leaf, no member); a
+#     second --apply writes nothing (no admin event); drift (a role taken away, an attribute changed)
+#     is repaired, and what is beyond the file (an extra role on a leaf, any role on the group path
+#     leaf, a role on /ROLLER, a subgroup, a group the file does not list) is a WARNING and stays; a
+#     member of a leaf carries its role in the token; a default group under /ROLLER and a leaf named
+#     like a team are PROBLEMs (exit 1); in the sandbox a role leaf whose client is missing is skipped
+#     with a WARNING (exit 0) and the group path leaf is made; a file whose group path leaf also names
+#     a client is refused (exit 2);
 #   - --audit counts direct holders and lists the groups outside the allowed places, and never
 #     prints a person's name;
 #   - leader-app-roles: only the top teams' LIDERLER and KOORDINATORLER get skycloud:access (not a
@@ -38,7 +41,7 @@
 #     live) or the panel area (PANEL|path|client|role): an app role on a top team or a Sub-team and
 #     on a person is the panel's and no drift; an admin role on a team, an app role on an area and a
 #     realm role outside the Privileged roots are PROBLEMs; the role groups' and the Leader groups'
-#     code area roles are as expected; through the reconciler's step the Privileged roots' own
+#     code area roles are as expected, the group path leaf has none; through the reconciler's step the Privileged roots' own
 #     expectations come in (present and missing); nothing is written and no person is named;
 #   - its drift summary (ekip-yetkileri ticket 07): each drift is one SAPMA line of its class (S1 a
 #     person's admin role, S1-realm a person's realm role, S2-eksik, S2-fazla, S2b an admin role on a
@@ -110,6 +113,8 @@ SANDBOX=e-skylab-sandbox
 LEAVES=(FORMS-ACCESS FORMS-ALL PLACE-ADMIN PLACE-MODERATOR SKYNOTIFY-ACCESS SKYNOTIFY-TEMPLATES-READ
   SKYNOTIFY-TEMPLATE-WRITE SKYNOTIFY-LISTS-READ SKYNOTIFY-LISTS-WRITE SKYNOTIFY-MAILS-READ SKYNOTIFY-MAILS-WRITE
   SKYNOTIFY-MAILS-APPROVE CF-ZERO-TRUST-ACCESS SKYCLOUD-ACCESS SKYCLOUD-ADMIN)
+# The group path leaves (group_path_app): the app reads the group by its path, the leaf holds no role.
+PATH_LEAVES=(OPENBAO-ADMIN)
 LEADER_ROLES='["skycloud/skycloud:access"]'
 CURRENT_STAGE=startup
 SESSION_PARITY_DIR=$(mktemp -d)
@@ -297,14 +302,18 @@ make_fixture() {
 CURRENT_STAGE='Keycloak start'
 [[ -n $IMAGE ]] || fail 'Dockerfile has no ARG KEYCLOAK_IMAGE'
 for tool in jq curl; do command -v "$tool" >/dev/null || fail "$tool is required"; done
-jq -e '.groups | length == 15' "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null \
-  || fail 'config/role-groups.json does not list the 15 role groups (ticket 05 and SkyCloud)'
+jq -e '.groups | length == 16' "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null \
+  || fail 'config/role-groups.json does not list the 16 role groups (ticket 05, SkyCloud and OpenBao)'
 # Static rules of the file (the script enforces them too): the team code name rule, one client a
 # leaf, no leaf name containing a team code of the club.
-jq -e '[.groups[].name] | all(test("^[A-Z][A-Z0-9-]{1,23}$")) and (unique | length == 15)' \
+jq -e '[.groups[].name] | all(test("^[A-Z][A-Z0-9-]{1,23}$")) and (unique | length == 16)' \
   "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null || fail 'a role group name breaks the team code rule'
-jq -e '.groups | all((.client | type) == "string" and (.roles | length) > 0)' \
-  "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null || fail 'a role group does not name exactly one client'
+jq -e '[.groups[] | select(has("group_path_app") | not)] | length == 15
+  and all((.client | type) == "string" and (.roles | length) > 0)' \
+  "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null || fail 'a role leaf does not name exactly one client'
+jq -e '[.groups[] | select(has("group_path_app"))] | map(.name) == ["OPENBAO-ADMIN"]
+  and all(.group_path_app == "openbao" and (has("client") | not) and (has("roles") | not))' \
+  "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null || fail 'OPENBAO-ADMIN is not the one group path leaf (openbao, no client, no roles)'
 for code in AIRLAB ALGOLAB BIZBIZE GECEKODU MOBILAB SKYDEVOPS SKYSEC WEBLAB CHAINLAB GAMELAB SKYSIS ARTLAB \
   YILDIZJAM SKYDAYS AGC; do
   jq -e --arg c "$code" '[.groups[].name] | all(contains($c) | not)' "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null \
@@ -357,7 +366,17 @@ bad=$(docker exec -e KEYCLOAK_REALM=$REALM -e KEYCLOAK_ROLE_GROUPS_FILE=/tmp/bad
 trap 'on_error "$LINENO"' ERR
 [[ $status == 2 ]] || { printf '%s\n' "$bad" >&2; fail "a role group file with a name twice was not refused (exit $status)"; }
 expect_line "$bad" 'is not a valid role group file; nothing was read or changed' 'the invalid file was not reported'
-printf '    master refused (exit 2) by both scripts; a file with a name twice refused (exit 2)\n'
+# A group path leaf names no client and no role.
+printf '{"root":"ROLLER","root_display_name_tr":"a","root_description_tr":"b","groups":[{"name":"OPENBAO-ADMIN","group_path_app":"openbao","client":"openbao","display_name_tr":"x","description_tr":"y"}]}\n' \
+  | docker exec -i "$CONTAINER" sh -c 'cat > /tmp/bad-role-groups.json'
+trap - ERR
+bad=$(docker exec -e KEYCLOAK_REALM=$REALM -e KEYCLOAK_ROLE_GROUPS_FILE=/tmp/bad-role-groups.json "$CONTAINER" \
+  bash "$IN_CONTAINER_CONFIG/role-groups.sh" --kcadm-config "$KCADM_CONFIG" --apply 2>&1) && status=0 || status=$?
+trap 'on_error "$LINENO"' ERR
+[[ $status == 2 ]] || { printf '%s\n' "$bad" >&2; fail "a group path leaf with a client was not refused (exit $status)"; }
+expect_line "$bad" 'OPENBAO-ADMIN is a group path leaf (group_path_app): it names no client and no roles' 'the group path leaf with a client was not named'
+expect_line "$bad" 'is not a valid role group file; nothing was read or changed' 'the group path leaf with a client was not reported'
+printf '    master refused (exit 2) by both scripts; a file with a name twice or a group path leaf with a client refused (exit 2)\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='fixtures'
@@ -384,21 +403,24 @@ for leaf in "${LEAVES[@]}"; do
 done
 expect_line "$checked" 'would map forms/skyforms:access to /ROLLER/FORMS-ACCESS' 'a mapping was not planned'
 expect_line "$checked" 'would map cloudflare-zero-trust/cloudflare:zero-trust:access to /ROLLER/CF-ZERO-TRUST-ACCESS' 'a mapping was not planned'
-expect_line "$checked" 'check: 31 change(s) pending, 0 warning(s), 0 problem(s)' 'the dry run did not count 1 + 15 + 15 changes'
+expect_line "$checked" 'would create the group path leaf /ROLLER/OPENBAO-ADMIN (openbao reads it by its path in the groups claim; no role, no member)' \
+  'the group path leaf was not planned'
+reject_line "$checked" 'to /ROLLER/OPENBAO-ADMIN' 'a role was planned for the group path leaf'
+expect_line "$checked" 'check: 32 change(s) pending, 0 warning(s), 0 problem(s)' 'the dry run did not count 1 + 15 + 15 + 1 changes'
 ! group_exists "$REALM" /ROLLER || fail 'the dry run created /ROLLER'
 [[ $(events "$REALM") == "$before" ]] || fail 'the dry run wrote something'
-printf '    --check plans /ROLLER, 15 leaves and 15 mappings and writes nothing\n'
+printf '    --check plans /ROLLER, 15 role leaves, 15 mappings and the group path leaf and writes nothing\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='role-groups: applied, then nothing more'
 applied=$(run_expecting 0 role-groups.sh "$REALM" --apply)
-expect_line "$applied" 'applied 31 change(s), 0 warning(s), 0 problem(s)' 'the apply did not make the planned changes'
+expect_line "$applied" 'applied 32 change(s), 0 warning(s), 0 problem(s)' 'the apply did not make the planned changes'
 [[ $(group_roles "$REALM" /ROLLER) == '[]' ]] || fail '/ROLLER holds a role'
 root=$(kcadm get "groups/$(group_id "$REALM" /ROLLER)" -r "$REALM")
 jq -e '.attributes.display_name_tr == ["Rol grupları"] and (.attributes.description_tr[0] | length) > 20' <<<"$root" >/dev/null \
   || fail "/ROLLER lacks its attributes: $root"
 [[ $(kcadm get "groups/$(group_id "$REALM" /ROLLER)/children" -r "$REALM" -q max=100 | jq -c '[.[].name] | sort') \
-  == "$(printf '%s\n' "${LEAVES[@]}" | jq -R . | jq -sc 'sort')" ]] || fail '/ROLLER does not hold exactly the 15 leaves'
+  == "$(printf '%s\n' "${LEAVES[@]}" "${PATH_LEAVES[@]}" | jq -R . | jq -sc 'sort')" ]] || fail '/ROLLER does not hold exactly the 16 leaves'
 while IFS=$'\t' read -r name client roles; do
   want=$(jq -nc --arg c "$client" --arg r "$roles" '[$r | split(" ")[] | $c + "/" + .] | sort')
   [[ $(group_roles "$REALM" "/ROLLER/$name") == "$want" ]] || fail "/ROLLER/$name does not hold exactly $want: $(group_roles "$REALM" "/ROLLER/$name")"
@@ -407,13 +429,21 @@ while IFS=$'\t' read -r name client roles; do
   jq -e '(.attributes.display_name_tr | length) == 1 and (.attributes.description_tr | length) == 1' \
     <<<"$(kcadm get "groups/$(group_id "$REALM" "/ROLLER/$name")" -r "$REALM")" >/dev/null \
     || fail "/ROLLER/$name lacks its attributes"
-done < <(jq -r '.groups[] | [.name, .client, (.roles | join(" "))] | @tsv' "$REPOSITORY_ROOT/config/role-groups.json")
+done < <(jq -r '.groups[] | select(has("client")) | [.name, .client, (.roles | join(" "))] | @tsv' "$REPOSITORY_ROOT/config/role-groups.json")
+openbao_admin=$(group_id "$REALM" /ROLLER/OPENBAO-ADMIN)
+[[ $(group_roles "$REALM" /ROLLER/OPENBAO-ADMIN) == '[]' ]] || fail "/ROLLER/OPENBAO-ADMIN holds a role: $(group_roles "$REALM" /ROLLER/OPENBAO-ADMIN)"
+[[ $(kcadm get "groups/$openbao_admin/members" -r "$REALM" | jq length) == 0 ]] || fail '/ROLLER/OPENBAO-ADMIN has a member'
+jq -e --slurpfile file "$REPOSITORY_ROOT/config/role-groups.json" \
+  '($file[0].groups[] | select(.name == "OPENBAO-ADMIN")) as $leaf
+  | .attributes.display_name_tr == [$leaf.display_name_tr] and .attributes.description_tr == [$leaf.description_tr]' \
+  <<<"$(kcadm get "groups/$openbao_admin" -r "$REALM")" >/dev/null || fail '/ROLLER/OPENBAO-ADMIN lacks its attributes'
 before=$(events "$REALM")
 again=$(run_expecting 0 role-groups.sh "$REALM" --apply)
 expect_line "$again" 'applied 0 change(s), 0 warning(s), 0 problem(s)' 'the second apply changed something'
 expect_line "$again" '/ROLLER: unchanged' 'the second apply did not verify the root'
+expect_line "$again" '/ROLLER/OPENBAO-ADMIN: unchanged (group path leaf of openbao, no role)' 'the second apply did not verify the group path leaf'
 [[ $(events "$REALM") == "$before" ]] || fail 'the second apply wrote something'
-printf '    --apply made /ROLLER and the 15 leaves (attributes, roles, no member); a second --apply writes nothing\n'
+printf '    --apply made /ROLLER, the 15 role leaves (attributes, roles, no member) and OPENBAO-ADMIN (attributes, no role, no member); a second --apply writes nothing\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='role-groups: a member carries the role'
@@ -435,6 +465,8 @@ kcadm update "groups/$(group_id "$REALM" /ROLLER/PLACE-ADMIN)" -r "$REALM" -s 'a
 create_group "$REALM" /ROLLER/SKYNOTIFY-ACCESS NESTED
 create_group "$REALM" /ROLLER OTHER
 kcadm add-roles -r "$REALM" --gpath /ROLLER --rolename USER >/dev/null
+kcadm create "groups/$openbao_admin/role-mappings/clients/$(client_uuid "$REALM" skynotify)" -r "$REALM" \
+  -b "$(role_body "$REALM" skynotify skynotify:access)" >/dev/null
 checked=$(run_expecting 0 role-groups.sh "$REALM")
 expect_line "$checked" 'would map forms/skyforms:access to /ROLLER/FORMS-ACCESS' 'the taken role was not planned back'
 expect_line "$checked" 'would write display_name_tr and description_tr of /ROLLER/PLACE-ADMIN' 'the changed attribute was not planned back'
@@ -442,9 +474,13 @@ expect_line "$checked" 'WARNING: /ROLLER/FORMS-ACCESS also holds skynotify/skyno
 expect_line "$checked" 'WARNING: /ROLLER/SKYNOTIFY-ACCESS has 1 subgroup(s)' 'the subgroup was not reported'
 expect_line "$checked" 'WARNING: /ROLLER/OTHER is not in role-groups.json; left as it is' 'the unlisted group was not reported'
 expect_line "$checked" 'WARNING: /ROLLER itself holds roles (realm/USER)' 'the role on the root was not reported'
-expect_line "$checked" 'check: 2 change(s) pending, 4 warning(s), 0 problem(s)' 'the drift was not counted'
+expect_line "$checked" 'WARNING: /ROLLER/OPENBAO-ADMIN holds skynotify/skynotify:access (a group path leaf holds no role' \
+  'the role on the group path leaf was not reported'
+expect_line "$checked" 'check: 2 change(s) pending, 5 warning(s), 0 problem(s)' 'the drift was not counted'
 applied=$(run_expecting 0 role-groups.sh "$REALM" --apply)
-expect_line "$applied" 'applied 2 change(s), 4 warning(s), 0 problem(s)' 'the drift was not repaired'
+expect_line "$applied" 'applied 2 change(s), 5 warning(s), 0 problem(s)' 'the drift was not repaired'
+[[ $(group_roles "$REALM" /ROLLER/OPENBAO-ADMIN) == '["skynotify/skynotify:access"]' ]] \
+  || fail "the run took the role on the group path leaf away: $(group_roles "$REALM" /ROLLER/OPENBAO-ADMIN)"
 [[ $(group_roles "$REALM" /ROLLER/FORMS-ACCESS) == '["forms/skyforms:access","skynotify/skynotify:access"]' ]] \
   || fail "the repair took the extra role away or did not map the listed one: $(group_roles "$REALM" /ROLLER/FORMS-ACCESS)"
 group_exists "$REALM" /ROLLER/SKYNOTIFY-ACCESS/NESTED || fail 'the subgroup was removed'
@@ -457,7 +493,9 @@ kcadm delete "groups/$forms_access/role-mappings/clients/$(client_uuid "$REALM" 
 kcadm delete "groups/$(group_id "$REALM" /ROLLER/SKYNOTIFY-ACCESS/NESTED)" -r "$REALM" >/dev/null
 kcadm delete "groups/$(group_id "$REALM" /ROLLER/OTHER)" -r "$REALM" >/dev/null
 kcadm remove-roles -r "$REALM" --gpath /ROLLER --rolename USER >/dev/null
-printf '    drift repaired (a mapping, an attribute); extra role, subgroup, unlisted group and root role reported and kept\n'
+kcadm delete "groups/$openbao_admin/role-mappings/clients/$(client_uuid "$REALM" skynotify)" -r "$REALM" \
+  -b "$(role_body "$REALM" skynotify skynotify:access)" >/dev/null
+printf '    drift repaired (a mapping, an attribute); extra role, role on the group path leaf, subgroup, unlisted group and root role reported and kept\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='role-groups: the audit counts, it names nobody'
@@ -550,13 +588,16 @@ done
 expect_line "$applied" "WARNING: /ROLLER/FORMS-ALL: the role forms/skyforms:* does not exist in realm $SANDBOX; skipped (not created)" 'FORMS-ALL was not skipped'
 expect_line "$applied" "WARNING: /ROLLER/CF-ZERO-TRUST-ACCESS: the client cloudflare-zero-trust does not exist in realm $SANDBOX" 'CF was not skipped'
 expect_line "$applied" "WARNING: /ROLLER/SKYCLOUD-ADMIN: the client skycloud does not exist in realm $SANDBOX" 'SKYCLOUD-ADMIN was not skipped'
-expect_line "$applied" 'applied 19 change(s), 6 warning(s), 0 problem(s)' 'the sandbox apply did not make the 9 leaves'
+expect_line "$applied" 'create the group path leaf /ROLLER/OPENBAO-ADMIN (' 'the sandbox apply did not make the group path leaf'
+expect_line "$applied" 'applied 20 change(s), 6 warning(s), 0 problem(s)' 'the sandbox apply did not make the 9 role leaves and the group path leaf'
+group_exists "$SANDBOX" /ROLLER/OPENBAO-ADMIN || fail 'the group path leaf was not created in the sandbox'
+[[ $(group_roles "$SANDBOX" /ROLLER/OPENBAO-ADMIN) == '[]' ]] || fail 'the sandbox group path leaf holds a role'
 ! group_exists "$SANDBOX" /ROLLER/PLACE-ADMIN || fail 'a leaf without its client was created'
 # A leaf whose role is missing (as SKYCLOUD-ADMIN would be if production's role were not named admin)
 # is only a WARNING: not created, nothing mapped, the run goes on.
 ! group_exists "$SANDBOX" /ROLLER/FORMS-ALL || fail 'a leaf without its role was created'
 [[ $(group_roles "$SANDBOX" /ROLLER/FORMS-ACCESS) == '["forms/skyforms:access"]' ]] || fail 'the sandbox FORMS-ACCESS is wrong'
-printf '    sandbox: 9 leaves made, 6 skipped with a WARNING (exit 0)\n'
+printf '    sandbox: 9 role leaves and the group path leaf made, 6 skipped with a WARNING (exit 0)\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='leader-app-roles: only the top teams Leader groups'
@@ -737,6 +778,7 @@ reject_line "$sorted" 'PROBLEM: frontend-arge' 'a pending frontend-arge role was
 expect_line "$sorted" 'PANEL: Forms (forms): 1 group assignment(s), 1 person assignment(s)' 'the SkyForms panel count is wrong'
 expect_line "$sorted" 'PANEL: Notify (skynotify): 1 group assignment(s), 0 person assignment(s)' 'the SkyNotify panel count is wrong'
 reject_line "$sorted" 'PANEL|/ROLLER' 'a role group was taken for the panel area'
+reject_line "$sorted" '|/ROLLER/OPENBAO-ADMIN|' 'the group path leaf was expected to hold a role'
 reject_line "$sorted" 'PANEL|/ADMIN' 'a Privileged root was taken for the panel area'
 expect_line "$sorted" 'check: 0 change(s) pending' 'the check planned a change'
 # The drift summary: one SAPMA line a drift, of its class.

@@ -25,7 +25,7 @@ jobs:
   keycloak-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions: { contents: read, actions: read }
+    permissions: { contents: read, actions: read, attestations: read }
     outputs:
       version: ${{ steps.get_version.outputs.VERSION }}
       ci-run: ${{ steps.ci_run.outputs.run-id }}
@@ -104,6 +104,28 @@ jobs:
           path: ${{ runner.temp }}/keycloak-ci-candidate
           run-id: ${{ steps.ci_run.outputs.run-id }}
           github-token: ${{ github.token }}
+
+      # ADR 0105 G24: the tested tarball must carry this repository's attestation, signed by ci.yml on
+      # a GitHub-hosted runner. Otherwise the release stops here: nothing is packaged or published.
+      - name: Verify the tested candidate's attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNER: ${{ github.repository }}/.github/workflows/ci.yml
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/keycloak-ci-candidate/candidate-image.tar.gz"
+          # Three tries for a network error; a failed verification also fails the job after the third.
+          for i in 1 2 3; do
+            if gh attestation verify "$candidate" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$SIGNER" \
+              --deny-self-hosted-runners; then
+              exit 0
+            fi
+            if (( i < 3 )); then sleep 10; fi
+          done
+          echo "The tested candidate has no valid attestation from $GITHUB_REPOSITORY signed by $SIGNER: not released." >&2
+          exit 1
 
       - name: Download the integration groups' receipts of that run
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
@@ -238,7 +260,8 @@ jobs:
     needs: [keycloak-build, keycloak-package]
     runs-on: ubuntu-latest
     environment: keycloak-production
-    permissions: { contents: read, packages: write }
+    # id-token and attestations: the published digest's attestation (GitHub artifact attestation).
+    permissions: { contents: read, packages: write, id-token: write, attestations: write }
     env:
       KEYCLOAK_TEST_IMAGE: e-skylab-keycloak-candidate:ci
       PUBLISH_IMAGE: ghcr.io/skylab-kulubu/e-skylab-keycloak
@@ -304,6 +327,7 @@ jobs:
       # tested (the commit a release vX.Y.Z points at, ADR 0103), which surum.yml looks the image up by.
       # The version tags (vX.Y.Z, vX.Y, vX, latest) are added only by surum.yml, never here.
       - name: Publish the tested image bytes
+        id: publish
         run: |
           [[ $TESTED_SHA =~ ^[0-9a-f]{40}$ ]]
           commit_image="$PUBLISH_IMAGE:sha-$GITHUB_SHA"
@@ -341,6 +365,7 @@ jobs:
             alias_digest="sha256:$(docker buildx imagetools inspect --raw "$image" | sha256sum | cut -d' ' -f1)"
             test "$commit_digest" = "$alias_digest"
           done
+          echo "digest=$commit_digest" >> "$GITHUB_OUTPUT"
 
           {
             echo "### Tested Keycloak artifact"
@@ -355,6 +380,17 @@ jobs:
             echo
             echo "Candidate commit: \`$GITHUB_SHA\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The published digest gets its own attestation (pushed to the registry too), so the image can
+      # be verified like every other product image (gh attestation verify oci://…). If it fails, the tags
+      # are already pushed but nothing is deployed: re-run the failed job (gh run rerun --failed).
+      - name: Attest the published image (GitHub artifact attestation)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.PUBLISH_IMAGE }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
 
       - name: Trigger the production Dokploy deployment
         if: github.ref == 'refs/heads/production'

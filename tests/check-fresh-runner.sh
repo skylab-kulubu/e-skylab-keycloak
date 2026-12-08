@@ -393,8 +393,8 @@ def assert_release_candidate_flow(workflow)
   jobs = document.fetch("jobs")
   build_job = jobs.fetch("keycloak-build")
   steps = build_job.fetch("steps")
-  unless build_job.fetch("permissions", {}) == { "contents" => "read", "actions" => "read" }
-    abort "#{workflow} keycloak-build reads the repository and CI's runs only"
+  unless build_job.fetch("permissions", {}) == { "contents" => "read", "actions" => "read", "attestations" => "read" }
+    abort "#{workflow} keycloak-build reads the repository, CI's runs and the candidate's attestation only"
   end
   test_image = build_job.fetch("env").fetch("KEYCLOAK_TEST_IMAGE")
   abort "#{workflow} keycloak-build must name the candidate image explicitly" if test_image.to_s.empty?
@@ -411,10 +411,21 @@ def assert_release_candidate_flow(workflow)
     step["uses"].to_s.start_with?("actions/download-artifact@") && step.fetch("with", {})["pattern"] == "keycloak-ci-tested-*"
   end
   verify_index = steps.index { |step| step.fetch("name", "") == "Require every integration group to have tested these bytes" }
+  # ADR 0105 G24: the downloaded candidate's attestation (signed by ci.yml) is verified before anything else
+  # reads it.
+  attestation_index = steps.index { |step| step.fetch("name", "") == "Verify the tested candidate's attestation" }
   unless source_index && run_index && static_index && candidate_index && receipts_index && verify_index &&
-      source_index < run_index && run_index < static_index && static_index < candidate_index &&
-      candidate_index < receipts_index && receipts_index < verify_index
-    abort "#{workflow} keycloak-build must check production, find the CI run, run static checks, download the candidate and receipts, then check them"
+      attestation_index && source_index < run_index && run_index < static_index && static_index < candidate_index &&
+      candidate_index < attestation_index && attestation_index < receipts_index && receipts_index < verify_index
+    abort "#{workflow} keycloak-build must check production, find the CI run, run static checks, download the candidate, verify its attestation, download the receipts, then check them"
+  end
+  attestation = steps.fetch(attestation_index)
+  unless attestation["if"].nil? &&
+      attestation.fetch("run", "").include?('gh attestation verify "$candidate"') &&
+      attestation.fetch("run", "").include?('--repo "$GITHUB_REPOSITORY"') &&
+      attestation.fetch("run", "").include?('--signer-workflow "$SIGNER"') &&
+      attestation.fetch("env", {})["SIGNER"] == "${{ github.repository }}/.github/workflows/ci.yml"
+    abort "#{workflow} keycloak-build must verify the candidate's attestation from this repository, signed by ci.yml"
   end
   finder = steps.fetch(run_index)
   unless finder["id"] == "ci_run" && finder.fetch("run", "").include?('bash tests/find-green-full-ci-run.sh "$tree"') &&

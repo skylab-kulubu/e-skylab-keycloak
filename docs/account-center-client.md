@@ -54,7 +54,7 @@ Uzlaştırıcı, gizli `account-center` istemcisini şu sözleşmeyle yönetir:
   `university` ve `department` özniteliklerini aynı adlı düz metin claim'ler
   olarak yalnız access token'a ve introspection'a yazar (ID token ve userinfo'da
   yok, öznitelik yoksa claim yok). core bunlarla YTÜ bağlantılı kişinin
-  üniversite, bölüm ve fakültesini yeniler (C2); ayrıntı
+  üniversite, bölüm ve fakültesini yeniler; ayrıntı
   [`docs/v2-identity-reconcile-runbook.md`](v2-identity-reconcile-runbook.md) §9.
 - BFF'nin en küçük `openid` isteğine uygun biçimde isteğe bağlı kapsam yoktur.
 

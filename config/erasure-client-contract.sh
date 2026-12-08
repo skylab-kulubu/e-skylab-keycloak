@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Shared contract of the core-erasure service-account client (account erasure, ADR-0051).
+# Shared contract of the core-erasure service-account client (core orchestrates account erasure:
+# https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md).
 # Sourced by create-erasure-client.sh (operator, creates and assigns) and by
 # reconcile-account-center.sh (steady state, verifies only). Callers provide a `kcadm`
 # function and TARGET_REALM.

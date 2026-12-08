@@ -11,8 +11,8 @@
 #   - redirect URI exactly http://localhost:3000/api/auth/callback, web origin exactly
 #     http://localhost:3000, post-logout redirect exactly http://localhost:3000/*. Any other URI on
 #     the client is removed: the client is wholly this script's;
-#   - the token of the panel's client as the reconciler narrows it (ADR-0058, admin-token-authz
-#     ticket 02, reconcile_admin_panel_client), read from the panel's client in the realm (the
+#   - the token of the panel's client as the reconciler narrows it (the panel keeps its tokens
+#     on its server: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md; reconcile_admin_panel_client), read from the panel's client in the realm (the
 #     reference, superadmin; KEYCLOAK_ADMIN_PANEL_CLIENT_ID names another) and never written to it:
 #       * fullScopeAllowed=false; the role scope holds every role of core and forms (as the
 #         reconciler gives the panel's client) and every own role of the reference, nothing else:
@@ -36,7 +36,7 @@
 # Every PROBLEM is found before anything is written and stops the run: nothing is written, exit 1.
 #
 # A public client cannot use Standard Token Exchange. When the panel's server exchanges tokens
-# (admin-token-authz ticket 08, the BFF), this client has to become confidential; its secret then
+# (the BFF), this client has to become confidential; its secret then
 # goes to the developer encrypted (age to their GitHub SSH keys), never through a chat.
 #
 # --revoke (with --apply) deletes the client admin-local and nothing else: its sessions end and its

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Idempotent group grants of the event sites' CMS editor roles (ADR-0056, addendum of 2026-10-03;
-# CONTEXT.md "Site editor"). For each Site client frontend-<site> it grants
+# Idempotent group grants of the event sites' CMS editor roles (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md, addendum of
+# 2026-10-03; "Site editor" in e-skylab's glossary CONTEXT.md). For each Site client frontend-<site> it grants
 #   - cms:access to the Privileged groups ADMIN and YK (each at /<NAME> and/or /UYELER/<NAME>,
 #     whichever exist) and to the Leader groups (the direct subgroups LIDERLER and KOORDINATORLER)
 #     of the site's teams: the owning lab team and the event's organization team;
 #   - client:admin to the ADMIN and YK groups (Yusuf, 2026-10-12);
-#   - content:read to the DK groups: DK reads and does not write (grup-yonetimi GY1, ticket 08), so it
+#   - content:read to the DK groups: DK reads and does not write (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md), so it
 #     gets the site's read role instead of the editor role. A DK holding cms:access or client:admin is
 #     a WARNING, like any holder outside the set; config/dk-read-only.sh takes it away once (runbook
 #     §28).
@@ -13,8 +13,8 @@
 #   artlab     /UYELER/ARGE/AIRLAB   and  /UYELER/ORGANIZASYON/ARTLAB
 #   yildizjam  /UYELER/ARGE/GAMELAB  and  /UYELER/ORGANIZASYON/YILDIZJAM
 #   skydays    /UYELER/ARGE/SKYSEC   and  /UYELER/ORGANIZASYON/SKYDAYS
-#   main       e-skylab: the top teams of MAIN_SITE_TEAMS_E_SKYLAB (ekip-yetkileri ticket 03, Yusuf's
-#              Ek-2 of 2026-10-23: the Leader groups that hold the main site's cms:access today are
+#   main       e-skylab: the top teams of MAIN_SITE_TEAMS_E_SKYLAB (Yusuf, 2026-10-23,
+#              list Ek-2: the Leader groups that hold the main site's cms:access today are
 #              taken into code, nobody loses it and no new group gets it; measured in production
 #              before the release, as group paths only); e-skylab-sandbox (frontend-main made by
 #              site-clients.sh --site main): none. Production's frontend-main itself is hand-made
@@ -23,8 +23,8 @@
 #   arge       not here: frontend-arge's grants wait for Fatih, who rebuilds arge (the code area's
 #              check, config/app-assignments.sh, reports them as pending, never as drift).
 # --team SITE=PATH adds one more team for one site; its Leader groups get cms:access too. PATH must
-# be a top team, /UYELER/<area>/<team>: a Sub-team's Leader groups never get cms:access (ADR-0065
-# addendum of 2026-10-12: a Group that holds site-wide write is not delegated, and only top teams'
+# be a top team, /UYELER/<area>/<team>: a Sub-team's Leader groups never get cms:access (team leaders
+# manage their subtree through core: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md, addendum of 2026-10-12: a Group that holds site-wide write is not delegated, and only top teams'
 # Leaders are Site editors until inscribed writes per collection), so a deeper or shallower PATH is
 # a usage error (exit 2) before a login.
 #

@@ -136,7 +136,7 @@ ile uçtan uca sınanır: seçenek → oluştur → kaydet → `GET identity`'de
 Keycloak'ın kendi giriş sayfasında o passkey ile giriş (RP ID uyumu) → passkey
 assertion ile sudo → yeniden oynatılan challenge, gerileyen sayaç, izinsiz
 origin'den assertion ve kayıt reddedilir. Ceremony iki kez koşar: önce her şey
-`localhost`'ta, sonra üretimdeki üst alan adı ilişkisiyle (K3b-t): passkey
+`localhost`'ta, sonra üretimdeki üst alan adı ilişkisiyle: passkey
 `http://my.yildizskylab.test:18081`'de kaydedilir, Keycloak'a
 `http://e.yildizskylab.test:18080`'den (yalnız bu koşuda realm frontend URL'si)
 girilir, RP ID `yildizskylab.test`'tir. Kardeş alt alan adı
@@ -231,7 +231,7 @@ Keycloak'ın iç algoritması `HS512`), `typ`, `iss`, `aud` içinde `sky-account
 `azp`, `jti`, `sub` ve `sid` bearer'ın değerleriyle eşit, `iat`/`nbf` gelecekte
 değil (10 sn tolerans), `exp` geçmemiş.
 
-`aud` içindeki `core` (K3e) core'un hesap silmede (A7b, `X-Sky-Sudo`) sudo
+`aud` içindeki `core`, core'un hesap silmede (`X-Sky-Sudo`) sudo
 kanıtını doğrulayabilmesi içindir: token Keycloak'ın iç HMAC anahtarıyla
 imzalandığı için core onu kendisi doğrulayamaz, Keycloak'ın introspection
 ucuna kendi gizli `core` istemcisiyle sorar. Keycloak 26.7 introspection'ı

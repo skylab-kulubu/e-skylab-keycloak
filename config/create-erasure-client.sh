@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-off, idempotent provisioning of the core-erasure service-account client (account erasure,
-# ADR-0051, ticket 03). core sends SkyNotify, CMS, Forms and SkyMail an Account erasure command
+# One-off, idempotent provisioning of the core-erasure service-account client (core orchestrates
+# account erasure across services: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md). core sends SkyNotify, CMS, Forms and SkyMail an Account erasure command
 # each; the token for one service must not carry another service's erase role. In this order it
 #   1. requires the resource clients skynotify, skycms, forms and skymail and the scopes basic,
 #      roles and service_account;
@@ -12,7 +12,7 @@
 #      resource client) and one role scope mapping (that service's erase role, nothing else);
 #   4. creates or repairs the confidential client core-erasure: service account only (standard,
 #      implicit and direct grants off), fullScopeAllowed=false, default scopes exactly basic,
-#      roles and service_account (client_id in the token, e-skylab ADR 0101), optional scopes exactly the four
+#      roles and service_account (client_id in the token; service routes need it: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md), optional scopes exactly the four
 #      erase scopes, no direct scope mappings;
 #   5. gives service-account-core-erasure exactly the four erase roles of these clients;
 #   6. reports (never removes) anyone else who holds an erase role directly or through a group.

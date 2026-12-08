@@ -127,13 +127,13 @@ SkyNotify yolu arka planda da çalışır. Genel günlük sınırın operatör a
 tek posta olarak gider (`keycloak-mailer`'ın `skynotify:mails:send` yetkisiyle; SkyNotify'ın grup
 gönderimi `skynotify:mails:write` isterdi): metni kodda kurulduğu için şablon sağlayıcısına uğramaz,
 SkyNotify mesajı oturuma doğrudan yazılır (`SkyNotifyNotice`) ve SkyNotify yoksa göndericiye verilen düz
-metin SMTP'den çıkar; SkyNotify şablonu yarı, dolu ve yanlış kod tavanı (güvenlik incelemesi K2: günün
+metin SMTP'den çıkar; SkyNotify şablonu yarı, dolu ve yanlış kod tavanı (güvenlik incelemesi: günün
 ilk hesabı tavana ulaştığında) durumlarını `subjectKey`'den ayırır. Sayılar (tavan, hesap sayısı) her
 postaya giden dokuz değişkende yoktur: SkyNotify metni bunları sabit cümleyle söyler, düz metin yedeği
 ve sunucu günlüğü (`sky_email_code_wrong_ceiling accounts=… ceiling=…`) sayıları taşır. Giriş kodu 8
 hanedir (Hesap Merkezi'nin kodu 6).
 
-Hesap Merkezi'nin kişisel e-posta kodu (K3c) genel `send(...)` aşırı
+Hesap Merkezi'nin kişisel e-posta kodu genel `send(...)` aşırı
 yüklemesinden geçer. Eşleme, sky-account'un postayı gönderdiği sabitin kendisini
 (`EmailResource.TEMPLATE`) okur; iki ad ayrı ayrı yazıldığında bir kez ayrışmış ve
 posta kodsuz olarak `keycloak.generic`'e düşmüştü. Ad eşlemesi tema dizinini
@@ -245,7 +245,7 @@ her `reason` için ayrı ayrı doğrular.
 ## Operatör adımları
 
 1. **Mailer istemcisi.** `keycloak-mailer` gizli service account istemcisini
-   imajdaki idempotent betikle oluşturun (K2; ayrıntı ve runbook §6 için
+   imajdaki idempotent betikle oluşturun (ayrıntı ve runbook §6 için
    [`docs/v2-identity-reconcile-runbook.md`](v2-identity-reconcile-runbook.md)):
 
    ```bash

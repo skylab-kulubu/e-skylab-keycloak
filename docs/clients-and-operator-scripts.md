@@ -2,9 +2,9 @@
 
 README'nin ayrıntı belgelerinden biri; özet ve belge listesi: [README](../README.md).
 
-## `keycloak-mailer` istemcisi (K5)
+## `keycloak-mailer` istemcisi
 
-K5'in gizli `keycloak-mailer` service-account istemcisini (standard flow ve
+Keycloak postalarını SkyNotify'dan gönderen gizli `keycloak-mailer` service-account istemcisini (standard flow ve
 direct grant kapalı, `fullScopeAllowed=false`, `roles` varsayılan kapsamı,
 `skynotify` istemcisinin `skynotify:access` ve `skynotify:mails:send` rolleri service
 account'ta ve scope mapping'de) operatör, imajdaki idempotent

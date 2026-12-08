@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# DK reads and does not write (grup-yonetimi ticket 08, decision GY1 of 2026-10-12): the one-time
+# DK reads and does not write (decided 2026-10-12; https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md): the one-time
 # step that takes DK's write roles away. DK is Microsoft Entra's Global Reader ("can read everything
 # that a Global Administrator can, but not update anything") plus Reports Reader (the audit reports):
 # here core's global:read plus audit:read. core already refuses every write of a reader root's member
 # whatever the token carries (core-backend #244, #247); this step brings Keycloak in line, so that the
-# tokens carry no write role and the roles mode (grup-yonetimi 09) gives DK its reads from global:read.
+# tokens carry no write role and core's roles mode gives DK its reads from global:read.
 #
 # Why a step of its own: the reconciler seeds a Privileged role ONCE (skylab.seeded-group-mappings)
 # and never takes a mapping away, so DK keeps the write roles it got when core's resource roles were
@@ -21,7 +21,7 @@
 #          cms:access, content:write and client:admin (a Site client's editor and tenant roles: where the
 #          client has content:read and the root lacks it, content:read is granted in their place),
 #          SkyNotify's sending and writing roles, Place's roles and SkyMail's skymail:use,
-#          skymail:manage (e-skylab ADR 0100: YK's own mail and the Team inbox) and skymail:addresses
+#          skymail:manage (YK's own mail and the Team inbox: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md) and skymail:addresses
 #          (ADMIN's and YK's: the club addresses);
 #   forms  Forms' admin roles (FORMS_ROLES: skyforms:*, skyforms:feedback:*, as core's AdminRoles):
 #          kept until forms-backend reads skyforms:read-all (Fatih); --forms takes them away then;
@@ -31,12 +31,12 @@
 #          them away, not that the code expects them on DK: that is config/app-assignments.sh's (the
 #          reconciler's Privileged lists and config/site-editor-grants.sh). core users:read (the Forms
 #          service account's role, a Java era leftover on people; DK reads people through global:read)
-#          and SkyNotify's templates:read and lists:read are not expected on DK, so the reset window
-#          (ekip-yetkileri ticket 06 c2) takes them away. SkyNotify's skynotify:access and mails:read are
+#          and SkyNotify's templates:read and lists:read are not expected on DK, so the one-time
+#          permission reset takes them away. SkyNotify's skynotify:access and mails:read are
 #          (Yusuf, 2026-11-22: DK reads the sends, and with skynotify:audit:read who opened masked
 #          content; the reconciler's seed addition gives them): neither opens a send's content nor
 #          writes;
-#   app    kept (APP_ROLES, core's app roles bound to the holder; Yusuf 2026-10-14, Y1 and Y5): core's
+#   app    kept (APP_ROLES, core's app roles bound to the holder; Yusuf 2026-10-14): core's
 #          own short link roles (url:access and url:create/get/update/delete: a DK member keeps their
 #          own links) and Forms' seat and screens (skyforms:access, form:manage, response:manage,
 #          feedback:manage: forms are opened only through their collaborators; Fatih may choose
@@ -73,8 +73,8 @@
 #   dk-read-only.sh --print-write-roles                                             # no realm, no login
 #
 # --print-write-roles prints WRITE_ROLES, one "client|role" a line ("*": any client), for
-# config/app-assignments.sh: a write role on a DK root is drift there even when the panel gave it
-# (ekip-yetkileri ticket 17). It reads and needs nothing else.
+# config/app-assignments.sh: a write role on a DK root is drift there even when the panel gave it.
+# It reads and needs nothing else.
 # Environment: KEYCLOAK_ADMIN_URL (default http://keycloak:8080), KEYCLOAK_REALM (required),
 # KEYCLOAK_ADMIN_REALM (default master), KEYCLOAK_DK_READ_ONLY_ADMIN_USERNAME (or --admin-user),
 # KEYCLOAK_RECONCILE_SESSION (on, the default: every kcadm and ReconcileJson call in one JVM,

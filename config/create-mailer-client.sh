@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One-off, idempotent provisioning of the keycloak-mailer service-account client (K5): the
+# One-off, idempotent provisioning of the keycloak-mailer service-account client (Keycloak's system mail is sent
+# through SkyNotify: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0045-keycloak-system-mail-is-templated-and-sent-by-skymail.md): the
 # confidential client, its roles default scope and the SkyNotify client roles on its service
 # account. The steady-state reconciler only verifies this client because assigning user
 # roles needs user permissions the reconciler identity deliberately does not have.

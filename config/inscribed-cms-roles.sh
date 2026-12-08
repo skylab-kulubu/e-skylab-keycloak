@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Idempotent provisioning of inscribed's roles on the Site clients (CMS moves to inscribed,
-# ADR-0056). inscribed (External mode) reads the tenant from azp, the audience skycms and the
+# Idempotent provisioning of inscribed's roles on the Site clients (the CMS is stock inscribed:
+# https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md). inscribed (External mode) reads the tenant from azp, the audience skycms and the
 # capabilities from ONE fixed, flat claim: roles. The old CMS read cms:access from
 # resource_access[azp].roles, a path that changes with the client, so inscribed cannot read it.
 #

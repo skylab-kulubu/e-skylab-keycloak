@@ -25,7 +25,7 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   `USER` → `CREATE`, `UPDATE`, `DELETE`; `GROUP` → yalnız `DELETE`;
   `GROUP_MEMBERSHIP` → `CREATE` (katıldı), `DELETE` (ayrıldı). `GROUP`
   `CREATE`/`UPDATE` çıkmaz: core her grup yazımında (öznitelik, rol, ad) `GROUP
-  UPDATE` üretir, bağı olmadığı için `unrouted`'a düşer ve R06 alarmı çalardı.
+  UPDATE` üretir, bağı olmadığı için `unrouted`'a düşer ve `unrouted` alarmı çalardı.
 - **core `GROUP.DELETE` ile ne yapar**: olayı
   yalnız uyandırıcı olarak kullanır, silinen grubun (`resourcePath` =
   `groups/<id>`) tercih satırlarını temizler; veri yine Keycloak'tan okunur,
@@ -63,7 +63,7 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   (`RabbitMqConfig.CATALOG_*`); genişletmek kod, inceleme ve ADR işidir.
 - Yalnız başarılı olaylar çıkar. Hatalı olayların türü zaten ayrıdır
   (`REGISTER_ERROR`); hata taşıyan admin olayı da düşer. Böylece
-  `unrouted` kuyruğuna (R06 alarmı) yalnız gerçek bir bağ eksikliği düşer.
+  `unrouted` kuyruğuna (alarmı olan kuyruk) yalnız gerçek bir bağ eksikliği düşer.
 - `<clientId>` ve `<realm>` içindeki noktalar silinir (topic kelimesi tek
   parça kalsın diye); istemcisi olmayan olayda `UNKNOWN` yazılır.
 
@@ -311,7 +311,7 @@ yayımlayacağını bir satırda söyler.
 | `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile ve `KK_TO_RMQ_CA_CERT_FILE` boşken (JKS); ikisi de boşsa JVM'in varsayılan güven deposu |
 | `KK_TO_RMQ_KEY_STORE`, `KK_TO_RMQ_KEY_STORE_PASS` | boş | — | Yalnız TLS istemci sertifikasıyla (PKCS12) |
 | `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
-| `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP,GROUP_MEMBERSHIP` | Bugün `USER,GROUP`; `GROUP_MEMBERSHIP` bağı production'da kurulunca `USER,GROUP,GROUP_MEMBERSHIP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan bütün katalog olduğu için ayarsız açılan dinleyici `GROUP.DELETE` ve `GROUP_MEMBERSHIP` de yayımlar; bağı yokken o mesaj `unrouted`'a düşer (R06 alarmı). Açık liste yeni kaynağı kendiliğinden almaz: `USER,GROUP` yazılı ortamda üyelik olayı, değer değişene kadar çıkmaz |
+| `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP,GROUP_MEMBERSHIP` | Bugün `USER,GROUP`; `GROUP_MEMBERSHIP` bağı production'da kurulunca `USER,GROUP,GROUP_MEMBERSHIP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan bütün katalog olduğu için ayarsız açılan dinleyici `GROUP.DELETE` ve `GROUP_MEMBERSHIP` de yayımlar; bağı yokken o mesaj `unrouted`'a düşer (`unrouted` alarmı). Açık liste yeni kaynağı kendiliğinden almaz: `USER,GROUP` yazılı ortamda üyelik olayı, değer değişene kadar çıkmaz |
 
 Production Keycloak bir Dokploy Application'dır: değerler env sekmesine
 sır deposu referansıyla (`<secret-store-reference>`) birebir yazılır, repo compose'unun
@@ -393,9 +393,9 @@ açılan dinleyici sürüklenir.
   Keycloak iki realm'i taşır; sandbox'ta açılan dinleyici olayları production
   broker'ına gönderirdi.
 - Varsayılan `keep` olduğu için bu sürümün yayını production'da hiçbir şeyi
-  açmaz; production realm'inde bugün yalnız `jboss-logging` var (R02).
+  açmaz; production realm'inde bugün yalnız `jboss-logging` var.
 
-## Açılış sırası (R15)
+## Açılış sırası
 
 1. Production broker ve Keycloak'ın iki RabbitMQ kullanıcısı hazır;
    `keycloak.events` exchange'i ve `core.keycloak` bağları topolojide.

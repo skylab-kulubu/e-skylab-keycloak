@@ -4486,8 +4486,8 @@ SKYNOTIFY_PRIVILEGED_SEED_ADDITIONS=(
 #   skyforms:read-all  DK: DK reads every form, its answers and workflows in Forms and writes nothing
 #                      (as Entra's Global Reader, https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md). An
 #                      admin role (club-wide personal data). Nothing reads it yet: forms-backend opens
-#                      the reads to it and no write route (a Forms change; the role contract is kept
-#                      in the operators' notes).
+#                      the reads to it and no write route (a Forms
+#                      change).
 #                      Until then DK keeps the skyforms:* it holds (config/dk-read-only.sh --forms takes
 #                      it away once forms-backend reads this role).
 #   skyforms:access    ADMIN, YK, DK: the Forms seat of the Privileged roots (DK's own forms, a known deviation: PLAN §1.10 row 13). Forms' own role ("-"):

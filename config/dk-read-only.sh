@@ -39,8 +39,8 @@
 #   app    kept (APP_ROLES, core's app roles bound to the holder): core's
 #          own short link roles (url:access and url:create/get/update/delete: a DK member keeps their
 #          own links) and Forms' seat and screens (skyforms:access, form:manage, response:manage,
-#          feedback:manage: forms are opened only through their collaborators; Forms may use
-#          skyforms:access for DK's /admin entry);
+#          feedback:manage: forms are opened only through their collaborators; Forms may later
+#          use skyforms:access for DK's /admin entry);
 #   other  any other client role and every realm role: a WARNING, kept (the Java era's realm roles
 #          leave in rol-temizligi F3; anything else is decided in the SKY LAB admin panel).
 # A write role the root still gets through a composite role or a parent group, and a write role a

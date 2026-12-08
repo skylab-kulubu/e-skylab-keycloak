@@ -3754,7 +3754,7 @@ kökünün (`/DK`, `/UYELER/DK`; hangisi varsa) doğrudan eşlemelerini okur ve 
   oluşturur ve yönetir; bu yönetim değildir (Entra'da Global Reader kişinin kendi uygulama
   erişimini almaz). Forms'un koltuğu ve ekranları `skyforms:access`, `skyforms:form:manage`,
   `skyforms:response:manage`, `skyforms:feedback:manage` da kalır: formlara yalnız iş birlikçiler
-  üzerinden erişilir, Forms DK'nın `/admin` girişi için `skyforms:access`'i kullanabilir.
+  üzerinden erişilir, Forms ileride DK'nın `/admin` girişi için `skyforms:access`'i kullanabilir.
 - **Forms yöneticisi (şimdilik kalır):** `skyforms:*` ve `skyforms:feedback:*` (core `AdminRoles` ile
   aynı). forms-backend `skyforms:read-all`'u okumadan kaldırılırsa DK Forms'u okuyamaz; Forms tarafının
   teyidi bekleniyor. `--forms` yalnız bu ikisini yazma sayar; kökte `forms/skyforms:read-all` yoksa `PROBLEM`.

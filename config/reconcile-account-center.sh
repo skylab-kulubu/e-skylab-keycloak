@@ -353,11 +353,11 @@ RABBITMQ_EVENTS=${KEYCLOAK_RABBITMQ_EVENTS:-keep}
 RABBITMQ_EVENT_LISTENER=keycloak-to-rabbitmq
 ACCOUNT_ROLE_ALLOWLIST=(manage-account view-profile manage-account-links)
 case $RECONCILE_ONLY in
-  '' | admin-panel-client | login-clients | core-roles | service-roles | news-publisher | skymail | api-docs | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
+  '' | admin-panel-client | admin-api | login-clients | core-roles | service-roles | news-publisher | skymail | api-docs | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
   # The step's name before core's service roles became a list (core-internal-auth ticket 03).
   media-attach) RECONCILE_ONLY=service-roles ;;
   *)
-    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, login-clients, core-roles, service-roles, news-publisher, skymail, api-docs, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
+    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, admin-api, login-clients, core-roles, service-roles, news-publisher, skymail, api-docs, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
     exit 2
     ;;
 esac
@@ -366,8 +366,8 @@ case $RECONCILE_CHECK in
   true)
     # The whole reconciliation (the reconciler identity) or one operator step that has a dry run.
     if [[ -n $RECONCILE_ONLY ]] \
-      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|api-docs|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
-      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, api-docs, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
+      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|api-docs|admin-api|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
+      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, api-docs, admin-api, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
       exit 2
     fi
     ;;
@@ -556,7 +556,7 @@ BASE_URL=$(normalize_account_center_base_url \
 # placeholder answers an empty list (an empty object for one resource or a mapping set, nothing in
 # CSV), so that a step goes on as if the thing were made and empty. Anything else is read live.
 CHECK_WRITES=false
-if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail|api-docs)$ ) ]]; then
+if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail|api-docs|admin-api)$ ) ]]; then
   CHECK_WRITES=true
 fi
 CHECK_ID_PREFIX=checked-not-created-
@@ -5196,9 +5196,9 @@ JSON
 # 2 a read failed.
 SKYMAIL_OLD_CLIENT_IDS=(skymail-backend skymail-seed)
 # Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the four
-# Privileged roles and skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). When SkyMail's erase role
-# skymail:account:erase (core-erasure's, ortak-kutu ticket 20) is made on skymail, it joins this list too.
-SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:addresses skymail:exchange)
+# Privileged roles, skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS) and SkyMail's erase role
+# skymail:account:erase (core-erasure's, ortak-kutu ticket 20; made by create-erasure-client.sh).
+SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:addresses skymail:exchange skymail:account:erase)
 SKYMAIL_NAME_STATE=''
 skymail_name_free() {
   local old uuid roles role taken=''
@@ -5711,10 +5711,62 @@ detach_client_scopes() {
   fi
 }
 
+# Keycloak 26.8.2's Admin REST API takes only a token issued for it (upgrading guide, "Admin REST API
+# now enforces an audience check"; RFC 9700): aud names the realm's Admin API URL and scope holds
+# kc-admin-api, both from the built-in client scope kc-admin-api. Keycloak's migration gives that scope
+# to admin-cli and security-admin-console only (kcadm with a user, the Admin Console). The clients below
+# call the Admin REST API with their own client-credentials token and ask for no scope, so the scope is
+# one of their default client scopes: the reconciler identity (config/bootstrap-reconciler.sh gives it
+# too), core (users, groups, events; gocloak), SkyNotify's service account (people and roles) and
+# OpenBao's secret-rotator (client secrets; the hub's rotator wizard makes it in each realm). A client
+# that is not in the realm is skipped. Their tokens carry the Admin API audience on every call, as any
+# token was taken before 26.8.2; an optional scope asked for only on Admin REST calls needs core and
+# SkyNotify to ask for it first. No other client is touched: one outside this list that reads the Admin
+# REST API gets 401 from 26.8.2 on until it is added here.
+ADMIN_API_SCOPE_NAME=kc-admin-api
+ADMIN_API_CALLER_CLIENTS=("$CONFIG_CLIENT_ID" "$CORE_CLIENT_ID" skynotify-backend
+  "${KEYCLOAK_SECRET_ROTATOR_CLIENT_ID:-secret-rotator}")
+
+reconcile_admin_api_audience() {
+  local scope_id client client_uuid scope_ids
+  scope_id=$(optional_lookup client_scope_id_by_name "$ADMIN_API_SCOPE_NAME")
+  if [[ -z $scope_id ]]; then
+    warn "client scope $ADMIN_API_SCOPE_NAME is not in realm $TARGET_REALM (Keycloak before 26.8.2 has none): no Admin REST API caller gets it"
+    return 0
+  fi
+  for client in "${ADMIN_API_CALLER_CLIENTS[@]}"; do
+    client_uuid=$(optional_lookup client_id_by_client_id "$client")
+    if [[ -z $client_uuid ]]; then
+      log "Admin API audience of $client: unchanged (absent)"
+      continue
+    fi
+    scope_ids=$(kcadm get "clients/$client_uuid/default-client-scopes" -r "$TARGET_REALM" \
+      --fields id --format csv --noquotes | tr -d '\r')
+    if grep -Fxq "$scope_id" <<<"$scope_ids"; then
+      log "Admin API audience of $client: unchanged (default client scope $ADMIN_API_SCOPE_NAME)"
+      continue
+    fi
+    # A scope is either default or optional on a client: an optional one leaves the token without it.
+    scope_ids=$(kcadm get "clients/$client_uuid/optional-client-scopes" -r "$TARGET_REALM" \
+      --fields id --format csv --noquotes | tr -d '\r')
+    if grep -Fxq "$scope_id" <<<"$scope_ids"; then
+      kcadm delete "clients/$client_uuid/optional-client-scopes/$scope_id" -r "$TARGET_REALM" >/dev/null
+    fi
+    kcadm update "clients/$client_uuid/default-client-scopes/$scope_id" -r "$TARGET_REALM" -n -b '{}' >/dev/null
+    log "Admin API audience of $client: updated (default client scope $ADMIN_API_SCOPE_NAME)"
+  done
+}
+
 if [[ -z $OPERATOR_KCADM_CONFIG ]]; then
   authenticate
 fi
-kcadm_json "realms/$TARGET_REALM" >/dev/null
+if ! kcadm_json "realms/$TARGET_REALM" >/dev/null; then
+  if [[ -z $OPERATOR_KCADM_CONFIG ]]; then
+    printf 'The reconciler identity %s could not read realm %s. On Keycloak 26.8.2 its token needs the client scope %s: run KEYCLOAK_RECONCILE_ONLY=admin-api once with an operator session (KEYCLOAK_RECONCILE_KCADM_CONFIG), or config/bootstrap-reconciler.sh\n' \
+      "$CONFIG_CLIENT_ID" "$TARGET_REALM" "$ADMIN_API_SCOPE_NAME" >&2
+  fi
+  exit 1
+fi
 compile_json_tool
 start_session
 
@@ -5725,6 +5777,19 @@ if [[ $RECONCILE_ONLY == admin-panel-client ]]; then
 fi
 if [[ $CHECK_WRITES == true ]]; then
   log "CHECK: a dry run; no write is sent (each is a \"would kcadm\" line); the other lines say what a real run would log"
+fi
+# The Admin REST API audience alone (Keycloak 26.8.2, reconcile_admin_api_audience): the first run after
+# the upgrade, with an operator session, since the reconciler identity's own token is refused until its
+# client has kc-admin-api; the sandbox realm (no reconciler identity) gets it this way every time.
+# KEYCLOAK_RECONCILE_CHECK=true: a dry run (every kcadm write withheld); a second real run: unchanged.
+if [[ $RECONCILE_ONLY == admin-api ]]; then
+  reconcile_admin_api_audience
+  if [[ $CHECK_WRITES == true ]]; then
+    printf 'Admin API audience is checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
+  else
+    printf 'Admin API audience is reconciled.\n'
+  fi
+  exit 0
 fi
 if [[ $RECONCILE_ONLY == login-clients ]]; then
   reconcile_login_clients
@@ -5988,6 +6053,9 @@ reconcile_skymail_service_client
 reconcile_skymail_exchange_worker_client
 # Also before the admin panel's step: a core service role created here enters its scope in this run.
 reconcile_core_service_roles
+# The Admin REST API audience (Keycloak 26.8.2) of the clients that call it, after every step that makes
+# one of them; before the admin panel's step, which may stop the run.
+reconcile_admin_api_audience
 # The API reference page's client (§39), after every step that creates a core or SkyNotify role, so
 # that each enters its role scope in this run; before the admin panel's step, which may stop the run.
 reconcile_api_docs_client

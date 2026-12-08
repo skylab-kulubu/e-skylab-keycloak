@@ -90,7 +90,7 @@ YTU_IDP_LEGACY_FIRST_BROKER_FLOWS=('first broker login for obs' 'first broker lo
 YTU_IDP_PREVIOUS_FLOW_SETTING=skyFirstLoginFlowBeforeYtuStep
 REVIEW_PROFILE_SETTING=update.profile.on.first.login
 YTU_FIRST_LOGIN=${KEYCLOAK_YTU_FIRST_LOGIN:-keep}
-# Yusuf, 2026-11-22: the operator step KEYCLOAK_RECONCILE_ONLY=broker-flows owns
+# The operator step KEYCLOAK_RECONCILE_ONLY=broker-flows owns
 # two broker flows production had made by hand (runbook §22).
 #   - OBS's post broker login flow POST_BROKER_FLOW_ALIAS (its production name), which runs after
 #     every YTÜ login: the passkey offer (POST_BROKER_OFFER_STEP, REQUIRED) and nothing else. The
@@ -125,8 +125,8 @@ EXISTING_ACCOUNT_PROMPT=${KEYCLOAK_EXISTING_ACCOUNT_PROMPT:-keep}
 PERSONAL_EMAIL_OFFER_ACTION=sky-personal-email-offer
 PERSONAL_EMAIL_OFFER_NAME='SKY LAB personal e-mail offer (first YTÜ login)'
 PERSONAL_EMAIL_OFFER=${KEYCLOAK_PERSONAL_EMAIL_OFFER:-keep}
-# "Bu cihazda oturumum açık kalsın mı?" (Microsoft's "Stay signed in?", Yusuf's decision of
-# 2026-10-12): at the end of every YTÜ login the SPI's required action sky-stay-signed-in asks once
+# "Bu cihazda oturumum açık kalsın mı?" (Microsoft's "Stay signed in?"):
+# at the end of every YTÜ login the SPI's required action sky-stay-signed-in asks once
 # whether the new session stays signed in on this device ("Evet, açık kalsın": a remember-me session;
 # "Hayır": an ordinary one), with a warning against yes on a shared computer. The password form's
 # "Beni hatırla" box is unchanged. KEYCLOAK_STAY_SIGNED_IN=on registers and enables it and runs it
@@ -235,8 +235,8 @@ SKYNOTIFY_SCOPE_NAME=skynotify-api-audience
 # mapper in its own scope, as the admin panel's core-audience. Not in skynotify-api-audience, which
 # skyapp shares (reconcile_skyapp_audience).
 SKYNOTIFY_CORE_SCOPE_NAME=skynotify-core-audience
-# The SkyNotify UI's addresses (product hostnames are English: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0090-product-hostnames-are-english-proper-names-stay-old-names-are-deleted.md; Yusuf,
-# 2026-11-24): notify.yildizskylab.com,
+# The SkyNotify UI's addresses (product hostnames are English: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0090-product-hostnames-are-english-proper-names-stay-old-names-are-deleted.md):
+# notify.yildizskylab.com,
 # sandbox-notify. in the sandbox realm, where local development (next dev on http://localhost:3000)
 # also signs in; production has no localhost. The old iletisim. and mail. names are not kept, not
 # even as redirects (see reconcile_skynotify_client_addresses). KEYCLOAK_SKYNOTIFY_UI_ORIGINS overrides
@@ -344,7 +344,7 @@ RECONCILE_CHECK=${KEYCLOAK_RECONCILE_CHECK:-false}
 # user events hold the typed address, and admin events without an expiration are kept forever.
 # Both stores therefore expire after 30 days, the period KVKK (Law 6698, art. 13) gives for
 # concluding an erasure request. Admin event details stay on: they are the audit trail of who
-# changed what (Yusuf's choice, 2026-09-26). Enabled event types are not managed; of the listeners
+# changed what. Enabled event types are not managed; of the listeners
 # only keycloak-to-rabbitmq is (KEYCLOAK_RABBITMQ_EVENTS below).
 EVENT_RETENTION_SECONDS=2592000
 EVENT_RETENTION_SETTINGS="{\"eventsEnabled\":true,\"eventsExpiration\":$EVENT_RETENTION_SECONDS,\"adminEventsEnabled\":true,\"adminEventsDetailsEnabled\":true}"
@@ -356,7 +356,7 @@ ADMIN_EVENTS_EXPIRATION_ATTRIBUTE=adminEventsExpiration
 # adds it to the realm's eventsListeners, off removes it (the rollback); every other listener
 # (jboss-logging) stays as it is. The default, keep, only reports, so a release never turns it on or
 # off: production turns it on once its broker, its KK_TO_RMQ_* settings and this image are live.
-# The sandbox realm is never connected to a broker (Yusuf, 2026-10-21): the provider's
+# The sandbox realm is never connected to a broker: the provider's
 # connection is one per Keycloak, the production one, so on is refused there before anything is read.
 RABBITMQ_EVENTS=${KEYCLOAK_RABBITMQ_EVENTS:-keep}
 RABBITMQ_EVENT_LISTENER=keycloak-to-rabbitmq
@@ -2987,8 +2987,8 @@ reconcile_login_clients() {
   reconcile_skynotify_client_addresses
 }
 
-# The SkyNotify UI's addresses on its login client (product hostnames are English: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0090-product-hostnames-are-english-proper-names-stay-old-names-are-deleted.md;
-# Yusuf, 2026-11-24). Until then
+# The SkyNotify UI's addresses on its login client (product hostnames are English: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0090-product-hostnames-are-english-proper-names-stay-old-names-are-deleted.md).
+# Until then
 # they were kept by hand: production allowed iletisim. and mail., the sandbox realm sandbox-iletisim.
 # and sandbox-mail. Now the client allows SKYNOTIFY_UI_ORIGINS alone (reconcile_ui_client_addresses).
 # A missing client is skipped (reconcile_narrowed_login_client has warned).
@@ -3367,7 +3367,7 @@ CORE_ROLE_DEFINITIONS=(
 # CORE_PRIVILEGED_NAMES. global:read is DK's alone (core takes it for a reader only); audit:read is
 # read by ADMIN, YK and DK (an earlier rule kept it from DK; DK now reads everything, https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md);
 # url:access is the holder's own
-# short links, an app role DK keeps (Yusuf, 2026-10-14, Y1).
+# short links, an app role DK keeps (Y1).
 CORE_ROLE_SEED_GROUPS=(
   'global:read|DK'
   'audit:read|ADMIN YK DK'
@@ -3910,7 +3910,7 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # skynotify-seed) marks a template as a system template or takes the mark away (PUT
 # /v1/templates/by-key/{key}, skynotify-backend README "Keycloak"). An account.* or keycloak.* system
 # template goes past SkyNotify's suppression list, so skynotify:templates:write no longer changes the
-# mark (Yusuf, 2026-10-21): the role is skynotify-seed's service account's only (services).
+# mark: the role is skynotify-seed's service account's only (services).
 # skynotify-seed itself, and its other three skynotify roles, are made by sky_lab_genel
 # ops/wizards/skynotify-seed-github-wizard.sh.
 SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=(
@@ -4413,7 +4413,7 @@ reconcile_core_service_roles() {
 #   skynotify:system-mails:read      ADMIN, YK, DK: reading is for all three (skynotify-backend #61).
 #   skynotify:audit:read             DK only: who opened a masked mail's content, the record SkyNotify
 #                                  writes on every opening (sent_content_views; GET
-#                                  /v1/mail_tasks/{id}/content-views). Yusuf, 2026-11-22: a role of its own,
+#                                  /v1/mail_tasks/{id}/content-views). A role of its own,
 #                                  apart from the roles that open the content (system-mails:read,
 #                                  mails:write), as Microsoft Purview's Audit Reader, Google
 #                                  Workspace's Reports privilege and NIST SP 800-53 AU-9(4)
@@ -4438,10 +4438,10 @@ reconcile_core_service_roles() {
 #                                  DK reads and does not write (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md): none of them. Sub-groups inherit the mapping.
 #   skynotify:access, skynotify:mails:read
 #                                  ADMIN, YK and DK: SkyNotify's seat and the sends (their recipients and
-#                                  delivery). DK got them on 2026-11-22 (Yusuf: DK reads everything;
+#                                  delivery). DK got them on 2026-11-22 (DK reads everything;
 #                                  SKYNOTIFY_PRIVILEGED_SEED_ADDITIONS gives them to a realm seeded
 #                                  before). Neither opens a send's content.
-#   skynotify:mails:approve          YK only (Yusuf, 2026-10-23: the approver of Mail approval is the
+#   skynotify:mails:approve          YK only (the approver of Mail approval is the
 #                                  YK root, so it follows the term's handover; until then one named
 #                                  person in /ROLLER/SKYNOTIFY-MAILS-APPROVE approved).
 # skynotify:announcements:send left the list (YETKI-MATRISI §3): no service reads it (YK
@@ -4471,7 +4471,7 @@ SKYNOTIFY_PRIVILEGED_ROLE_DEFINITIONS=(
 # its paths (a realm seeded with the name in its set, or the addition already made) is left alone, and
 # a mapping the panel removes after the addition stays removed. An unmarked role is seeded with its
 # whole set as before.
-#   skynotify:access, skynotify:mails:read  DK (Yusuf, 2026-11-22): DK reads everything and changes
+#   skynotify:access, skynotify:mails:read  DK: it reads everything and changes
 #       nothing (Microsoft Entra's Global Reader with the Reports/Audit Reader of
 #       skynotify:audit:read): SkyNotify's seat and the sends, their recipients and delivery. Neither opens
 #       a send's content (skynotify-backend mayRead: the sender, skynotify:system-mails:read, or
@@ -4484,15 +4484,15 @@ SKYNOTIFY_PRIVILEGED_SEED_ADDITIONS=(
 
 # Forms' Privileged roles (runbook §28), the same way as SkyNotify's (same list format):
 #   skyforms:read-all  DK: DK reads every form, its answers and workflows in Forms and writes nothing
-#                      (Yusuf, 2026-10-12 22:15; as Entra's Global Reader, https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md). An
+#                      (as Entra's Global Reader, https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md). An
 #                      admin role (club-wide personal data). Nothing reads it yet: forms-backend opens
-#                      the reads to it and no write route (Fatih's; the role contract is in sky_lab_genel
-#                      notes/mesajlar-2026-10-02/ekler/fatih-forms-rol-temizligi-devir-notu.md §6).
+#                      the reads to it and no write route (a Forms change; the role contract is kept
+#                      in the operators' notes).
 #                      Until then DK keeps the skyforms:* it holds (config/dk-read-only.sh --forms takes
 #                      it away once forms-backend reads this role).
 #   skyforms:access    ADMIN, YK, DK: the Forms seat of the Privileged roots (DK's own forms, a known deviation: PLAN §1.10 row 13). Forms' own role ("-"):
 #                      never created here. Where else the seat is held is the panel's (an app role).
-#   skyforms:*         YK only (Yusuf, 2026-10-23: "YK de olsun"; a deviation from Microsoft, where
+#   skyforms:*         YK only (YK as well; a deviation from Microsoft, where
 #                      an admin does not see other people's forms by default: YK reads every answer,
 #                      personal data, so the privacy notice names YK). The two named people of
 #                      /ROLLER/FORMS-ALL keep it there (config/role-groups.json). Forms' own role.
@@ -4506,7 +4506,7 @@ FORMS_PRIVILEGED_ROLE_DEFINITIONS=(
 )
 
 # SkyCloud's Privileged role (runbook §33.6), the same way as SkyNotify's own roles (same list format):
-#   admin    ADMIN and YK (Yusuf, 2026-10-24: the SkyCloud, Nextcloud, administrators are /ADMIN and
+#   admin    ADMIN and YK (the SkyCloud, Nextcloud, administrators are /ADMIN and
 #            /UYELER/YK). An admin role, so the code area's (YETKI-MATRISI §6.2); the named people of
 #            /ROLLER/SKYCLOUD-ADMIN keep it there (config/role-groups.json). Seeded once before the
 #            one-time permission reset, which takes away the admin the Java era's realm
@@ -4560,7 +4560,7 @@ ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS=(
 #                   role, the others write roles.
 #   skymail:addresses  ADMIN and YK: the club addresses alone (Adres ver, take back, release, the
 #                   release question, the Exchange steps, a leaver's mail to a successor), no mail: not
-#                   the Team inbox, nobody's own view (Yusuf, 2026-12-06; as Exchange Online's recipient
+#                   the Team inbox, nobody's own view (as Exchange Online's recipient
 #                   management and mailbox access are separate permissions). A write role.
 # ADMIN gets no mail role: the mailbox is the club's, run by YK (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md); ADMIN is the platform's
 # administrator and manages the addresses alone. No /ROLLER leaf either: the holders are the roots
@@ -4736,7 +4736,7 @@ write_privileged_expectations() {
   done
 }
 
-# The realm's default role (YETKI-MATRISI §6.2 and §6.4; Yusuf, 2026-10-23): every account holds it, so it carries Keycloak's own roles only. DEFAULT_ROLE_EXPECTED is that
+# The realm's default role (YETKI-MATRISI §6.2 and §6.4): every account holds it, so it carries Keycloak's own roles only. DEFAULT_ROLE_EXPECTED is that
 # set (Keycloak's own default for a new realm); a role of it that is missing is a NOTE and is not
 # added. The account console's other roles (account/*: one's own account only) are Keycloak's own
 # too and stay without a word. DEFAULT_ROLE_REMOVALS are taken away (KEYCLOAK_RECONCILE_ONLY=
@@ -4950,8 +4950,8 @@ reconcile_admin_panel_privileged_roles() {
     ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS '§33.7'
 }
 
-# place-service: Place's service account for core's contact consents (consent:record above; Yusuf,
-# 2026-10-25). A confidential client with the client-credentials grant only: no browser login, no
+# place-service: Place's service account for core's contact consents (consent:record above).
+# A confidential client with the client-credentials grant only: no browser login, no
 # implicit flow, no password grant, no redirect URI, no web origin, no device grant, no CIBA, no token
 # exchange, and fullScopeAllowed=false, so its token carries only the roles the service-roles step maps
 # into its role scope (core/consent:record; aud core comes with it through the default scope roles).
@@ -6042,8 +6042,8 @@ reconcile_login_clients
 reconcile_skymail_client
 reconcile_login_client_audience "$SKYFORMS_CLIENT_ID" "$SKYFORMS_SCOPE_NAME" \
   "$CONFIG_DIR/skyforms-forms-audience-mappers.json"
-# Forms' sidebar label reads the person's groups from the skyforms access token (Fatih, 2026-10-15;
-# realm roles go with the role clean-up): full paths, as core and inscribed read them, in the access
+# Forms' sidebar label reads the person's groups from the skyforms access token
+# (realm roles go with the role clean-up): full paths, as core and inscribed read them, in the access
 # token and introspection only (not the ID token Auth.js keeps in its cookie, not userinfo). Its own
 # source-controlled default scope, kept like the audience scope above; a realm scope "groups" that
 # also reaches skyforms adds nothing (Keycloak merges a multivalued claim without repeating a path).

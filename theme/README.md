@@ -180,7 +180,7 @@ Only the two original brand image assets were carried forward.
   own `displayMessage` rules).
 - Copy is functional only: headings, at most one short line under a heading,
   labels, buttons, errors and the links someone needs. No explanatory or
-  reassuring paragraphs (Yusuf, 2026-10-19). The login page's first screen is
+  reassuring paragraphs. The login page's first screen is
   the two ways in ("YTÜ hesabınla devam et", "E-postayla devam et"), one quiet
   line under them ("Erişim anahtarı ile giriş yap" and, with sign-up on,
   "Hesabın yok mu? Hesap aç") and a plain "Okul şifreni sıfırla" link

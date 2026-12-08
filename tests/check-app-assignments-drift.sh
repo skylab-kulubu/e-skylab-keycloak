@@ -38,13 +38,13 @@ seed admin content:write 'ADMIN YK DK'
 seed forms 'skyforms:*' 'YK'
 # The reconciler's set: DK alone reads who opened a masked mail (skymail-frontend-rewrite 32).
 seed skynotify skynotify:audit:read 'DK'
-# DK reads the sends (Yusuf, 2026-11-22): SkyNotify's seat and mails:read to ADMIN, YK and DK.
+# DK reads the sends: SkyNotify's seat and mails:read to ADMIN, YK and DK.
 seed skynotify skynotify:mails:read 'ADMIN YK DK'
 # SkyMail (ADR 0100): use and manage to YK (write roles), read to DK alone.
 seed skymail skymail:use 'YK'
 seed skymail skymail:manage 'YK'
 seed skymail skymail:read 'DK'
-# The club addresses (Yusuf, 2026-12-06): ADMIN and YK, a write role, no mail.
+# The club addresses: ADMIN and YK, a write role, no mail.
 seed skymail skymail:addresses 'ADMIN YK'
 dk_write_roles=$(bash "$DK_SCRIPT" --print-write-roles)
 while IFS= read -r entry; do

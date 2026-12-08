@@ -39,7 +39,7 @@ public final class PersonalEmailVerification {
     /**
      * The university's mail domain. A Personal e-mail has to outlive graduation, so no address on it
      * or on any of its subdomains ({@code std.yildiz.edu.tr}, department domains) may become one
-     * (eskylab-login-ux 21, Yusuf 2026-10-11).
+     * (eskylab-login-ux 21).
      */
     static final String UNIVERSITY_DOMAIN = "yildiz.edu.tr";
 

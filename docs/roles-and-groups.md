@@ -130,7 +130,7 @@ Harness `tests/role-groups.sh` tek başına çalışır.
 Grup yolu yaprağı (`group_path_app`, istemci ve rol yok): uygulama grubu token'ın `groups` claim'indeki
 tam yoluyla tanır, yaprak rol taşımaz; tutarsa `WARNING` olur, alınmaz. Tek örneği
 `/ROLLER/OPENBAO-ADMIN`: OpenBao'nun OIDC rolü `admin` bu yola bağlanır (bağlama OpenBao tarafında;
-Yusuf'un R7 kararı, 2026-12-07: OpenBao yöneticiliği `/ADMIN`'den ayrı). Üyeliği panelden verilir.
+OpenBao yöneticiliği `/ADMIN`'den ayrı tutulur). Üyeliği panelden verilir.
 
 ## Keycloak konsolu (master realm)
 

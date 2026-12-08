@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The code area and the panel area of the realm's role mappings (Yusuf, 2026-10-23: Microsoft Entra's
+# The code area and the panel area of the realm's role mappings (Microsoft Entra's
 # Enterprise app model; sky_lab_genel
 # .scratch/ekip-yetkileri-20261022/YETKI-MATRISI.md §6.1). In Entra the app registration (its roles,
 # "Assignment required") and the admin roles of role-assignable groups are configuration; which group
@@ -21,7 +21,7 @@
 #   KOD|<group path or kişi:<n>>|<client or realm>|<role>|<expected>|<live>
 #       expected: evet (the code expects it), hayır (it does not), geçici (DK's Forms admin roles until
 #       forms-backend reads skyforms:read-all, config/dk-read-only.sh --forms), karar-bekliyor
-#       (frontend-arge: Fatih rebuilds arge); live: var or yok. A person's line has no identity, only
+#       (frontend-arge: arge is being rebuilt); live: var or yok. A person's line has no identity, only
 #       the number of people (kişi:<n>);
 #   PANEL|<group path or kişi:<n>>|<client>|<role>
 # then the counts: KOD as expected, missing, not in code, temporary, pending; PANEL per app (group and
@@ -43,7 +43,7 @@
 # "SAPMA: S1=… S1-realm=… S2-eksik=… S2-fazla=… S2b=… S3=… S5=… S2-tohum=… (bilgi), alarm=<n>". The
 # panel area (PANEL lines) is never drift; geçici and karar-bekliyor neither. Only what the code owns
 # counts: a Privileged role the reconciler seeds once (--privileged-file, marked on the role) is the
-# panel's after its seed (seeded once, then the panel's: Yusuf's groups-only role model, Entra's
+# panel's after its seed (seeded once, then the panel's: the groups-only role model, Entra's
 # model), so its mapping missing from or added on a root of its own seed set (the Privileged names
 # --privileged-file gives it, at /<NAME>, /UYELER/<NAME> and under them) is one line
 # "BILGI|S2-tohum|<group path>|<client>|<role>|eksik|fazla" and never counts towards the alarm; before
@@ -79,7 +79,7 @@
 # config/app-assignments-alarm.sh, which also counts a run without the summary line as 2 (the
 # reconciler may stop before it starts this script).
 #
-# --seed: the one-time initial assignment (YETKI-MATRISI §6.3, Yusuf, 2026-10-23), the
+# --seed: the one-time initial assignment (YETKI-MATRISI §6.3), the
 # catalogue's initialAssignments: forms skyforms:access to every top team /UYELER/<area>/<team> (its
 # Sub-teams and Leader groups inherit it), skynotify skynotify:access and skynotify:templates:read to every
 # top team's LIDERLER and KOORDINATORLER and to /UYELER/ARGE/ALGOLAB. A dry run without --apply. It
@@ -703,8 +703,8 @@ run_check() {
         continue
       fi
       value=${expect[$path|$client|$role]:-}
-      # A pending client's every group holder, a Privileged root included (Fatih decides who keeps
-      # frontend-arge's roles, ADMIN and YK too), waits for that decision.
+      # A pending client's every group holder, a Privileged root included (who keeps frontend-arge's
+      # roles, ADMIN and YK too, is not decided yet), waits for that decision.
       if [[ -n ${pending_client[$client]:-} ]]; then
         value=${value:-karar-bekliyor}
       fi
@@ -768,7 +768,7 @@ run_check() {
     fi
   done
 
-  log "KOD: $kod_ok as expected, $kod_missing missing, $kod_extra not in code, $kod_temporary temporary (DK's Forms admin roles), $kod_pending pending a decision (frontend-arge: Fatih); service accounts: $service_held role(s) held (the service-roles step checks them); the default role and the identity providers: KEYCLOAK_RECONCILE_ONLY=default-roles"
+  log "KOD: $kod_ok as expected, $kod_missing missing, $kod_extra not in code, $kod_temporary temporary (DK's Forms admin roles), $kod_pending pending a decision (frontend-arge); service accounts: $service_held role(s) held (the service-roles step checks them); the default role and the identity providers: KEYCLOAK_RECONCILE_ONLY=default-roles"
   for client in "${APPS[@]}"; do
     log "PANEL: ${app_name_of[$client]} ($client): ${panel_groups[$client]:-0} group assignment(s), ${panel_people[$client]:-0} person assignment(s)"
   done

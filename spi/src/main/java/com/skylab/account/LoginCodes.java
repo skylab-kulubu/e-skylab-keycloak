@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  *
  * <p>The code's rules are {@link SingleUseCodes}': ten minutes, dead after five wrong tries, single
  * use, only a salted hash stored; a new code for the same session replaces the old one. A Login code
- * has {@value #DIGITS} digits (Yusuf's decision of 2026-10-16, replacing the earlier eight-digit
+ * has {@value #DIGITS} digits (replacing the earlier eight-digit
  * choice). The per-account wrong-code ceiling and all sending budgets remain in force.
  */
 final class LoginCodes {

@@ -15,13 +15,13 @@ import java.util.regex.Pattern;
  *                    ({@code SKY_EMAIL_CODE_DAILY_LIMIT}, default {@value #DEFAULT_DAILY_LIMIT});
  *                    the alarm says "half" at half of it. Sign-in codes still go past it.
  * @param alarmGroup  the group whose members get the alarm ({@code SKY_EMAIL_CODE_ALARM_GROUP}, a
- *                    group path, default {@value #DEFAULT_ALARM_GROUP}: the administrators, Yusuf's
- *                    decision of 2026-10-15); {@code null} ({@code off}) leaves the alarm a log line
+ *                    group path, default {@value #DEFAULT_ALARM_GROUP}: the administrators);
+ *                    {@code null} ({@code off}) leaves the alarm a log line
  * @param wrongCodesPerAccount the wrong Login codes one account may have in a (UTC) day
  *                    ({@code SKY_EMAIL_CODE_WRONG_CODES_PER_ACCOUNT}, 1 to
  *                    {@value #MAX_WRONG_CODES_PER_ACCOUNT}, default
- *                    {@value #DEFAULT_WRONG_CODES_PER_ACCOUNT}; security review K2, Yusuf's decision
- *                    of 2026-10-15): past it the account gets no code by mail that day
+ *                    {@value #DEFAULT_WRONG_CODES_PER_ACCOUNT}; security review K2):
+ *                    past it the account gets no code by mail that day
  */
 record EmailCodeSettings(String ytuIdpAlias, int dailyLimit, String alarmGroup, int wrongCodesPerAccount) {
 

@@ -12,7 +12,7 @@ import java.util.stream.Stream;
 
 /**
  * The username of a Self-registration account (eskylab-login-ux 09): firstName.lastName from the
- * validated form, never the e-mail address (Yusuf, 2026-10-15). Turkish and accented letters fold
+ * validated form, never the e-mail address. Turkish and accented letters fold
  * to ASCII in Account center's alphabet ({@link IdentityResource#USERNAME}: {@code [a-z0-9._]},
  * 3 to 30). Separators become dots; long names retain part of both names. Names without usable
  * ASCII letters get a neutral fallback, so Unicode names allowed by User Profile still work

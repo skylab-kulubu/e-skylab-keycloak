@@ -2,9 +2,9 @@
 
 README'nin ayrıntı belgelerinden biri; özet ve belge listesi: [README](../README.md).
 
-## core'un kaynak rolleri (ADR-0059)
+## core'un kaynak rolleri ([ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md))
 
-core'un kaynak rollerini (ADR-0059: `event:manage`, `ticket:manage`, `certificate:manage`,
+core'un kaynak rollerini ([ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md): `event:manage`, `ticket:manage`, `certificate:manage`,
 `users:manage` gibi 11 yeni rol, var olan `url:moderator`, `url:access` ve yarışma modülünün
 `competition:manage`'ı) uzlaştırıcı her koşuda
 `core` istemcisinde var eder ve admin panelinin adımından önce koşar. Yazma rolleri Privileged
@@ -15,17 +15,17 @@ eşlemelere dokunmaz, hiçbir eşlemeyi silmez. Gruba rol vermek kullanıcı yet
 uzlaştırıcı kimliği değil operatör yapar: `KEYCLOAK_RECONCILE_KCADM_CONFIG` +
 `KEYCLOAK_RECONCILE_ONLY=core-roles`; uzlaştırıcı işaretsiz rolleri uyarıyla bildirir. Rol listesinin
 ayrıntısı runbook §19'dadır.
-`competition:manage`, `competitor:manage`'ın yeni adıdır (ADR-0068; geçişte core ikisini eşdeğer
+`competition:manage`, `competitor:manage`'ın yeni adıdır ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md); geçişte core ikisini eşdeğer
 okur): Privileged gruplara değil, operatör koşusunda eski rolün o an bulunduğu her yere (gruplar,
 kullanıcılar, kompozit roller, rol kapsamları) bir kez verilir; eski rol silinmez (runbook §19.1).
 Haber rolleri `news:approve` (haber onayı: onaylar, geri gönderir, reddeder, yüzeyi daraltır, öne
 çıkarır) ve `news:manage` (her ekibin ve kulübün haberini yazar, arşivler, geri getirir) aynı listede
-yazma rolleridir: yalnız `ADMIN` ve `YK`'ya bir kez tohumlanır; DK'ya (ADR-0077) ve Leader gruplarına
-verilmez (liderin haber hakkı core'un liderlik cevabından gelir; e-skylab ADR 0099, runbook §19).
+yazma rolleridir: yalnız `ADMIN` ve `YK`'ya bir kez tohumlanır; DK'ya ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md)) ve Leader gruplarına
+verilmez (liderin haber hakkı core'un liderlik cevabından gelir; [ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md), runbook §19).
 
 ## Haber yayıncısı `core-news-publisher`
 
-core'un haber yayıncısı `core-news-publisher` (e-skylab ADR 0099): core onaylanan haberi inscribed'ın
+core'un haber yayıncısı `core-news-publisher` ([ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md)): core onaylanan haberi inscribed'ın
 `news` koleksiyonuna bu istemcinin client-credentials token'ıyla yazar; inscribed'ın `news` yazma kuralı
 `azp`'yi bu istemciye daraltır. Gizli, yalnız client credentials, `fullScopeAllowed=false`; kendi
 rolleri `content:read` ve `content:write`; tek mapper `inscribed-roles` (rolleri düz `roles` claim'ine,
@@ -40,7 +40,7 @@ rotator kaydı operatör adımıdır (runbook §20.3).
 
 ## Servis rolleri
 
-core'un servis rollerini (`media:attach`: ADR-0052, Forms'un core'a Media bağlaması ve anonim form
+core'un servis rollerini (`media:attach`: [ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md), Forms'un core'a Media bağlaması ve anonim form
 yüklemesi; `ticket:forms`: Forms'un cevap bildirimi, core `docs/form-response-tickets.md`; `url:forms`:
 forma bağlı kısa linkler; `users:read`: kişi profili; `consent:record`: rıza kaydı, core
 `docs/contact-consents.md`, runbook §20.2; Place'in servis istemcisi `place-service`'te de, yalnız
@@ -67,10 +67,10 @@ Aynı adım SkyNotify'ın servis hesabına (`skynotify-backend`) core'un `audien
 haber ve duyuru kitlesi), `communication-preferences:read` rolünü (core #256, kimin takip
 edilebileceği) ve `consent:audience:read` rolünü (rıza kaydının davet ve tanıtım kitlesi, runbook §20.2) ile `realm-management`'ın `view-users` ve `view-clients` rollerini (Admin REST'ten kişi okuma; production'da 2026-09-23'ten beri elle verilmişti), core'un servis hesabına SkyNotify'ın `skynotify:access` (`protectedAPI` altındaki `/v1` uçlarının kapısı; SkyMail'in `service-account-skymail-service`'ine de), `skynotify:mails:send`,
 `skynotify:lists:read`, `skynotify:lists:write`, `skynotify:notifications:send` (skynotify-backend #79, `POST /v1/notifications`;
-yalnız `service-account-core` ve SkyMail'in `service-account-skymail-service`'i, ADR 0100) ve `skynotify:tracking:withdraw` (skynotify-backend #75, takibi
+yalnız `service-account-core` ve SkyMail'in `service-account-skymail-service`'i, [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)) ve `skynotify:tracking:withdraw` (skynotify-backend #75, takibi
 geri alma; yalnız `service-account-core`) rollerini ve Forms'un `skyforms:responses:read-service`
 rolünü (core Forms'un iç okuma uçlarını okur: form, yanıtlar, yanıtlayanlar, gecikmiş
-değerlendirmeler; ADR 0071, ADR 0075; yalnız `service-account-core`, `aud forms` varsayılan `roles`
+değerlendirmeler; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md), [ADR 0075](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0075-domain-services-do-not-know-each-other-core-decides-notifications-and-forms-mail-moves-to-core.md); yalnız `service-account-core`, `aud forms` varsayılan `roles`
 kapsamından; runbook §20.1), Template seed'in servis hesabına
 (`skynotify-seed`) `skynotify:templates:system`'ı (yalnız o bir şablonu sistem şablonu yapar ya da
 işareti kaldırır; skynotify-backend README) verir; SkyNotify'ın rollerinden yalnız
@@ -78,7 +78,7 @@ işareti kaldırır; skynotify-backend README) verir; SkyNotify'ın rollerinden 
 rolleri `skynotify:access`, `skynotify:templates:read`, `skynotify:lists:read`, `skynotify:mails:read`,
 `skynotify:mails:send`, `skynotify:mails:write` ADMIN ve YK'ya (`access` ve `mails:read` DK'ya da), `skynotify:mails:approve` yalnız YK'ya
 (onaycı YK kökü) aynı biçimde bir kez tohumlanır; uzlaştırıcı onları oluşturmaz, realm'de olanı
-tohumlar. `skynotify:announcements:send` listeden çıktı (okuyan yok; ekip-yetkileri bilet 03), var olan
+tohumlar. `skynotify:announcements:send` listeden çıktı (okuyan yok), var olan
 eşlemeleri kalır (runbook §25).
 `skynotify:audit:read` (maskeli içeriği kimin açtığını gösteren kayıt; skymail-frontend-rewrite 32) aynı
 biçimde oluşturulur ve yalnız DK'ya bir kez tohumlanır: içeriği açabilen roller kendi açışlarının
@@ -86,14 +86,14 @@ kaydını okumaz (Purview Audit Reader, NIST AU-9(4); runbook §25).
 DK her şeyi okur: `skynotify:access` ve `skynotify:mails:read` ADMIN ve YK'nın yanında
 DK'ya da verilir; önceden tohumlanmış realm'de bunu operatörün `core-roles` adımındaki bir kezlik tohum
 eki yapar (`SKYNOTIFY_PRIVILEGED_SEED_ADDITIONS`). İkisi de içerik açmaz, yazmaz (runbook §25).
-`skynotify:suppressions:manage` (bastırma listesi, kalıcı ret kaydını kaldırma, bounce oranı; ADR 0073)
+`skynotify:suppressions:manage` (bastırma listesi, kalıcı ret kaydını kaldırma, bounce oranı; [ADR 0073](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0073-skymail-reads-bounces-from-its-own-sender-mailboxes-and-one-permanent-failure-suppresses.md))
 ve `skynotify:unsubscribes:reactivate` (kimliği olmayan adresin çıkışını kişi isteyince ya da hata
-olunca gerekçeyle geri alma; ADR 0072 karar 7) aynı biçimde oluşturulur ve yalnız ADMIN ve YK'ya bir
+olunca gerekçeyle geri alma; [ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)) aynı biçimde oluşturulur ve yalnız ADMIN ve YK'ya bir
 kez tohumlanır; yazma rolleridir, DK almaz (`config/dk-read-only.sh` onları yazma rolü sayar). Forms'un
 salt okur rolü `skyforms:read-all` (DK her formu ve cevabı okur, yazamaz; forms-backend henüz okumuyor)
 aynı biçimde `forms` istemcisinde var edilir ve yalnız DK'ya bir kez verilir (runbook §28). Forms
 koltuğu `skyforms:access` ADMIN, YK ve DK'ya, `skyforms:*` (bütün formları okuma) yalnız YK'ya bir kez
-tohumlanır (bilet 03, S4); ikisi de Forms'un rolüdür, oluşturulmaz. SkyCloud'un yönetici rolü `skycloud`
+tohumlanır; ikisi de Forms'un rolüdür, oluşturulmaz. SkyCloud'un yönetici rolü `skycloud`
 `admin` yalnız `core-roles` adımında ADMIN ve YK'ya aynı biçimde bir kez tohumlanır;
 istemci production'da elle kuruludur, ne o ne rolü oluşturulur, istemci yoksa uyarıyla atlanır (runbook
 §33.6). Yönetim panelinin istemcisindeki (`admin`, sandbox'ta `superadmin`) inscribed rolleri de yalnız
@@ -148,7 +148,7 @@ ezmesini geri alır. Konsol politikası ve acil erişimin genel kuralı runbook 
 
 ## Kod alanı ve panel alanı
 
-Kod alanı ve panel alanı (ekip-yetkileri bilet 03; Microsoft Entra'nın Enterprise app modeli): rol
+Kod alanı ve panel alanı (Microsoft Entra'nın Enterprise app modeli): rol
 tanımları, "atama gerekli" (`config/app-assignments.json`, tam olarak core'un uygulama rolleri;
 `tests/check-app-assignments.sh` core'un kopyasıyla karşılaştırır), Privileged kökler, `/ROLLER`,
 yönetici rolleri, servis hesapları ve varsayılan rol koddadır; uygulama rolünün ekip grubuna ya da

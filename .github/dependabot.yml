@@ -1,5 +1,5 @@
-# ADR 0055 / ADR 0064: only @skylab-kulubu/* packages (skylcn-ui), weekly,
-# in one grouped PR. Other dependencies get no version-update PRs. The
+# Only @skylab-kulubu/* packages (the shared skylcn-ui design system the theme
+# takes its tokens from; ADR 0055, ADR 0064), weekly, in one grouped PR. Other dependencies get no version-update PRs. The
 # workflows' actions and e-skylab's shared workflows, all pinned by commit SHA
 # and their release (# vX.Y.Z), weekly. PR titles follow Conventional Commits
 # (pr.yml, ADR 0103).

@@ -1,4 +1,4 @@
-# Keycloak olayları RabbitMQ'ya (ADR-0071 karar 8, RabbitMQ R07)
+# Keycloak olayları RabbitMQ'ya ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md))
 
 İmajdaki `keycloak-to-rabbitmq` olay dinleyicisi (`rabbitmq-provider/`,
 `keycloak-to-rabbit-3.6.1.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
@@ -6,7 +6,7 @@
 Olay, onu doğuran Keycloak işleminde giden kutusuna yazılır ve broker onaylayana
 dek orada bekler (3.6.0, aşağıda "Giden kutusu ve aktarıcı").
 Tüketici core'dur: her kullanıcı olayında `usersync.Wake()` çağırır, verinin
-kendisini Keycloak'tan okur (ADR-0008, core-backend #270). Olay yalnız
+kendisini Keycloak'tan okur ([ADR 0008](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0008-jit-local-users.md), core-backend #270). Olay yalnız
 eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
 
 ## Ne yayımlanır
@@ -26,18 +26,17 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   `GROUP_MEMBERSHIP` → `CREATE` (katıldı), `DELETE` (ayrıldı). `GROUP`
   `CREATE`/`UPDATE` çıkmaz: core her grup yazımında (öznitelik, rol, ad) `GROUP
   UPDATE` üretir, bağı olmadığı için `unrouted`'a düşer ve R06 alarmı çalardı.
-- **core `GROUP.DELETE` ile ne yapar** (RabbitMQ olayları bilet 06): olayı
+- **core `GROUP.DELETE` ile ne yapar**: olayı
   yalnız uyandırıcı olarak kullanır, silinen grubun (`resourcePath` =
   `groups/<id>`) tercih satırlarını temizler; veri yine Keycloak'tan okunur,
-  24 saatlik tur kaçanı kapatır (ADR-0071 sapma 4). Bağ:
+  24 saatlik tur kaçanı kapatır ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). Bağ:
   `KK.EVENT.ADMIN.{keycloak_realm}.SUCCESS.GROUP.DELETE` → `core.keycloak`
-  (bilet 04; production'da dinleyici açılmadan önce kurulu olmalı).
-- **`GROUP_MEMBERSHIP` neden var** (RabbitMQ denetimi S3): üyelik değişikliği
+  (production'da dinleyici açılmadan önce kurulu olmalı).
+- **`GROUP_MEMBERSHIP` neden var**: üyelik değişikliği
   tüketiciye saatlik ya da gecelik tur yerine hemen ulaşsın. Olay uyandırıcıdır,
   kişinin üyeliklerini taşımaz: tüketici yalnız `resourcePath` =
   `users/<kullanıcı id>/groups/<grup id>`'yi alır, kişinin güncel üyeliklerini
-  Keycloak'tan (ya da core'dan) okur; periyodik tur kaçanı kapatır (ADR-0071
-  sapma 4). Grubun adı ve yolu (`/UYELER/YK` gibi), kullanıcının adı ve
+  Keycloak'tan (ya da core'dan) okur; periyodik tur kaçanı kapatır ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). Grubun adı ve yolu (`/UYELER/YK` gibi), kullanıcının adı ve
   e-postası gitmez: Keycloak dinleyiciye bütün grubu temsil, kullanıcı adını ve
   e-postayı ayrıntı olarak verir, sağlayıcı ikisini de yayımlamaz. Keycloak
   26.7.4 üyelik olayını yalnız `PUT`/`DELETE users/<id>/groups/<id>` uçlarında
@@ -71,7 +70,7 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
 ## Zarf: CloudEvents 1.0, ikili kip (3.4.0)
 
 Her mesaj bir CloudEvents 1.0 olayıdır, CloudEvents AMQP bağlamasının **ikili
-kipinde** (binary content mode; ADR-0071 eki 2026-12-04): gövde olayın verisidir
+kipinde** (binary content mode; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): gövde olayın verisidir
 (aşağıdaki düz JSON, 3.3.0'dakiyle aynı), `datacontenttype` AMQP
 `content-type`'tır (`application/json`), öteki öznitelikler `cloudEvents_`
 önekli uygulama başlıklarıdır (değerleri kanonik dize). RabbitMQ 4, AMQP 0-9-1
@@ -131,9 +130,9 @@ Grup üyeliği de aynı biçimdedir; yalnız kullanıcının ve grubun kimliği 
   olay ayrıntıları açık olduğu için Keycloak dinleyiciye bütün kullanıcıyı
   verir), admin olayının yazarı (`authDetails`: kim, hangi istemciden, hangi
   IP'den), Java tür bilgisi (`@class`, `__TypeId__` başlığı). Kuyruk, DLQ ve
-  `unrouted` silme isteğinin (ADR-0051) erişemeyeceği kopyalardır; kişisel veri
-  oraya girmez (ADR-0071 karar 5). Keycloak'ın kendi olay deposu 30 gün saklar
-  (ADR-0062), o ayrı.
+  `unrouted` silme isteğinin ([ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)) erişemeyeceği kopyalardır; kişisel veri
+  oraya girmez ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). Keycloak'ın kendi olay deposu 30 gün saklar
+  ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)), o ayrı.
 - **`id`:** Keycloak'ın olay kimliği (`Event.getId()`,
   `AdminEvent.getId()`): olay deposunda (`GET …/events`, `…/admin-events`)
   aynı kimlikle durur. Kimliksiz gelen olaya yeni bir UUID verilir.
@@ -149,8 +148,8 @@ Grup üyeliği de aynı biçimdedir; yalnız kullanıcının ve grubun kimliği 
 
 ## Giden kutusu ve aktarıcı (3.6.0)
 
-ADR-0071 karar 6'nın kalıbı (transactional outbox + publisher confirms); sapma 4
-kapandı. core'un `core_event_outbox` aktarıcısıyla aynı kurallar.
+Olay kaybolmasın diye işlem içi giden kutusu (transactional outbox) ve yayıncı onayı (publisher confirms)
+kalıbı kullanılır ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). core'un `core_event_outbox` aktarıcısıyla aynı kurallar.
 
 **Yazım (isteğin işleminde).** Dinleyici katalogdaki olayı, onu doğuran Keycloak
 işleminin JDBC bağlantısında tek `INSERT` ile `SKY_EVENT_OUTBOX` tablosuna yazar:
@@ -197,7 +196,7 @@ Keycloak işleminin JDBC bağlantısında düz SQL'le yazılır ve okunur.
 `keycloak-to-rabbitmq-relay`).** Uyandırılınca ve 2 sn'de bir zamanı gelen en çok
 50 satırı bir veritabanı işleminde alır (en eskisi önce, `FOR UPDATE SKIP LOCKED`:
 iki Keycloak düğümü aynı satırı aynı anda yayımlamaz), hepsini tek confirm
-kanalında art arda yayımlar (sıra garanti değildir, ADR-0071 karar 5), onayları en
+kanalında art arda yayımlar (sıra garanti değildir, [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)), onayları en
 çok 5 sn bekler ve aynı işlemde:
 
 - `basic.ack` gelen ve geri dönmeyen satırı siler;
@@ -317,11 +316,11 @@ yayımlayacağını bir satırda söyler.
 Production Keycloak bir Dokploy Application'dır: değerler env sekmesine
 sır deposu referansıyla (`<secret-store-reference>`) birebir yazılır, repo compose'unun
 varsayılanları uygulanmaz. Keycloak'ın olay ağına (`<events-network>`) da
-üye olması gerekir (ADR-0061, Dokploy Networks alanı).
+üye olması gerekir ([ADR 0061](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0061-data-services-live-on-private-networks.md), Dokploy Networks alanı).
 
 ## TLS (3.5.0)
 
-RabbitMQ bağlantıları TLS'le şifrelenir (ADR-0071 TLS eki). `KK_TO_RMQ_USE_TLS=true`
+RabbitMQ bağlantıları TLS'le şifrelenir ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). `KK_TO_RMQ_USE_TLS=true`
 iken sağlayıcı:
 
 - broker'ın zincirini `KK_TO_RMQ_CA_CERT_FILE`'daki CA'ya (PEM; bellekte parolasız
@@ -401,7 +400,7 @@ açılan dinleyici sürüklenir.
 1. Production broker ve Keycloak'ın iki RabbitMQ kullanıcısı hazır;
    `keycloak.events` exchange'i ve `core.keycloak` bağları topolojide.
 2. Keycloak env sekmesine yukarıdaki `KK_TO_RMQ_*` referansları
-   (`KK_TO_RMQ_ADMIN_RESOURCES=USER`; `USER,GROUP` yalnız bilet 07'de), Keycloak
+   (`KK_TO_RMQ_ADMIN_RESOURCES=USER`; `USER,GROUP` ancak core'un grup silme bağı kurulunca), Keycloak
    olay ağında (`<events-network>`), bu imaj (3.3.0 ya da sonrası) yayında. Keycloak
    sürümü Touch ID kapısından geçer.
 3. Reconciler `e-skylab` realm'i için bir kez, koşu başına
@@ -487,7 +486,7 @@ eler). Tabloları silmek gerekmez.
   çalışırken, duraklatılmışken, bellek alarmıyla bloklanmışken ve durdurulmuşken
   istekler 2 sn'nin altında, olaylar tabloda bekler, düşmez, broker dönünce tablo
   boşalır, durdurma sırasında kaydedilen her olay kendi kimliğiyle gelir.
-- `tests/sign-up-by-email-code.sh`: e-posta koduyla kayıt (ADR-0063) tek bir
+- `tests/sign-up-by-email-code.sh`: e-posta koduyla kayıt ([ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md)) tek bir
   `REGISTER` mesajı üretir (`KK.EVENT.CLIENT.e-skylab.SUCCESS.<istemci>.REGISTER`,
   `message-id` = depolanan `REGISTER` olayının kimliği); kayıttan sonraki
   `LOGIN`'ler broker'a gitmez; hiçbir mesajda adres, kullanıcı adı, ad ya da

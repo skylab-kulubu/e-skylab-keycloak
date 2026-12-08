@@ -22,7 +22,7 @@ Only the two original brand image assets were carried forward.
   surface; the built-in delete-account action is not an Account Center
   destination.
 - One design system: the colours, radius and type come from the
-  `@skylab-kulubu/skylcn-ui` tokens (`tokens.css`, ADR 0055), and
+  `@skylab-kulubu/skylcn-ui` tokens (`tokens.css`, [ADR 0055](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0055-skylcn-ui-is-the-shared-design-system.md)), and
   `src/login/legacy-login.css` is the theme's only stylesheet, mapping them
   onto the login roles (lilac submit, Space Grotesk bundled from
   `@fontsource-variable/space-grotesk`, no external font request). Space
@@ -211,7 +211,7 @@ a second, source-built theme instead: `e-skylab-welcome`, a folder theme at
 `KC_SPI_THEME__WELCOME_THEME=e-skylab-welcome` (Dockerfile, run-time option).
 
 - `src/welcome/WelcomePage.tsx` is the page (what e-SKY LAB is, where the
-  account is used, how to sign in today, the ADR-0063 trust copy, Account
+  account is used, how to sign in today, the [ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md) trust copy, Account
   Center and KVKK links); `src/welcome/template.tsx` wraps it into `index.ftl`.
   `npm run build-welcome-theme` (`scripts/build-welcome-theme.mjs`) renders it
   once with `react-dom/server` and bundles `src/welcome/welcome.css` with Vite
@@ -230,7 +230,7 @@ a second, source-built theme instead: `e-skylab-welcome`, a folder theme at
   page, its resources load, Keycloak's own paths are unchanged). The
   integration harness checks the optimized image serves it.
 - Copy follows today's login buttons; when they change (e-mail code, sign-up,
-  ADR-0063), change this page too.
+  [ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md)), change this page too.
 
 ## Account Center boundary
 

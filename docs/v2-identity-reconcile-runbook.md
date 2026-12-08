@@ -34,7 +34,7 @@ entegrasyon testi bunu doğrular.
 | core'un kaynak rolleri (ADR-0059, §19) | `core` istemcisinde 16 rol her koşuda var edilir (yoksa açıklamasıyla oluşturulur; varsa dokunulmaz). Yazma rolleri `ADMIN` ve `YK`'ya, `global:read` `DK`'ya, `audit:read` üçüne (`/<AD>` ya da `/UYELER/<AD>`, hangileri varsa; grup-yonetimi 08, §28) **bir kez** verilir ve rol özniteliği `skylab.seeded-group-mappings` bunu kaydeder; işaretli role sonraki koşular eşleme eklemez, hiçbir koşu eşleme ya da rol silmez. Gruba rol vermek kullanıcı yetkisi ister: uzlaştırıcı kimliği yalnız rolleri oluşturur ve işaretsiz rolleri uyarıyla bildirir; tohumlamayı operatör `KEYCLOAK_RECONCILE_ONLY=core-roles` ile yapar. `competition:manage` (`competitor:manage`'ın yeni adı, ADR-0068) Privileged gruplara değil, eski rolün bulunduğu her yere bir kez verilir (§19.1). Adım admin panelinin adımından önce koşar. |
 | `account-center` istemcisi | v1 sözleşmesi, `fullScopeAllowed=false` **kalır**: Keycloak Admin REST `AdminAuth.hasAppRole = user.hasRole && client.hasScope` ile yetkilendirir ve tam kapsam açıkken `client.hasScope` her rol için doğrudur; `realm-management` rolü olan bir kişinin `my.` token'ı Admin REST'te geçerli olurdu. `sky_authorization` bu yüzden kapsamdan bağımsız SPI mapper'ından gelir ve token'ın yetkisini genişletmez (harness: `view-users` sahibinin `account-center` token'ı ile `GET /admin/realms/{realm}/users` → 403; tam kapsamla 200 alırdı). Token'daki `resource_access` yalnız `account` rollerini içerir, `core` rolü taşımaz (test edilir). `account` istemci rolü scope mapping izin listesi: `manage-account`, `view-profile`, `manage-account-links` (AIA `idp_link` `client.hasScope` denetimi için). |
 | `keycloak-mailer` istemcisi (K5) | Uzlaştırıcı **yalnız doğrular**: istemci yoksa uyarı ve çalıştırılacak komut; bayraklar (gizli, yalnız service account, standard flow / direct grant / implicit kapalı, `fullScopeAllowed=false`, `roles` varsayılan kapsamı) yanlışsa koşu hata ile durur; service account rolleri uzlaştırıcı kimliğiyle okunamadığından (kullanıcı yetkisi yok) uyarı olarak raporlanır. İstemciyi ve rolleri operatör `config/create-mailer-client.sh` ile oluşturur (§6). Gizli anahtarı Keycloak üretir, hiçbir betik yazdırmaz. |
-| `core-erasure` istemcisi (hesap silme, ADR-0051) | Uzlaştırıcı **yalnız doğrular** (`keycloak-mailer` gibi): istemci yoksa uyarı ve çalıştırılacak komut. Şunlardan biri sözleşmeden farklıysa koşu hata ile durur ve operatör komutunu yazar: bayraklar (gizli, yalnız service account, standard flow / direct grant / implicit kapalı, `fullScopeAllowed=false`), varsayılan kapsamlar (tam olarak `basic` ve `roles`; Keycloak'ın eklediği `service_account` hoş görülür), isteğe bağlı kapsamlar (tam olarak üç `account-erase-*`), doğrudan scope mapping (olmamalı), her erase kapsamının tek audience mapper'ı ve tek rolü, servis istemcilerinin (`skynotify`, `skycms`, `forms`) varlığı. Service account rolleri uzlaştırıcı kimliğiyle okunamadığından uyarı olarak raporlanır. İstemciyi, kapsamları ve rolleri operatör `config/create-erasure-client.sh` ile kurar (§11). |
+| `core-erasure` istemcisi (hesap silme, ADR-0051) | Uzlaştırıcı **yalnız doğrular** (`keycloak-mailer` gibi): istemci yoksa uyarı ve çalıştırılacak komut. Şunlardan biri sözleşmeden farklıysa koşu hata ile durur ve operatör komutunu yazar: bayraklar (gizli, yalnız service account, standard flow / direct grant / implicit kapalı, `fullScopeAllowed=false`), varsayılan kapsamlar (tam olarak `basic` ve `roles`; Keycloak'ın eklediği `service_account` hoş görülür), isteğe bağlı kapsamlar (tam olarak dört `account-erase-*`), doğrudan scope mapping (olmamalı), her erase kapsamının tek audience mapper'ı ve tek rolü, servis istemcilerinin (`skynotify`, `skycms`, `forms`, `skymail`) varlığı. Service account rolleri uzlaştırıcı kimliğiyle okunamadığından uyarı olarak raporlanır. İstemciyi, kapsamları ve rolleri operatör `config/create-erasure-client.sh` ile kurar (§11). |
 | Parola formu (K4, §15) | Realm tarayıcı akışı `browser plus passkey`'deki `auth-username-password-form`'un yerine aynı alt akışta, aynı öncelik ve `REQUIRED` ile `sky-username-password-form` konur; akışın geri kalanına dokunulmaz. İki formdan tam olarak biri yoksa, form `REQUIRED` değilse ya da yanındaki bir yürütmeyle aynı önceliği paylaşıyorsa koşu hiçbir şey yazmadan durur. `KEYCLOAK_PASSWORD_FORM=auth-username-password-form` Keycloak'ın formunu geri koyar. |
 | Parola sıfırlamanın kişi seçme adımı (K4b, §17) | Realm'in `reset credentials` akışındaki `reset-credentials-choose-user`'ın yerine aynı öncelik ve `REQUIRED` ile `sky-reset-credentials-choose-user` konur. Keycloak'ın yerleşik akışı değiştirilemediği için realm yerleşik bir akışa bağlıysa akış bir kez `sky reset credentials` adıyla kopyalanır, adım kopyada değiştirilir, realm ancak ondan sonra kopyaya bağlanır. Durdurma kuralları parola formununkiyle aynıdır. `KEYCLOAK_RESET_CHOOSE_USER=reset-credentials-choose-user` Keycloak'ın adımını bağlı akışa geri koyar. |
 | Parola sıfırlamanın OTP adımı (eskylab-login-ux 23, §17.1) | Bağlı (düzenlenebilir) sıfırlama akışının "Reset - Conditional OTP" alt akışında `reset-otp`'nin yerine aynı öncelik ve `REQUIRED` ile `auth-otp-form` konur; koşul `conditional-user-configured` aynen kalır. Durdurma kuralları parola formununkiyle aynıdır; yarıda kalmış değişim ve Admin Console'un acil yolunun bıraktığı hâl (DISABLED `reset-otp` yanında REQUIRED `auth-otp-form`) tamamlanır. Keycloak'ın yerleşik akışına dokunulmaz. `KEYCLOAK_RESET_OTP_STEP=reset` Keycloak'ın adımını geri koyar. |
@@ -705,7 +705,7 @@ yedeğidir.
 
 ## 11. Hesap silme: `core-erasure` istemcisi ve servislerin erase rolleri (ADR-0051)
 
-core bir hesabı silerken SkyNotify, CMS ve Forms'a birer silme komutu gönderir
+core bir hesabı silerken SkyNotify, CMS, Forms ve SkyMail'e birer silme komutu gönderir
 (ADR-0051; komut sözleşmesi core-backend `docs/account-erasure-command.md`). Her
 komutun token'ı ayrı bir Keycloak istemcisinden, `core-erasure`'dan gelir. Kural:
 bir servise giden token başka bir servisin erase rolünü taşımaz. Taşısaydı token'ı
@@ -720,15 +720,15 @@ aynı dosyayı okur.
 | --- | --- |
 | `core-erasure` istemcisi | Gizli (`client-secret`), yalnız service account (standard flow, implicit ve direct grant kapalı), `fullScopeAllowed=false`, doğrudan scope mapping yok, `redirectUris` ve `webOrigins` boş |
 | Varsayılan kapsamlar | Tam olarak `basic`, `roles` ve `service_account`. `basic` `sub`'ı verir: servislerin hesap erişim kapısı çağıranın kendi `sub`'ını okur, `sub`'sız token 401 alır (cms-backend #13). `roles` `resource_access`'i verir. `service_account` `client_id`'yi verir: SkyNotify'ın `/v1` silme ve geri alma uçları `client_id` = `azp` ister (e-skylab ADR 0101), bu yüzden zorunludur; eksikse uzlaştırma istemciyi kaymış sayar ve operatör komutu ekler. Keycloak 26 bu kapsamı her service account istemcisine ve istemcinin her güncellemesinde yeniden ekler. Yalnız `client_id`, `clientHost` ve `clientAddress` verir. |
-| İsteğe bağlı kapsamlar | Tam olarak `account-erase-skynotify`, `account-erase-cms`, `account-erase-forms` |
+| İsteğe bağlı kapsamlar | Tam olarak `account-erase-skynotify`, `account-erase-cms`, `account-erase-forms`, `account-erase-skymail` |
 | Her erase kapsamı | `openid-connect`. Tek mapper: `<kapsam>-audience` (`oidc-audience-mapper`, `included.client.audience=<servis istemcisi>`, access token ve introspection'da; ID token ve userinfo'da yok). Tek rol scope mapping'i: o servisin erase rolü. |
-| Erase rolleri | `skynotify` üzerinde `skynotify:account:erase`, `skycms` üzerinde `cms:account:erase`, `forms` üzerinde `skyforms:account:erase`. Yalnız `service-account-core-erasure` taşır. |
+| Erase rolleri | `skynotify` üzerinde `skynotify:account:erase`, `skycms` üzerinde `cms:account:erase`, `forms` üzerinde `skyforms:account:erase`, `skymail` üzerinde `skymail:account:erase`. Yalnız `service-account-core-erasure` taşır. |
 
 Token isteği `grant_type=client_credentials`, `scope=openid account-erase-<servis>`
 biçimindedir. Örneğin `account-erase-cms` token'ında `azp=core-erasure`,
 `aud=["skycms"]`, `resource_access={"skycms":{"roles":["cms:account:erase"]}}` ve
-`sub` (service account'un kimliği) vardır; öbür iki rol ve `realm_access` yoktur.
-Erase kapsamı istenmeyen token hiçbir erase rolü taşımaz. Service account üç rolü de
+`sub` (service account'un kimliği) vardır; öbür üç rol ve `realm_access` yoktur.
+Erase kapsamı istenmeyen token hiçbir erase rolü taşımaz. Service account dört rolü de
 taşır, ama `fullScopeAllowed=false` olduğundan bir rol token'a yalnız onu eşleyen
 kapsam istendiğinde girer. core istemcisi bir erase kapsamı isteyemez
 (`invalid_scope`).
@@ -739,7 +739,7 @@ yazmaz ve hiçbir admin olayı üretmez; yönetici parolası kcadm'ın kendi pro
 yazılır (`KEYCLOAK_ERASURE_ADMIN_PASSWORD` yalnız `SKY_HARNESS=1` ile kabul edilir).
 Sırası:
 
-1. `skynotify`, `skycms` ve `forms` istemcileri ile `basic` ve `roles` kapsamları var
+1. `skynotify`, `skycms`, `forms` ve `skymail` istemcileri ile `basic` ve `roles` kapsamları var
    olmalıdır. Biri yoksa betik hiçbir şey yazmadan durur ve eksikleri adıyla yazar;
    servis istemcilerini servisler kurar.
 2. Eksik erase rollerini oluşturur.
@@ -751,7 +751,7 @@ Sırası:
 5. Varsayılan ve isteğe bağlı kapsam listelerini tam olarak sözleşmeye getirir (bir
    kapsam listeler arasında önce ayrılır, sonra eklenir).
 6. İstemcinin doğrudan scope mapping'lerini kaldırır.
-7. Service account'a tam olarak üç erase rolünü verir; bu üç istemcideki başka
+7. Service account'a tam olarak dört erase rolünü verir; bu dört istemcideki başka
    rollerini kaldırır.
 8. Bir erase rolünü service account'tan başka biri (kişi ya da grup) taşıyorsa bunu
    yazar ve sıfır dışı çıkar. O atamayı silmez; elle kaldırılır.
@@ -771,7 +771,7 @@ için, önce sandbox (`e-skylab-sandbox`), sonra production (`e-skylab`):
    onay, `--apply`.
 2. Secret'ı Keycloak admin API'sinden belleğe okur (iki realm'deki `secret-rotator`
    istemcisiyle, o yoksa master yöneticisiyle) ve
-   OpenBao'ya yazar. Ardından üç
+   OpenBao'ya yazar. Ardından her
    erase kapsamının her biriyle ve kapsamsız birer token ister; yukarıdaki claim'leri
    denetler.
 3. core'un Dokploy ortamına iki satır ekler, öbür satırlara dokunmaz ve deploy
@@ -795,7 +795,7 @@ okur.
    dağıtımı; `/health/ready` yeşil). Uzlaştırıcı o andan itibaren
    `WARNING: client core-erasure does not exist; run: ...` yazar; bu sürümü
    engellemez.
-2. `skynotify`, `skycms` ve `forms` istemcilerinin iki realm'de de var olduğu
+2. `skynotify`, `skycms`, `forms` ve `skymail` istemcilerinin iki realm'de de var olduğu
    doğrulanır. Betik eksik olanı adıyla yazar ve durur.
 3. Sunucuda operatör sihirbazı root olarak koşulur. Geçici bir
    master yöneticisi gerekir; parolası yalnız kcadm'ın prompt'una yazılır. Betiği
@@ -810,12 +810,12 @@ okur.
    # sonra aynısı KEYCLOAK_REALM=e-skylab ile
    ```
 
-   Hiç kurulmamış bir realm'de kuru koşuda beklenen: üçer `would create client
+   Hiç kurulmamış bir realm'de kuru koşuda beklenen: dörder `would create client
    role`, `would create optional client scope`, `would add audience mapper`,
    `would map role` ve `would assign role` satırı, bir `would create confidential
-   service-account client core-erasure` satırı ve `dry run: 16 change(s) pending`.
+   service-account client core-erasure` satırı ve `dry run: 21 change(s) pending`.
    Uygulamadan sonra kuru koşu `dry run: 0 change(s) pending` demelidir.
-4. Uzlaştırıcı bir kez daha koşar; `client core-erasure: verified` ve üç
+4. Uzlaştırıcı bir kez daha koşar; `client core-erasure: verified` ve dört
    `erase scope ...: verified` satırı beklenir.
 5. Geçici yönetici kaldırılır. core değişkenleri bir sonraki deploy'unda alır;
    `ACCOUNT_ERASURE_WORKER_ENABLED=false` iken okumaz bile.
@@ -823,9 +823,34 @@ okur.
 Geri dönüş: istemci, kapsamlar ve roller başka hiçbir istemcinin token'ını
 değiştirmez (entegrasyon testi core'un SkyNotify gönderim token'ının ve Admin REST
 erişiminin aynı kaldığını doğrular). Gerekirse Admin Console'dan `core-erasure`
-istemcisi, üç `account-erase-*` kapsamı ve üç erase rolü silinir; core'un
+istemcisi, dört `account-erase-*` kapsamı ve dört erase rolü silinir; core'un
 ortamındaki iki satır ve OpenBao'daki yol kaldırılır. Uzlaştırıcı istemci yokken
 yalnız uyarır.
+
+### SkyMail'in eklenmesi (dördüncü servis, 2026-12)
+
+SkyMail (e-skylab ADR 0100) `POST /v1/account-erasures`'ı `azp` = `client_id` =
+`core-erasure`, `aud` ∋ `skymail` ve `skymail` istemcisinin `skymail:account:erase` rolüyle
+kabul eder. Sözleşmeye dördüncü servis olarak `account-erase-skymail` kapsamı ve
+`skymail:account:erase` rolü girdi. `core-erasure`'ı zaten kurulu bir realm'de bu sürümün
+uzlaştırıcısı operatör betiği koşulana dek **hata ile durur** (isteğe bağlı kapsamlar ve
+`account-erase-skymail` sözleşmeden farklı). Sıra, her realm için (önce sandbox, sonra
+production):
+
+1. Bu sürüm yayımlanır (imaj); uzlaştırma bu adımdan **sonra** koşar.
+2. `create-erasure-client.sh` kuru koşusu tam olarak altı değişiklik planlar: `create client
+   role skymail:account:erase on skymail`, `create optional client scope account-erase-skymail`,
+   `add audience mapper account-erase-skymail-audience (aud skymail)`, `map role
+   skymail/skymail:account:erase in scope account-erase-skymail`, `attach optional scope
+   account-erase-skymail to core-erasure`, `assign role skymail/skymail:account:erase to
+   service-account-core-erasure`; sonra `--apply` (`applied 6 change(s)`). Secret değişmez,
+   core'un ortamına dokunulmaz.
+3. Uzlaştırma koşar; dört `erase scope ...: verified` satırı beklenir.
+4. Ancak bundan sonra core'a `ACCOUNT_ERASURE_SKYMAIL_URL` verilir ve SkyMail silme adımını
+   taşıyan core sürümü yayımlanır (o sürüm işçi açıkken bu değişken yoksa başlamaz).
+
+Geri dönüş: `account-erase-skymail` kapsamı ve `skymail:account:erase` rolü Admin Console'dan
+silinir ve önceki Keycloak imajına dönülür; öbür üç servisin token'ı değişmez.
 
 ## 12. inscribed: site istemcilerinde roller ve düz `roles` claim'i (ADR-0056)
 
@@ -4875,8 +4900,8 @@ yetkisini tutan işçinin sırrı yalnız komut kaydı okur, `skymail-service`'i
 yetkileri işçiye geçmez.
 
 **Eski adlar.** `skymail` adı ADR 0091'den önce SkyNotify'ındı. Realm'de `skymail-backend` ya da
-`skymail-seed` istemcisi, ya da `skymail` istemcisinde bu dört rolün (üç Privileged rol ve
-`skymail:exchange`) dışında bir rol varsa (taşıma
+`skymail-seed` istemcisi, ya da `skymail` istemcisinde SkyMail'in rollerinin (Privileged roller,
+`skymail:exchange` ve `core-erasure`'ın `skymail:account:erase`'i; `SKYMAIL_ROLE_NAMES`) dışında bir rol varsa (taşıma
 yapılmamış realm) SkyMail'in bütün adımları hiçbir şey yazmaz ve
 `WARNING: SkyNotify's old names are still in realm … SkyMail's clients … were not touched` der. Temiz
 realm'de satır `SkyNotify's old client names in realm …: none (verified)`'dir. Eski adlar varken

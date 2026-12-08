@@ -5196,9 +5196,9 @@ JSON
 # 2 a read failed.
 SKYMAIL_OLD_CLIENT_IDS=(skymail-backend skymail-seed)
 # Every role made on skymail belongs here, or the next run takes the realm for an unrenamed one: the four
-# Privileged roles and skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS). When SkyMail's erase role
-# skymail:account:erase (core-erasure's, ortak-kutu ticket 20) is made on skymail, it joins this list too.
-SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:addresses skymail:exchange)
+# Privileged roles, skymail:exchange (SKYMAIL_API_SERVICE_ROLE_DEFINITIONS) and SkyMail's erase role
+# skymail:account:erase (core-erasure's, ortak-kutu ticket 20; made by create-erasure-client.sh).
+SKYMAIL_ROLE_NAMES=(skymail:use skymail:manage skymail:read skymail:addresses skymail:exchange skymail:account:erase)
 SKYMAIL_NAME_STATE=''
 skymail_name_free() {
   local old uuid roles role taken=''

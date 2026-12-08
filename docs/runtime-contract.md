@@ -2,7 +2,7 @@
 
 README'nin ayrıntı belgelerinden biri; özet ve belge listesi: [README](../README.md).
 
-- Keycloak `26.7.4`, etiket ve digest birlikte sabitlenmiş tek bir imaj
+- Keycloak `26.8.2`, etiket ve digest birlikte sabitlenmiş tek bir imaj
   referansı olarak kullanılır.
 - Keycloak ve iki sağlayıcı derlemesi Java 21 kullanır.
 - Maven, Node.js, PostgreSQL ve RabbitMQ derleme/test imajları digest ile

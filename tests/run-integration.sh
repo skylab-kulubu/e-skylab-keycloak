@@ -169,6 +169,10 @@ source "$SCRIPT_DIR/skymail-client.sh"
 # The API reference page's public client api-docs (ADR 0102); stages called below.
 # shellcheck source=api-docs-client.sh
 source "$SCRIPT_DIR/api-docs-client.sh"
+# Keycloak 26.8.2's Admin REST API audience (kc-admin-api) and its operator step admin-api after the
+# upgrade; stage called below.
+# shellcheck source=admin-api-audience.sh
+source "$SCRIPT_DIR/admin-api-audience.sh"
 # The realm's user and admin event retention (account erasure ticket 09); stages called below.
 # shellcheck source=event-retention.sh
 source "$SCRIPT_DIR/event-retention.sh"
@@ -936,7 +940,7 @@ stage_reconcile_session_parity() {
     || { cat "$dir/check-false-off.log" >&2; fail 'the real run did not repair the realm setting'; }
   grep -Eq '^\[reconcile\] pruned protocol mappers from scope [0-9a-f-]+: harness-extra$' "$dir/check-false-off.log" \
     || { cat "$dir/check-false-off.log" >&2; fail 'the real run did not delete the extra protocol mapper'; }
-  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 7200 ]] \
+  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 1800 ]] \
     || fail 'the real run with the session left the realm setting drifted'
   reconcile_session_parity_state >"$dir/state-session.json"
   if ! cmp -s "$dir/state-off.json" "$dir/state-session.json"; then
@@ -966,7 +970,7 @@ stage_reconcile_session_parity() {
 # The four drifts of stage_reconcile_session_parity.
 reconcile_session_parity_drift() {
   local scope_uuid mapper_uuid
-  kcadm update "realms/$V2_REALM" -s ssoSessionIdleTimeout=1800 >/dev/null
+  kcadm update "realms/$V2_REALM" -s ssoSessionIdleTimeout=7200 >/dev/null
   scope_uuid=$(v2_scope_uuid account-center-account-api)
   kcadm update "client-scopes/$scope_uuid" -r "$V2_REALM" -s 'attributes."include.in.token.scope"=true' >/dev/null
   kcadm create "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" \
@@ -983,7 +987,7 @@ reconcile_session_parity_drift() {
 # with): the realm setting, the scope attribute, the extra mapper and the deleted one.
 reconcile_session_parity_repaired() {
   local scope_uuid=""
-  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 7200 ]] || return 1
+  [[ $(kcadm get "realms/$V2_REALM" -c | jq -r .ssoSessionIdleTimeout) == 1800 ]] || return 1
   scope_uuid=$(v2_scope_uuid account-center-account-api)
   kcadm get "client-scopes/$scope_uuid" -r "$V2_REALM" -c \
     | jq -e '.attributes."include.in.token.scope" == "false"' >/dev/null || return 1
@@ -1082,17 +1086,29 @@ stage_v2_assert_token_contract() {
 # for every role once full scope is on. The fixture person receives view-users; the positive
 # control shows that a full-scope token would open Admin REST, the reconciled client's token
 # is refused and its sky_authorization view still names no management client.
+# Keycloak 26.8.2 also refuses (401) a token without the client scope kc-admin-api (its Admin API
+# audience and scope name), which account-center never has. To test the role scope on its own, the
+# positive control and the first refusal run with kc-admin-api lent to account-center as a default
+# scope (removed again before the contract token below): full scope opens Admin REST (200), the
+# reconciled role scope refuses it (403). The reconciled client's own token gets 401.
 stage_v2_admin_rest_is_not_reachable_with_account_center_tokens() {
   CURRENT_STAGE='v2 Admin REST refuses account-center tokens of a realm-management role holder'
   local client_secret=$1
-  local client_uuid realm_management_uuid role_body status
+  local client_uuid realm_management_uuid role_body status admin_api_scope
   client_uuid=$(v2_client_uuid account-center)
   realm_management_uuid=$(v2_client_uuid realm-management)
   role_body=$(v2_role_body "$realm_management_uuid" view-users)
   [[ $(jq length <<<"$role_body") == 1 ]] || fail 'realm-management view-users role is missing'
+  admin_api_scope=$(v2_scope_uuid kc-admin-api)
+  [[ -n $admin_api_scope && $admin_api_scope != *$'\n'* ]] \
+    || fail 'the realm has no single kc-admin-api client scope'
+  kcadm get "clients/$client_uuid/default-client-scopes" -r "$V2_REALM" -c \
+    | jq -e --arg id "$admin_api_scope" 'all(.[]; .id != $id)' >/dev/null \
+    || fail 'account-center already has the kc-admin-api client scope'
   kcadm create "users/$V2_FIXTURE_USER_UUID/role-mappings/clients/$realm_management_uuid" \
     -r "$V2_REALM" -b "$role_body" >/dev/null
 
+  kcadm update "clients/$client_uuid/default-client-scopes/$admin_api_scope" -r "$V2_REALM" -n -b '{}' >/dev/null
   kcadm update "clients/$client_uuid" -r "$V2_REALM" -s fullScopeAllowed=true >/dev/null
   v2_login_account_center full-scope fixture-password-change-me "$client_secret"
   status=$(v2_admin_rest_status "$V2_ACCESS_TOKEN" 'users?max=1')
@@ -1100,13 +1116,22 @@ stage_v2_admin_rest_is_not_reachable_with_account_center_tokens() {
   [[ $status == 200 ]] \
     || fail "positive control: a full-scope account-center token did not open Admin REST (HTTP $status)"
 
-  v2_login_account_center reconciled fixture-password-change-me "$client_secret"
+  v2_login_account_center reconciled-admin-api fixture-password-change-me "$client_secret"
+  kcadm delete "clients/$client_uuid/default-client-scopes/$admin_api_scope" -r "$V2_REALM" >/dev/null
+  kcadm get "clients/$client_uuid/default-client-scopes" -r "$V2_REALM" -c \
+    | jq -e --arg id "$admin_api_scope" 'all(.[]; .id != $id)' >/dev/null \
+    || fail 'the kc-admin-api client scope lent to account-center was not removed'
   status=$(v2_admin_rest_status "$V2_ACCESS_TOKEN" 'users?max=1')
   [[ $status == 403 ]] \
     || fail "Admin REST accepted an account-center token of a view-users holder (HTTP $status)"
   status=$(v2_admin_rest_status "$V2_ACCESS_TOKEN" 'users/count')
   [[ $status == 403 ]] \
     || fail "Admin REST user count accepted an account-center token of a view-users holder (HTTP $status)"
+
+  v2_login_account_center reconciled fixture-password-change-me "$client_secret"
+  status=$(v2_admin_rest_status "$V2_ACCESS_TOKEN" 'users?max=1')
+  [[ $status == 401 ]] \
+    || fail "Admin REST took an account-center token without kc-admin-api (HTTP $status, want 401)"
   json_assert "$V2_ACCESS_PAYLOAD" \
     '.sky_authorization == {"core": {"roles": ["url:create"]}} and (.sky_authorization | has("realm-management") | not)' \
     'sky_authorization must list the core roles and never the realm-management client'
@@ -1489,7 +1514,7 @@ rabbit_api() {
   curl --fail --silent --show-error --user keycloak:integration-rabbit-password "$@"
 }
 
-# Provision the RabbitMQ topology expected by the provider, then prove on Keycloak 26.7.4 what the
+# Provision the RabbitMQ topology expected by the provider, then prove on Keycloak 26.8.2 what the
 # provider publishes (RabbitMQ R07, ADR-0071 decision 8, docs/keycloak-events-to-rabbitmq.md). Every
 # group ends with it.
 #   - Only the event catalog leaves Keycloak: a realm update (an admin event outside it) is not
@@ -1977,9 +2002,9 @@ finish_group() {
   stage_rabbitmq_unavailable_broker
   stage_rabbitmq_outbox_write_failure
   if [[ $INTEGRATION_GROUP == all ]]; then
-    printf 'Keycloak 26.7.4 Account Center integration contract passed.\n'
+    printf 'Keycloak 26.8.2 Account Center integration contract passed.\n'
   else
-    printf 'Keycloak 26.7.4 Account Center integration contract, group %s, passed.\n' "$INTEGRATION_GROUP"
+    printf 'Keycloak 26.8.2 Account Center integration contract, group %s, passed.\n' "$INTEGRATION_GROUP"
   fi
   exit 0
 }
@@ -2374,17 +2399,19 @@ unexpected_mapper_count=$(kcadm get \
   || fail "failed reconciliation mutated mapper state after its read failed"
 
 # The session drift is production's hand-made state before the session settings entered
-# config/account-center-realm.json: client sessions cut at 30 minutes idle, remember-me off.
+# config/account-center-realm.json: client sessions cut when idle (production's 30 minutes; 15 here,
+# so the ordinary refresh token below tells an unrepaired client idle from the SSO idle of 30
+# minutes), remember-me off; the SSO idle time is the 2 hours of before KM5.
 # Production's 10-hour client max (36000) cannot be injected: Keycloak refuses a client session
 # max above the realm SSO max ("Client session max lifespan cannot exceed realm SSO session max
 # lifespan."), so the drifted client max stays under the drifted SSO max.
 kcadm update realms/e-skylab-test \
-  -s ssoSessionIdleTimeout=1800 \
+  -s ssoSessionIdleTimeout=7200 \
   -s ssoSessionMaxLifespan=123 \
   -s rememberMe=false \
   -s ssoSessionIdleTimeoutRememberMe=0 \
   -s ssoSessionMaxLifespanRememberMe=0 \
-  -s clientSessionIdleTimeout=1800 \
+  -s clientSessionIdleTimeout=900 \
   -s clientSessionMaxLifespan=120 \
   -s accessTokenLifespan=600 \
   -s webAuthnPolicyPasswordlessPasskeysEnabled=false \
@@ -2441,11 +2468,12 @@ realm=$(kcadm get realms/e-skylab-test -c)
 json_assert "$realm" \
   '.sslRequired == "external" and .registrationAllowed == false and .resetPasswordAllowed == true and .accessCodeLifespanUserAction == 300 and .internationalizationEnabled == true and .defaultLocale == "tr" and (.supportedLocales | sort) == ["en", "tr"] and .loginTheme == "e-skylab-theme"' \
   'realm security or theme desired state differs'
-# Sessions: 2 hours idle and 8 hours at most; remember-me 7 days idle and 30 days at most; client
-# sessions inherit the SSO session (0), so a refresh token lives as long as the SSO session does.
+# Sessions: 30 minutes idle and 12 hours at most (NIST SP 800-63B-3 AAL2); remember-me 7 days idle
+# and 30 days at most; client sessions inherit the SSO session (0), so a refresh token lives as long
+# as the SSO session does.
 # Access tokens live 5 minutes: a role change reaches the person with the next token.
 json_assert "$realm" \
-  '.accessTokenLifespan == 300 and .ssoSessionIdleTimeout == 7200 and .ssoSessionMaxLifespan == 28800 and .rememberMe == true and .ssoSessionIdleTimeoutRememberMe == 604800 and .ssoSessionMaxLifespanRememberMe == 2592000 and .clientSessionIdleTimeout == 0 and .clientSessionMaxLifespan == 0' \
+  '.accessTokenLifespan == 300 and .ssoSessionIdleTimeout == 1800 and .ssoSessionMaxLifespan == 43200 and .rememberMe == true and .ssoSessionIdleTimeoutRememberMe == 604800 and .ssoSessionMaxLifespanRememberMe == 2592000 and .clientSessionIdleTimeout == 0 and .clientSessionMaxLifespan == 0' \
   'realm session desired state differs'
 grep -Eq '^\[reconcile\] realm session, login and theme settings: updated \(.*clientSessionIdleTimeout' \
   "$TEST_STATE_DIR/reconcile-second.log" \
@@ -2686,6 +2714,10 @@ if group_runs roles-noop; then
   # admin-token-authz K1: what core, forms and inscribed read survives the panel's token exchange
   # for a Privileged person (core's roles as seeded above), a Leader and a plain member.
   stage_admin_panel_exchange_claims
+  # The realm as Keycloak 26.8.2's upgrade leaves a 26.7.4 one (no kc-admin-api on the callers): the
+  # reconciler identity is refused, the admin-api operator step repairs it; the no-op run below then
+  # proves the full reconciliation leaves what it gave.
+  stage_admin_api_audience_after_upgrade
 
   stage_v2_reconcile_noop
   # Right after the no-op run: the realm is reconciled, so the dry run must withhold nothing.
@@ -2753,10 +2785,10 @@ skyapp_token_response=$(curl --fail --silent --show-error \
 skyapp_access_token=$(jq -r .access_token <<<"$skyapp_token_response")
 [[ -n $skyapp_access_token && $skyapp_access_token != null ]] \
   || fail 'skyapp direct grant did not return an access token'
-# The refresh token of an ordinary session lives as long as the SSO session's 2-hour idle time: the
-# realm's client session settings are 0 (inherited), so they no longer cut it at 30 minutes.
-json_assert "$skyapp_token_response" '.refresh_expires_in >= 7190 and .refresh_expires_in <= 7200' \
-  'an ordinary refresh token does not live for the SSO session idle time (2 hours)'
+# The refresh token of an ordinary session lives as long as the SSO session's 30-minute idle time:
+# the realm's client session settings are 0 (inherited), so nothing else cuts it.
+json_assert "$skyapp_token_response" '.refresh_expires_in >= 1790 and .refresh_expires_in <= 1800' \
+  'an ordinary refresh token does not live for the SSO session idle time (30 minutes)'
 skyapp_payload_segment=$(cut -d. -f2 <<<"$skyapp_access_token")
 case $((${#skyapp_payload_segment} % 4)) in
   2) skyapp_payload_segment="${skyapp_payload_segment}==" ;;

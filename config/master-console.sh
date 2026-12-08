@@ -679,7 +679,7 @@ fi
 managed=()
 declare -A leaf_ids=()
 for leaf in "${LEAVES[@]}"; do
-  IFS=$'\t' read -r name client roles display description <<<"$leaf"
+  IFS=$'\t' read -r name client roles display description _ <<<"$leaf"
   managed+=("$name")
   path="/$ROOT/$name"
   if [[ -z ${client_uuids[$client]+set} ]]; then

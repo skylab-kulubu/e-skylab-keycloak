@@ -12,7 +12,7 @@
 
   <p>
     <a href="https://github.com/skylab-kulubu/e-skylab-keycloak/actions/workflows/ci.yml"><img src="https://github.com/skylab-kulubu/e-skylab-keycloak/actions/workflows/ci.yml/badge.svg" alt="Sürekli Entegrasyon" /></a>
-    <img src="https://img.shields.io/badge/Keycloak-26.7.4-4D4D4D?style=flat-square&logo=keycloak" alt="Keycloak 26.7.4" />
+    <img src="https://img.shields.io/badge/Keycloak-26.8.2-4D4D4D?style=flat-square&logo=keycloak" alt="Keycloak 26.8.2" />
     <img src="https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21" />
     <img src="https://img.shields.io/badge/SPI-1.31.0-1F6FEB?style=flat-square" alt="SKY LAB SPI 1.31.0" />
     <img src="https://img.shields.io/badge/Keycloakify-11.16.0-61DAFB?style=flat-square&logo=react&logoColor=white" alt="Keycloakify 11.16.0" />
@@ -131,7 +131,7 @@ flowchart LR
 
 | Katman | Teknoloji | Sürüm (kaynak) |
 | --- | --- | --- |
-| Kimlik sunucusu | Keycloak, PostgreSQL için optimize imaj (`kc.sh build`) | 26.7.4, digest ile sabit (`Dockerfile`) |
+| Kimlik sunucusu | Keycloak, PostgreSQL için optimize imaj (`kc.sh build`) | 26.8.2, digest ile sabit (`Dockerfile`) |
 | Özellikler | `account-api:v1`, `account:v3`, `par:v1`, `passkeys:v1`, `web-authn:v1` | `Dockerfile` `KC_FEATURES` |
 | Uzantılar | SKY LAB SPI (`spi/`) | 1.31.0, Java 21 (`spi/pom.xml`) |
 | Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.6.1, Java 21 (`rabbitmq-provider/pom.xml`) |
@@ -307,7 +307,7 @@ Ayrıntı: [docs/development-and-ci.md](docs/development-and-ci.md).
   çağrılır. Production Keycloak bir Dokploy uygulamasıdır ve imajı digest ile çalıştırır.
 - Sandbox ayrı bir imaj değildir: aynı Keycloak'taki `e-skylab-sandbox` realm'idir; realm
   ayarları uzlaştırıcı ve operatör betikleriyle realm realm uygulanır.
-- Keycloak sürüm yükseltmesi ve geri dönüş: [docs/keycloak-26.7.4-upgrade-runbook.md](docs/keycloak-26.7.4-upgrade-runbook.md).
+- Keycloak sürüm yükseltmesi ve geri dönüş: [docs/keycloak-26.8.2-upgrade.md](docs/keycloak-26.8.2-upgrade.md) (26.7.4 → 26.8.2); yedek, geri yükleme provası ve uzlaştırıcı kurulumu: [docs/keycloak-26.7.4-upgrade-runbook.md](docs/keycloak-26.7.4-upgrade-runbook.md).
 
 Ayrıntı: [docs/release.md](docs/release.md).
 
@@ -365,6 +365,7 @@ Ayrıntı: [docs/release.md](docs/release.md).
 | [docs/email-code-consecutive-failures.md](docs/email-code-consecutive-failures.md) | E-posta kodunda kalıcı ardışık hata sınırı |
 | [docs/sudo-email-code-test-plan.md](docs/sudo-email-code-test-plan.md) | E-postayla Sudo kabul planı |
 | [docs/v2-identity-reconcile-runbook.md](docs/v2-identity-reconcile-runbook.md) | Kimlik uzlaştırması üretim runbook'u |
+| [docs/keycloak-26.8.2-upgrade.md](docs/keycloak-26.8.2-upgrade.md) | Keycloak 26.7.4 → 26.8.2 yükseltmesi ve geri dönüş |
 | [docs/keycloak-26.7.4-upgrade-runbook.md](docs/keycloak-26.7.4-upgrade-runbook.md) | Keycloak 26.7.4 yükseltmesi ve geri dönüş |
 | [spi/README.md](spi/README.md) | SKY LAB sağlayıcıları |
 | [rabbitmq-provider/README.md](rabbitmq-provider/README.md) | RabbitMQ olay sağlayıcısı |

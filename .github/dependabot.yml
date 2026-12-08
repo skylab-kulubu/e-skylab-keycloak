@@ -1,5 +1,5 @@
 # Only @skylab-kulubu/* packages (the shared skylcn-ui design system the theme
-# takes its tokens from: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0055-skylcn-ui-is-the-shared-design-system.md,
+# takes its tokens from; decisions: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0055-skylcn-ui-is-the-shared-design-system.md,
 # https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0064-public-sites-take-only-tokens-and-interactive-components-from-skylcn-ui.md), weekly, in one grouped PR. Other dependencies get no version-update PRs. The
 # workflows' actions and e-skylab's shared workflows, all pinned by commit SHA
 # and their release (# vX.Y.Z), weekly. PR titles follow Conventional Commits

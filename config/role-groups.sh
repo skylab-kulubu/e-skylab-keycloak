@@ -557,7 +557,7 @@ if [[ $AUDIT == true ]]; then
   done <<<"$expected"
 fi
 # allowed_place PATH LABEL: true for the places the role LABEL ("client/role", "realm/role") may be
-# mapped to (ekip-yetkileri ticket 03 §6; core's RolePlacement for the Privileged roots and the role
+# mapped to (core's RolePlacement for the Privileged roots and the role
 # groups).
 declare -A roles_not_leaf=()
 allowed_place() {

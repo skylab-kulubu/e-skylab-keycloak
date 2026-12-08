@@ -3322,8 +3322,8 @@ reconcile_role_scope() {
 # that carries it is never granted again, so a mapping changed or removed in the admin panel stays
 # that way. Nothing here ever removes a mapping or a role. A role added to the list later is seeded
 # on its own first run. Granting a client role to a group needs user permissions, which the
-# reconciler identity deliberately lacks (it holds manage-clients for the reason given in
-# https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md): its runs create
+# reconciler identity deliberately lacks, for the same reason core was refused manage-clients in the
+# Web handoff decision (it would let it rewrite every client: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md): its runs create
 # the roles and warn about unseeded ones; an operator seeds them by running this step alone with
 # their own kcadm session (KEYCLOAK_RECONCILE_ONLY=core-roles, runbook §19).
 # The News roles; News is written and approved in core, which alone publishes it (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md):

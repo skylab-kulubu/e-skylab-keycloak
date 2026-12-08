@@ -415,7 +415,7 @@ for entry in ${grants[@]+"${grants[@]}"}; do
   holder_users=$(csv "clients/$client_uuid/roles/$role/users" username -q first=0 -q max=100000)
   people=$(sed '/^$/d' <<<"$holder_users" | grep -vc '^service-account-' || true)
   # No role here is an app role (config/app-assignments.json): a person holding one directly is a
-  # WARNING, not a panel assignment (ekip-yetkileri ticket 03 §5).
+  # WARNING, not a panel assignment.
   [[ $people == 0 ]] || warning "$client/$role is granted directly to $people person(s): rol-temizligi F2 moves them to a role group under $ROLE_GROUP_ROOT (not taken away here)"
 done
 

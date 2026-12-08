@@ -618,7 +618,7 @@ run_check() {
   # Every role's direct holders: groups by path, people and service accounts by number.
   declare -A panel_groups=() panel_people=()
   local kod_ok=0 kod_missing=0 kod_extra=0 kod_temporary=0 kod_pending=0 service_held=0
-  # The drift summary (ticket 07): one SAPMA line an item, kept for after the counts.
+  # The drift summary (read by the nightly alarm): one SAPMA line an item, kept for after the counts.
   local drift_lines=() s1=0 s1_realm=0 s2_missing=0 s2_extra=0 s2b=0 s3=0 s5=0
   local note_lines=() s2_seeded=0
   drift() { # CLASS TARGET CLIENT ROLE

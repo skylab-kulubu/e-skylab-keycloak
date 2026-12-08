@@ -93,7 +93,8 @@ else
   ADMIN_PANEL_CLIENT='admin'
 fi
 DEFAULT_CLIENTS=(frontend-main frontend-arge "$ADMIN_PANEL_CLIENT")
-# The sites whose editor UI opens on cms:access (the event sites since 2026-10-03, ADR-0056 addendum).
+# The sites whose editor UI opens on cms:access (the event sites since 2026-10-03,
+# https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md, addendum).
 SITE_EDITOR_CLIENTS=(frontend-main frontend-arge frontend-artlab frontend-yildizjam frontend-skydays)
 LEGACY_ROLE=cms:access
 ADMIN_ROLE=client:admin

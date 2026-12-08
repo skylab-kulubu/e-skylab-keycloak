@@ -38,7 +38,7 @@ ERASURE_FLAG_SETTINGS=(
 # Default client scopes, exactly: roles emits resource_access; basic emits sub, which the
 # services' account-access gate reads to check the caller itself (a token without sub gets 401);
 # service_account emits client_id, which SkyNotify's /v1 erasure and withdrawal routes require to
-# equal azp (a service account's token, e-skylab ADR 0101). Keycloak 26 attaches service_account
+# equal azp (a service account's token: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md). Keycloak 26 attaches service_account
 # to every client with a service account and again on every update of the client (Admin Console
 # save, the rotator's secret PUT); here it is required, so a client without it is drift. Its
 # claims (client_id, clientHost, clientAddress) grant nothing. Everything else a new client gets
@@ -48,7 +48,7 @@ ERASURE_DEFAULT_SCOPES=(basic roles service_account)
 
 # One entry per service, same index in every array: the optional client scope core requests,
 # the resource client the service validates as audience and the client role it requires.
-# SkyMail (e-skylab ADR 0100) is the fourth: skymail-backend's POST /v1/account-erasures requires
+# SkyMail (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md) is the fourth: skymail-backend's POST /v1/account-erasures requires
 # azp = client_id = core-erasure, aud skymail and skymail:account:erase of skymail. The role is one
 # of SkyMail's, so it is also in the reconciler's SKYMAIL_ROLE_NAMES.
 ERASURE_SERVICES=(skynotify cms forms skymail)

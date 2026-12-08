@@ -110,7 +110,7 @@ READER_NAMES=(DK)
 # The lists are read through listed's nameref.
 # shellcheck disable=SC2034
 # client|role ("*": any client). core's are the contract table's (core-backend internal/authz/roles.go)
-# but global:read and url:access; the Site roles are inscribed's (ADR-0056); SkyNotify's and Place's
+# but global:read and url:access; the Site roles are inscribed's (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md); SkyNotify's and Place's
 # write or send.
 WRITE_ROLES=(
   'core|event:manage' 'core|season:manage' 'core|ticket:manage' 'core|ticket:validate'

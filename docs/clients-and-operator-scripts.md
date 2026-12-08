@@ -47,10 +47,11 @@ uygulama → yazmayan ikinci koşuyu doğrular (runbook §10).
 
 ## Hesap silme istemcisi `core-erasure` (ADR-0051)
 
-Hesap silmede (ADR-0051) core, SkyNotify, CMS ve Forms'a ayrı bir gizli service
+Hesap silmede (ADR-0051) core, SkyNotify, CMS, Forms ve SkyMail'e ayrı bir gizli service
 account istemcisinden, `core-erasure`'dan aldığı token'larla gider. Operatör
-istemciyi, üç isteğe bağlı `account-erase-*` kapsamını ve üç erase rolünü
-(`skynotify:account:erase`, `cms:account:erase`, `skyforms:account:erase`)
+istemciyi, dört isteğe bağlı `account-erase-*` kapsamını ve dört erase rolünü
+(`skynotify:account:erase`, `cms:account:erase`, `skyforms:account:erase`,
+`skymail:account:erase`)
 imajdaki idempotent `config/create-erasure-client.sh` ile kurar (aynı kuru koşu /
 `--apply` / kcadm prompt düzeni, `KEYCLOAK_ERASURE_ADMIN_PASSWORD` yalnız
 `SKY_HARNESS=1` ile). İstemcide `fullScopeAllowed=false` ve doğrudan scope
@@ -310,7 +311,7 @@ tohumlar (`skylab.seeded-group-mappings`), sonrasını panel yönetir. Uygulama 
 core'un `members:read`'ini ve kendi `club-email:write`'ını `skymail-service`'e (`members:read`'i SkyNotify'ın servis hesabı `skynotify-backend`'e de: silme komutu kişinin core'da silinip silinmediğini `POST /v1/members/resolve` ile sorar, skynotify-backend #180), `skymail:exchange`'i Exchange işçisinin servis hesabına `service-roles` adımı verir. Sandbox'ta (uzlaştırıcı kimliği yok) hepsini birden
 `KEYCLOAK_RECONCILE_ONLY=skymail` operatör adımı yapar (önce `KEYCLOAK_RECONCILE_CHECK=true`).
 
-`skymail` istemcisinde oluşturulan her rol uzlaştırıcının SkyMail rol listesine (`SKYMAIL_ROLE_NAMES`) de girer; yoksa sonraki koşu realm'i SkyNotify'ın eski adlarını taşıyor sayar ve SkyMail adımlarını atlar. `core-erasure`'ın SkyMail silme rolü `skymail:account:erase` eklendiğinde aynı listeye girmelidir.
+`skymail` istemcisinde oluşturulan her rol uzlaştırıcının SkyMail rol listesine (`SKYMAIL_ROLE_NAMES`) de girer; yoksa sonraki koşu realm'i SkyNotify'ın eski adlarını taşıyor sayar ve SkyMail adımlarını atlar. `core-erasure`'ın SkyMail silme rolü `skymail:account:erase` (`create-erasure-client.sh` oluşturur) bu listededir.
 
 Eski adlar korunur: realm'de SkyNotify'ın eski istemcisi (`skymail-backend`, `skymail-seed`) ya da
 `skymail` istemcisinde SkyMail'inki olmayan bir rol varsa (ad taşıması yapılmamış realm) SkyMail

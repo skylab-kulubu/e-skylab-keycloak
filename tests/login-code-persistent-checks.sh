@@ -228,10 +228,20 @@ counter_pass
 printf '    persistent 99 survives Keycloak and PostgreSQL process restarts; the next wrong code reaches 100\n'
 
 stage 'persistent counter: successful password, code and TOTP logins reset'
+# Keycloak 26.8 keeps brute force login failures in the database (login-failures:v2, its default):
+# the wrong codes above count on both instances and survive the restarts, and the two that came within
+# a second (quickLoginCheckMilliSeconds) lock the account for minimumQuickLoginWaitSeconds. This stage
+# proves the counter reset of a real password login, not that lockout, so the lockout is cleared first,
+# as an administrator would (Admin Console, Sessions, "Clear user lockout"). Counts only, no address.
+counter_brute_force=$(kcadm get "attack-detection/brute-force/users/$counter_person" -r "$REALM" \
+  | jq -c '{numFailures, disabled}')
+printf '    brute force state of the blocked account before this stage: %s (cleared)\n' "$counter_brute_force"
+kcadm delete "attack-detection/brute-force/users/$counter_person" -r "$REALM" >/dev/null
 counter_original_listeners=$(kcadm get "realms/$REALM" --fields eventsListeners | jq -c '.eventsListeners // []')
 kcadm update "realms/$REALM" -s eventsEnabled=false -s 'eventsListeners=[]' >/dev/null
 counter_password_login counter-password-reset counter-race
-[[ $LANDED == app && $(counter_value "$counter_person") == 0 ]] || fail 'password LOGIN did not reset a blocked account'
+[[ $LANDED == app && $(counter_value "$counter_person") == 0 ]] \
+  || fail "password LOGIN did not reset a blocked account (landed: $LANDED, counter: $(counter_value "$counter_person"))"
 counter_pass
 counter_browser_token_status=$(curl -sS -o "$STATE_DIR/counter-browser-token.json" -w '%{http_code}' \
   -X POST "$BASE_URL/realms/$REALM/protocol/openid-connect/token" --data-urlencode grant_type=authorization_code \

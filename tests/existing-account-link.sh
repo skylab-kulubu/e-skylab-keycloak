@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Real PostgreSQL 17 + Keycloak 26.7.4 first-broker link and callback-transaction contract.
+# Real PostgreSQL 17 + Keycloak 26.8.2 first-broker link and callback-transaction contract.
 # Test-only Microsoft transport and transaction barriers live in a separate fixture jar.
 # No fixture enters the production SPI or image. Default-off, native/A6 and code proof paths
 # share this harness; all containers are disposable and images are pulled only by the operator.

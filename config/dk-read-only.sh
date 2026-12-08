@@ -24,7 +24,7 @@
 #          skymail:manage (YK's own mail and the Team inbox: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md) and skymail:addresses
 #          (ADMIN's and YK's: the club addresses);
 #   forms  Forms' admin roles (FORMS_ROLES: skyforms:*, skyforms:feedback:*, as core's AdminRoles):
-#          kept until forms-backend reads skyforms:read-all (Fatih); --forms takes them away then;
+#          kept until forms-backend reads skyforms:read-all; --forms takes them away then;
 #   read   kept (READ_ROLES): core global:read, audit:read, users:read; SkyNotify's reading roles;
 #          SkyMail's skymail:read (DK's own: it reads every YK member's mail and the Team inbox);
 #          content:read of any client; forms skyforms:read-all. "Kept" means this step never takes
@@ -33,14 +33,14 @@
 #          service account's role, a Java era leftover on people; DK reads people through global:read)
 #          and SkyNotify's templates:read and lists:read are not expected on DK, so the one-time
 #          permission reset takes them away. SkyNotify's skynotify:access and mails:read are
-#          (Yusuf, 2026-11-22: DK reads the sends, and with skynotify:audit:read who opened masked
+#          (DK reads the sends, and with skynotify:audit:read who opened masked
 #          content; the reconciler's seed addition gives them): neither opens a send's content nor
 #          writes;
-#   app    kept (APP_ROLES, core's app roles bound to the holder; Yusuf 2026-10-14): core's
+#   app    kept (APP_ROLES, core's app roles bound to the holder): core's
 #          own short link roles (url:access and url:create/get/update/delete: a DK member keeps their
 #          own links) and Forms' seat and screens (skyforms:access, form:manage, response:manage,
-#          feedback:manage: forms are opened only through their collaborators; Fatih may choose
-#          skyforms:access for DK's /admin entry);
+#          feedback:manage: forms are opened only through their collaborators; Forms may later
+#          use skyforms:access for DK's /admin entry);
 #   other  any other client role and every realm role: a WARNING, kept (the Java era's realm roles
 #          leave in rol-temizligi F3; anything else is decided in the SKY LAB admin panel).
 # A write role the root still gets through a composite role or a parent group, and a write role a
@@ -64,7 +64,7 @@
 #
 # It refuses every realm but e-skylab and e-skylab-sandbox, before it logs in; KEYCLOAK_REALM has no
 # default. It is not one of the reconciler's steps: it changes what the reconciler never takes away,
-# once, with Yusuf's approval (runbook §28: sandbox first; dry run, approval, --apply, dry run 0).
+# once, after an operator's approval (runbook §28: sandbox first; dry run, approval, --apply, dry run 0).
 #
 # Usage (inside the Keycloak image, as an operator):
 #   KEYCLOAK_REALM=<realm> dk-read-only.sh --admin-user <admin>                       # --check (default)

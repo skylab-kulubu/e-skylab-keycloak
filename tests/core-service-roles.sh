@@ -43,7 +43,7 @@
 # service accounts' only: after the step each is held by its one service account and by no other
 # user, no group, no composite role and not the default role; core-erasure's token has neither, and
 # neither service token carries the other's role.
-# Place's service client place-service (Yusuf, 2026-10-25): the reconciler makes it (confidential,
+# Place's service client place-service: the reconciler makes it (confidential,
 # client credentials only, fullScopeAllowed=false) and maps core/consent:record into its role scope;
 # the operator step grants consent:record to its service account, which then holds that role and
 # nothing else, and its real token carries exactly consent:record of core with aud core. The client

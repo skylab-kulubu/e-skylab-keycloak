@@ -33,7 +33,7 @@
 # step in depth against production-shaped clients.
 #
 # skyforms also gets the groups claim from its own scope skyforms-groups (Forms' sidebar label reads
-# groups from the access token, Fatih 2026-10-15): full paths in the access token and introspection
+# groups from the access token): full paths in the access token and introspection
 # only, the same shape as the sites' groups mapper (config/site-clients.sh).
 
 LCA_USER='audience-fixture'

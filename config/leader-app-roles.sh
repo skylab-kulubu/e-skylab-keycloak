@@ -4,17 +4,17 @@
 # only through its composite: the Forms seat and SkyCloud. This script maps SkyCloud to the Leader
 # groups as a client role, so that the realm role can go (the role clean-up's step F3) without a Leader losing
 # access:
-#   skycloud  skycloud:access  (Yusuf 2026-10-13: SkyCloud is used and stays; optional: a realm
+#   skycloud  skycloud:access  (SkyCloud is used and stays; optional: a realm
 #                               without the client skycloud skips it with a WARNING). Unclassified in
 #                               core (role_classes.go) until that is decided: a role
 #                               of the code area until then.
-# The Forms seat (skyforms:access) is no longer written here (Yusuf, 2026-10-23,
-# Microsoft Entra's Enterprise app "Users and groups"): it is an app role, so where it is
+# The Forms seat (skyforms:access) is no longer written here
+# (Microsoft Entra's Enterprise app "Users and groups"): it is an app role, so where it is
 # held outside the Privileged roots and /ROLLER is the panel's (core's Uygulamalar page,
 # config/app-assignments.json). The mappings this script made stay where they are; the one-time
 # initial assignment (config/app-assignments.sh --seed) gives it to every top team. The composite's
 # other three Forms roles (skyforms:form:manage, response:manage, feedback:manage) are not mapped:
-# nothing reads them (forms-backend, forms-frontend), pending Fatih's confirmation.
+# nothing reads them (forms-backend, forms-frontend), until the Forms side confirms it reads them.
 # A Leader group that holds no <TEAM>_LEADER realm role today gets the roles newly: the run says so in
 # a "NEW SEAT" line with the member count (never a name).
 # The groups: LIDERLER and KOORDINATORLER, the direct subgroups of every top team

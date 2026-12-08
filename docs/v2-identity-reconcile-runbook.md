@@ -26,7 +26,7 @@ entegrasyon testi bunu doğrular.
 | `account-center-account-api` kapsamı | `account-api-audience` (`account`), `account-api-core-audience` (`core`), `account-api-skynotify-audience` (`skynotify`; kişinin kendi SkyNotify uçları, uygulama içi kutu `GET /v1/me/inbox`: SkyNotify bu uçlarda rol değil `aud ∋ skynotify` ve kişi token'ı ister), `account-api-manage-account`, `account-api-view-profile`, `account-api-manage-account-links` (sabit roller), `account-api-roles` (`resource_access.account.roles`), `account-api-sky-authorization` (SPI mapper'ı `sky-authorization-mapper`: `sky_authorization.<istemci>.roles`, yalnız access token ve introspection; ID token/userinfo'da yok; `realm-management`, `broker`, `account`, `account-console`, `security-admin-console`, `admin-cli`, `*-realm` hariç; sıralı; 64 istemci / 256 rol sınırı; rol yoksa claim yok). Audience-resolve mapper yoktur; `aud` tam olarak `["account","core","skynotify"]` kalır. |
 | `account-center-core-claims` kapsamı (`account-center-core-claims-mappers.json`) | `sub`, `auth_time`, `sky_session_lifetime` (`sky_session_started`/`sky_session_expires`), `sky_embed` (ayrıntı `docs/sky-handoff-api.md`) ve YTÜ üniversite/bölüm claim'leri eklendiğinden beri (§9) `university`, `department` (`oidc-usermodel-attribute-mapper`, aynı adlı kullanıcı özniteliğinden, `jsonType.label=String`, `multivalued=false`: realm'in `department_ve_university_to_jwt` kapsamıyla aynı biçim, düz metin; yalnız access token ve introspection; ID token/userinfo'da yok; öznitelik yoksa claim yok). core bu iki claim'i taşıyan her token'da kişinin üniversite, bölüm ve fakültesini yeniler ve `ytu_linked` yapar (§9). Kapsamdaki diğer mapper'lar silinir. |
 | `frontend-main-core-audience`, `frontend-arge-core-audience` ve `skyforms-forms-audience` kapsamları | `frontend-main`, `frontend-arge` ve `skyforms` giriş istemcilerinin varsayılan kapsamları; access token'ın `aud`'una `core`, `core` ve `forms` ekler. Üretimde elle kuruldular, uzlaştırıcı adlarıyla devralır. İstemci realm'de yoksa uyarı yazılır ve o kalem atlanır (§0.1). |
-| `skyforms-groups` kapsamı (`config/skyforms-groups-mappers.json`) | `skyforms`'un varsayılan kapsamı; tek mapper `groups` (Group Membership, `claim.name=groups`, `full.path=true`, `multivalued=true`; yalnız access token ve introspection, ID token/userinfo'da yok). Forms kenar çubuğundaki rol etiketi kişinin tam yollu gruplarını (`/UYELER/YK` gibi; core ve inscribed'ın okuduğu biçim) access token'dan okur (Fatih, 2026-10-15). Realm'in `groups` kapsamı da `skyforms`'a ulaşıyorsa Keycloak çok değerli claim'i birleştirir, yol tekrarlanmaz. İstemci yoksa uyarı yazılır ve atlanır. |
+| `skyforms-groups` kapsamı (`config/skyforms-groups-mappers.json`) | `skyforms`'un varsayılan kapsamı; tek mapper `groups` (Group Membership, `claim.name=groups`, `full.path=true`, `multivalued=true`; yalnız access token ve introspection, ID token/userinfo'da yok). Forms kenar çubuğundaki rol etiketi kişinin tam yollu gruplarını (`/UYELER/YK` gibi; core ve inscribed'ın okuduğu biçim) access token'dan okur. Realm'in `groups` kapsamı da `skyforms`'a ulaşıyorsa Keycloak çok değerli claim'i birleştirir, yol tekrarlanmaz. İstemci yoksa uyarı yazılır ve atlanır. |
 | `skyapp`'te `skynotify-api-audience` kapsamı (`config/skynotify-api-audience-mappers.json`) | SkyNotify arayüzünün (`skynotify`) kendi audience kapsamı `skyapp`'in de varsayılan kapsamıdır (`reconcile_skyapp_audience`; opsiyonel kapsamlardaysa oradan çıkarılır): sky-app'in access token'ı `aud ∋ skynotify` taşır, kişinin uygulama içi kutusu (`GET /v1/me/inbox`) rol istemez. Tek mapper `skynotify-audience`; ID token'da yok |
 | `skyapp-core-audience` kapsamı (`config/skyapp-core-audience-mappers.json`) | `skyapp`'in varsayılan kapsamı (`reconcile_skyapp_audience`; opsiyonel kapsamlardaysa oradan çıkarılır); tek mapper `core-audience` (`included.client.audience=core`; access token ve introspection, ID token'da yok). sky-app core'u kişinin kendi token'ıyla çağırır (`/v1/users/me`, biletler, SkyPass, yoklama, ekip sayfaları) ve core her Bearer'da `aud ∋ core` ister. `skyapp` tam kapsamlıdır; bu kapsamdan önce kodda `aud: core` yalnız bir core rolü taşıyana (Privileged gruplar) audience-resolve'dan geliyordu; rolsüz üyede ancak elle eklenmiş bir mapper verebilirdi. Aynı adlı elle kurulmuş kapsam varsa adıyla devralınır. |
 | Giriş istemcilerinin dar token'ı (`frontend-main`, `frontend-arge`, `skynotify`; [ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md), [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md); §21) | Elle kurulmuş istemciler yerinde daraltılır: audience'lar varsayılan kapsamlardaki sabit mapper'lardan (sitelerde kendi `core` kapsamı ve ortak `skycms-audience`, SkyNotify'da `skynotify-api-audience` ve `skynotify-core-audience`), rol kapsamında realm rolü ve başka istemcinin rolü yok, `fullScopeAllowed=false`. Siteler tam yollu `groups`'u tutar; `groups` yazan kapsamlar yalnız `skynotify`'dan ayrılır, `skynotify`'ın grup mapper'ı silinir. İstemci yoksa uyarı yazılır ve atlanır. |
@@ -944,7 +944,7 @@ ister, §6). Realm yeniden kurulursa betik yeniden koşulur.
   verilmez. `client:admin` yalnız `ADMIN` ve `YK`'dadır: liderlere ve `DK`'ya
   verilmez (`DK` okur, yazmaz). Etkinlik sitelerinde de böyledir (`site-editor-grants.sh`).
 - Bilinen sınır: inscribed'da `content:write` tenant geneli. `frontend-main`'de
-  `cms:access` alan lider ana sitenin bütün sayfa bloklarını da düzenleyebilir. Fatih
+  `cms:access` alan lider ana sitenin bütün sayfa bloklarını da düzenleyebilir. inscribed
   yalnız koleksiyona yazma yeteneğini getirene kadar kabul edildi. Hangi takımı
   düzenleyeceğini `teams` koleksiyonunun `ClaimDerived` kuralı sınırlar.
 - Yeni bir en üst takım (`/UYELER/<alan>/<ekip>`) açılınca `LIDERLER` ve
@@ -1921,7 +1921,7 @@ grubundaki (ör. `/UYELER/YK/…`) kişi rolleri miras alır.
 tohumlanır (`CORE_PRIVILEGED_NAMES=(ADMIN YK)`). Listeye iki okuma rolü eklendi, kendi grup kümeleriyle
 (`CORE_ROLE_SEED_GROUPS`): `global:read` yalnız `DK`'ya (Entra Global Reader), `audit:read` `ADMIN`,
 `YK` ve `DK`'ya (ekip denetim kaydı). `url:access` (kişinin kendi kısa linkleri,
-uygulama rolü) da üçüne tohumlanır: DK onu tutar (Yusuf, 2026-10-14); production'da zaten işaretli, yalnız yeni
+uygulama rolü) da üçüne tohumlanır: DK onu tutar; production'da zaten işaretli, yalnız yeni
 bir realm'i etkiler. Operatör koşusu her küme için ayrı tohumlar,
 önce yazma rollerinin kümesini. DK'nın daha önce aldığı yazma rolleri işaretli olduğu için bu adım onları
 kaldırmaz; bir kez kaldırma `config/dk-read-only.sh`'tır (§28).
@@ -3301,7 +3301,7 @@ bileşik rol ve varsayılan rol yok.
 core haberin iş akışını tutar (taslak, onay, sürüm, denetim); onaylanan sürümü inscribed'ın `news`
 koleksiyonuna **ayrı bir yayıncı istemcisinin** client-credentials token'ıyla yazar. inscribed'ın
 `news` yazma kuralı (`access.create` ve `access.write`) `azp = core-news-publisher` ve `roles ∋
-content:write` ister (Fatih'in onayıyla). İstemci core'un genel servis
+content:write` ister. İstemci core'un genel servis
 hesabından (`core`) ayrıdır: sırrı sızarsa yalnız haber yazılır; core'un Keycloak ve SkyNotify
 yetkileri ondan ayrı kalır.
 
@@ -3649,7 +3649,7 @@ Rol F3'te kalkmadan önce bunlar client rolü olarak doğrudan Leader grupların
 
 Composite'in öbür üç Forms rolü (`skyforms:form:manage`, `skyforms:response:manage`,
 `skyforms:feedback:manage`) **verilmez**: Forms depolarında okuyan yok, F3 kilidi onları ölü sayar;
-Fatih'in teyidi beklenirken yayılmazlar. Fatih "okuyorum" derse `APP_ROLES`'a
+Forms tarafı okuduğunu teyit edene kadar yayılmazlar; teyit gelince `APP_ROLES`'a
 eklenir.
 
 **Yeni koltuk.** Bugün `<EKİP>_LEADER` realm rolünü taşımayan bir Leader grubunun üyeleri rolleri
@@ -3754,10 +3754,10 @@ kökünün (`/DK`, `/UYELER/DK`; hangisi varsa) doğrudan eşlemelerini okur ve 
   oluşturur ve yönetir; bu yönetim değildir (Entra'da Global Reader kişinin kendi uygulama
   erişimini almaz). Forms'un koltuğu ve ekranları `skyforms:access`, `skyforms:form:manage`,
   `skyforms:response:manage`, `skyforms:feedback:manage` da kalır: formlara yalnız iş birlikçiler
-  üzerinden erişilir, Fatih DK'nın `/admin` girişi için `skyforms:access`'i seçebilir.
+  üzerinden erişilir, Forms ileride DK'nın `/admin` girişi için `skyforms:access`'i kullanabilir.
 - **Forms yöneticisi (şimdilik kalır):** `skyforms:*` ve `skyforms:feedback:*` (core `AdminRoles` ile
-  aynı). forms-backend `skyforms:read-all`'u okumadan kaldırılırsa DK Forms'u okuyamaz; Fatih'in teyidi
-  bekleniyor. `--forms` yalnız bu ikisini yazma sayar; kökte `forms/skyforms:read-all` yoksa `PROBLEM`.
+  aynı). forms-backend `skyforms:read-all`'u okumadan kaldırılırsa DK Forms'u okuyamaz; Forms tarafının
+  teyidi bekleniyor. `--forms` yalnız bu ikisini yazma sayar; kökte `forms/skyforms:read-all` yoksa `PROBLEM`.
 - **Okuma (kalır):** `global:read`, `audit:read`, `users:read`, SkyNotify'ın okuma rolleri
   (`system-mails:read` dahil), her istemcinin `content:read`'i, `skyforms:read-all`.
 - **Diğer:** başka her client rolü ve her realm rolü (ör. Java döneminin `DK`'sı, gruba eşliyse;
@@ -3850,7 +3850,7 @@ aynı Keycloak konteynerindedir.
 5. DK üyelerine bilgilendirme mesajı **gönderilmez** (karar: "mesajsız çıkar"). core
    tarafı zaten yayında olduğu için Keycloak adımı onlar için görünür bir değişiklik getirmez; token'ları
    yalnız küçülür, kendi kısa linkleri (`url:access`) kalır.
-6. **Forms (sonra):** Fatih `skyforms:read-all`'u okuyan forms-backend'i yayınlayınca aynı sıra
+6. **Forms (sonra):** `skyforms:read-all`'u okuyan forms-backend yayınlanınca aynı sıra
    `--forms` ile: kuru koşu → onay → `--forms --apply --backup-file /tmp/dk-read-only-forms-e-skylab.tsv`
    → yedek dışarı → kuru koşu. Yalnız `skyforms:*` ve `skyforms:feedback:*` kalkar; koltuk ve ekran
    rolleri kalır. O zamana kadar DK `skyforms:*`'ı taşır (Forms'ta okur ve yazar; Forms core'un okuyucu
@@ -4405,7 +4405,7 @@ dakikalar). Önek `[app-assignments] `'den sonra makine okur satırlar:
 
 - `KOD|<grup yolu ya da kişi:<n>>|<istemci ya da realm>|<rol>|<beklenen>|<var|yok>`; beklenen `evet`,
   `hayır` (kodda yok), `geçici` (DK'nın `skyforms:*`'ı, `dk-read-only.sh --forms`'a kadar) ya da
-  `karar-bekliyor` (`frontend-arge`: arge'yi Fatih yeniden yapıyor; rolünü taşıyan her grup, ADMIN ve YK
+  `karar-bekliyor` (`frontend-arge`: arge yeniden yapılıyor; rolünü taşıyan her grup, ADMIN ve YK
   dahil);
 - `PANEL|<grup yolu ya da kişi:<n>>|<istemci>|<rol>`;
 - sonda sayılar (`KOD: … as expected, … missing, … not in code, …`, uygulama başına `PANEL: …`) ve
@@ -4475,7 +4475,7 @@ posta "rapor" kipindedir, eşik pencereden sonra 0'dır.
 konsolunun öbür rolleri (`account/*`: yalnız kişinin kendi hesabı; uyarısız kalır). Adım (operatör,
 kuru koşu `KEYCLOAK_RECONCILE_CHECK=true`):
 
-- `broker/read-token`'ı varsayılan rolden kaldırır (Yusuf, 2026-10-23; kişinin YTÜ/Microsoft
+- `broker/read-token`'ı varsayılan rolden kaldırır (kişinin YTÜ/Microsoft
   girişinden saklanan belirteci okutur, hiçbir uygulama okumuyor). Varsayılan rolün içindeki bir
   bileşik rolde duruyorsa oradan kaldırır: production'da (23 Ekim önkontrolü) rol varsayılan rolün
   doğrudan içinde değil, içindeki Java dönemi realm rolü `USER`'ın composite'i olarak herkese geçiyor;
@@ -4525,7 +4525,7 @@ yapar, sonra kuru koşu 0 olmalıdır.
 Ana sitenin `cms:access`'ini bugün taşıyan en üst ekip Leader grupları koda alınır (kimse kaybetmez,
 yeni grup eklenmez): `config/site-editor-grants.sh`'ın `MAIN_SITE_TEAMS_E_SKYLAB` listesi, production
 ölçümünün grup yollarından. `--site main` artık production'da da koşar (istemcinin kendisi elle
-kurulu kalır: `site-clients.sh` reddeder). `frontend-arge`'ın eşlemeleri Fatih'in cevabına kadar koda
+kurulu kalır: `site-clients.sh` reddeder). `frontend-arge`'ın eşlemeleri arge için karar verilene kadar koda
 alınmaz; §33.1 onları `karar-bekliyor` sayar.
 
 Harness `tests/role-groups.sh` (CI işi `role-groups`): sınıflama (panel ataması sapma değil, ekipteki
@@ -4613,7 +4613,7 @@ ikinci koşu tohumsuz, YK ve DK üyesinin token'ı, sandbox'ta `superadmin`).
 
 ## 34. Master konsolu: konsol grupları, sertleştirme ve passkey girişi
 
-Karar (Yusuf, 2026-10-12; konsol listesi 2026-10-13): Keycloak konsoluna her kişi
+Karar (konsol listesi 2026-10-13): Keycloak konsoluna her kişi
 **master realm'deki kendi ayrı hesabıyla** girer (Microsoft Entra'nın "yönetim işi için ayrı hesap"
 önerisi). Yetki master'daki `/KONSOL` gruplarından gelir; master'ın `admin` realm rolü yalnız işletme
 hesabında ve kişiye bağlı olmayan iki acil hesapta kalır (§35). e-skylab'da hiçbir kişi ve grup
@@ -4860,7 +4860,7 @@ adımı bir kez tohumlar ve `skylab.seeded-group-mappings` ile işaretler; sonra
 | `skymail:addresses` | ADMIN, YK | yalnız kulüp adresleri (Adres ver, geri al, bırak, YK'dan çıkış sorusu, Exchange adımları, ayrılanın postasını halefe verme); posta okumaz; yazma rolü |
 
 ADMIN'e posta okuyan rol verilmez (kutu kulübündür, YK yürütür); ADMIN yalnız adresleri yönetir
-(`skymail:addresses`; Yusuf, 2026-12-06: Exchange Online'da alıcı yönetimi ile posta kutusu erişimi
+(`skymail:addresses`; Exchange Online'da alıcı yönetimi ile posta kutusu erişimi
 ayrı izinlerdir). `/ROLLER` yaprağı açılmaz: rolleri kökler taşır (izinler yalnız gruplardan gelir: [ADR 0076](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0076-permissions-come-only-from-groups-and-the-console-uses-separate-master-accounts.md)), core'un haber
 rolleri gibi; kök dışındaki biri için yaprak ayrı karardır.
 `config/dk-read-only.sh` `skymail:use`, `skymail:manage` ve `skymail:addresses`'i yazma, `skymail:read`'i okuma rolü sayar;

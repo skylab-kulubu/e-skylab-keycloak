@@ -71,7 +71,7 @@
 #   - a failed group read (injected) stops the scripts with exit 1 and writes nothing;
 #   - the reconciler's operator steps run the scripts (dry run with KEYCLOAK_RECONCILE_CHECK=true)
 #     and refuse to run without an operator session;
-#   - SkyCloud's admin (Yusuf, 2026-10-24: the SkyCloud administrators are /ADMIN and /UYELER/YK): the
+#   - SkyCloud's admin (the SkyCloud administrators are /ADMIN and /UYELER/YK): the
 #     audit's K4 allows it on both, app-assignments --check expects it there (and skycloud:access
 #     nowhere on them), and the core-roles step seeds it once (dry run first, a group that holds it
 #     is left alone), marks it, creates no skycloud role; a YK sub-group's member carries it; a realm
@@ -514,7 +514,7 @@ for site in frontend-artlab frontend-yildizjam; do
 done
 kcadm create "groups/$(group_id "$REALM" /UYELER/ARGE/AIRLAB/KOORDINATORLER)/role-mappings/clients/$(client_uuid "$REALM" skycloud)" \
   -r "$REALM" -b "$(role_body "$REALM" skycloud skycloud:access)" >/dev/null
-# SkyCloud's admin on the Privileged roots ADMIN and YK (Yusuf, 2026-10-24; the core-roles step seeds
+# SkyCloud's admin on the Privileged roots ADMIN and YK (the core-roles step seeds
 # it): an allowed place.
 for path in /ADMIN /UYELER/YK; do
   kcadm create "groups/$(group_id "$REALM" "$path")/role-mappings/clients/$(client_uuid "$REALM" skycloud)" \
@@ -690,10 +690,10 @@ grant_group /UYELER/ARGE/AIRLAB/SUB skynotify skynotify:access
 grant_group /UYELER/ARGE/AIRLAB skynotify skynotify:mails:write
 grant_group /UYELER/ARGE skynotify skynotify:access
 grant_group /ADMIN forms skyforms:access
-# SkyCloud's admin: the reconciler expects it on ADMIN and YK (Yusuf, 2026-10-24); ADMIN holds it, YK
+# SkyCloud's admin: the reconciler expects it on ADMIN and YK; ADMIN holds it, YK
 # not yet. It stays on ADMIN for the core-roles stage at the end.
 grant_group /ADMIN skycloud admin
-# frontend-arge (Fatih rebuilds arge, Ek-2): every group holding its roles waits for his decision, a
+# frontend-arge (arge is being rebuilt, Ek-2): every group holding its roles waits for a decision, a
 # Privileged root as well as a top team's Leader group (production: ADMIN, YK and the Leaders).
 kcadm create clients -r "$REALM" -s clientId=frontend-arge -s publicClient=true >/dev/null
 kcadm create "clients/$(client_uuid "$REALM" frontend-arge)/roles" -r "$REALM" -s name=cms:access >/dev/null

@@ -66,7 +66,7 @@ public final class RateLimiter {
     static final Limit LOGIN_CODE_ADDRESS_DAY = new Limit("login-code-address-day", 10, 24 * 60 * 60);
     static final int LOGIN_CODES_PER_DAY = 500;
     /*
-     * Security review K2 (Yusuf, 2026-10-15): wrong Login codes per account a day
+     * Security review K2: wrong Login codes per account a day
      * (loginCodeWrongPerAccount; SKY_EMAIL_CODE_WRONG_CODES_PER_ACCOUNT, default 10), and how many
      * accounts reached that ceiling today, so the operator alarm goes once a day.
      */

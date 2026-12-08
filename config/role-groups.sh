@@ -5,8 +5,8 @@
 # /ROLLER/<APP>-<ROLE>, and the leaf holds that one client's roles.
 #
 # config/role-groups.json lists the leaves (name, client, roles, display_name_tr, description_tr). A
-# group path leaf names group_path_app instead of a client and roles (Yusuf, 2026-12-07:
-# OpenBao's administrators are /ROLLER/OPENBAO-ADMIN, not /ADMIN): the app reads the group by its full
+# group path leaf names group_path_app instead of a client and roles
+# (OpenBao's administrators are /ROLLER/OPENBAO-ADMIN, not /ADMIN): the app reads the group by its full
 # path in the token's groups claim (OpenBao's OIDC role binds bound_claims to it, on OpenBao's side), so
 # the leaf holds no role. The script
 #   - creates /ROLLER (it holds no role) and every leaf that is missing, with the attributes
@@ -28,7 +28,7 @@
 # person's name:
 #   K1  people (service accounts excluded) who hold client roles or realm roles directly, per role;
 #       an app role (config/app-assignments.json, core's AppRoles) held by a person is a panel
-#       assignment (Yusuf, 2026-10-23: Microsoft Entra's individual
+#       assignment (Microsoft Entra's individual
 #       assignment) and is counted apart; the target 0 is for admin, unclassified and realm roles;
 #   K3  people and groups that hold a realm-management role;
 #   K4  groups that hold a role outside the allowed places:
@@ -41,7 +41,7 @@
 #         --print-expected gives every top team's Leaders (skycloud/skycloud:access), a Site client's
 #         cms:access for that site's own teams only (config/site-editor-grants.sh --print-expected:
 #         the event sites' lab and organization teams, the main site's Ek-2 list) and a client whose
-#         decision is pending there (frontend-arge, Fatih); any other site's cms:access is K4.
+#         decision is pending there (frontend-arge); any other site's cms:access is K4.
 # A failed read of a group (anything but Keycloak's "not found") stops the run with exit 1: it is
 # never taken for "absent".
 # The audit reads every client role's and realm role's holders (two kcadm calls a role): minutes in

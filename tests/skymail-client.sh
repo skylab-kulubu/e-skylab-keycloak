@@ -57,7 +57,7 @@ SM_SCOPE=skymail-api-audience
 SM_CORE_SCOPE=skymail-core-audience
 SM_ROLES='["skymail:addresses","skymail:manage","skymail:read","skymail:use"]'
 SM_YK_ROLES='["skymail:addresses","skymail:manage","skymail:use"]'
-# ADMIN: the club addresses alone, no mail (Yusuf, 2026-12-06).
+# ADMIN: the club addresses alone, no mail.
 SM_ADMIN_ROLES='["skymail:addresses"]'
 SM_NOTIFY_ROLE=skynotify:notifications:send
 # SkyNotify's /v1 gate: POST /v1/notifications is refused with 403 without it (skynotify-backend main.go

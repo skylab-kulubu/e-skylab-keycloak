@@ -65,7 +65,7 @@ describe("E-postayla devam et (sky-email-code.ftl)", () => {
     expect(code).toHaveAttribute("name", "code");
     expect(code).toHaveAttribute("autocomplete", "one-time-code");
     expect(code).toHaveAttribute("inputmode", "numeric");
-    // Six digits (Yusuf 2026-10-16), with the spaces people keep when they copy them; the SPI
+    // Six digits, with the spaces people keep when they copy them; the SPI
     // takes 20 characters at most (LoginCodes.MAX_CODE_INPUT_LENGTH).
     expect(code).toHaveAttribute("maxlength", "20");
     expect(container.querySelector('label[for="sky-email-code"]')).toHaveTextContent("6 haneli kod");

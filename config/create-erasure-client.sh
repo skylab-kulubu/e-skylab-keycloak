@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # One-off, idempotent provisioning of the core-erasure service-account client (account erasure,
-# ADR-0051, ticket 03). core sends SkyNotify, CMS and Forms an Account erasure command each; the
-# token for one service must not carry another service's erase role. In this order it
-#   1. requires the resource clients skynotify, skycms and forms and the scopes basic, roles and
-#      service_account;
+# ADR-0051, ticket 03). core sends SkyNotify, CMS, Forms and SkyMail an Account erasure command
+# each; the token for one service must not carry another service's erase role. In this order it
+#   1. requires the resource clients skynotify, skycms, forms and skymail and the scopes basic,
+#      roles and service_account;
 #      when one is missing it stops and writes nothing;
-#   2. creates the erase roles skynotify:account:erase (skynotify), cms:account:erase (skycms) and
-#      skyforms:account:erase (forms) when they are missing;
-#   3. keeps the optional client scopes account-erase-skynotify, account-erase-cms and
-#      account-erase-forms at exactly one audience mapper (aud = the resource client) and one
-#      role scope mapping (that service's erase role, nothing else);
+#   2. creates the erase roles skynotify:account:erase (skynotify), cms:account:erase (skycms),
+#      skyforms:account:erase (forms) and skymail:account:erase (skymail) when they are missing;
+#   3. keeps the optional client scopes account-erase-skynotify, account-erase-cms,
+#      account-erase-forms and account-erase-skymail at exactly one audience mapper (aud = the
+#      resource client) and one role scope mapping (that service's erase role, nothing else);
 #   4. creates or repairs the confidential client core-erasure: service account only (standard,
 #      implicit and direct grants off), fullScopeAllowed=false, default scopes exactly basic,
-#      roles and service_account (client_id in the token, e-skylab ADR 0101), optional scopes exactly the three
+#      roles and service_account (client_id in the token, e-skylab ADR 0101), optional scopes exactly the four
 #      erase scopes, no direct scope mappings;
-#   5. gives service-account-core-erasure exactly the three erase roles of these clients;
+#   5. gives service-account-core-erasure exactly the four erase roles of these clients;
 #   6. reports (never removes) anyone else who holds an erase role directly or through a group.
 # The reconciler only verifies this client: assigning roles to the service account needs user
 # permissions the reconciler identity deliberately does not have.
@@ -430,7 +430,7 @@ if [[ -n $client_uuid ]]; then
   done
 fi
 
-# --- 7. the service account holds exactly the three erase roles of these clients ---------------
+# --- 7. the service account holds exactly the erase roles of these clients (one each) ---------
 service_user_id=''
 if [[ -n $client_uuid ]]; then
   service_user_id=$(kcadm get "clients/$client_uuid/service-account-user" -r "$TARGET_REALM" \

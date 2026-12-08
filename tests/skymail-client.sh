@@ -419,4 +419,22 @@ stage_skymail_after_operator_steps() {
   output=$(sm_operator -e KEYCLOAK_RECONCILE_CHECK=true) || { printf '%s\n' "$output" >&2; fail 'the dry run after the skymail step failed'; }
   csr_expect_lines "$output" 'the dry run after the skymail step' '[reconcile] check: 0 grant change(s) pending' \
     'SkyMail clients and roles are checked; nothing was written (0 write(s) withheld).'
+
+  CURRENT_STAGE='SkyMail: core-erasure takes skymail:account:erase back on the new skymail client'
+  # Deleting skymail above took its erase role (core-erasure-client.sh's fixture) with it; the operator
+  # script puts the role, its mapping in account-erase-skymail and the service account's grant back,
+  # or the no-op reconciliation below would find core-erasure drifted.
+  output=$("${COMPOSE[@]}" run --rm --no-deps \
+    -e KEYCLOAK_ADMIN_REALM=master \
+    -e KEYCLOAK_REALM="$V2_REALM" \
+    -e KEYCLOAK_ERASURE_ADMIN_USERNAME=admin \
+    -e KEYCLOAK_ERASURE_ADMIN_PASSWORD=integration-admin-password \
+    -e SKY_HARNESS=1 \
+    --entrypoint /opt/keycloak/config/create-erasure-client.sh \
+    keycloak-config --apply 2>&1) || { printf '%s\n' "$output" >&2; fail 'create-erasure-client.sh failed on the new skymail client'; }
+  csr_expect_lines "$output" 'create-erasure-client.sh on the new skymail client' \
+    '[erasure-client] create client role skymail:account:erase on skymail' \
+    '[erasure-client] map role skymail/skymail:account:erase in scope account-erase-skymail' \
+    '[erasure-client] assign role skymail/skymail:account:erase to service-account-core-erasure' \
+    '[erasure-client] applied 3 change(s)'
 }

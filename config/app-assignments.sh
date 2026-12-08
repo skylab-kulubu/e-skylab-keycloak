@@ -590,6 +590,8 @@ run_check() {
   while IFS=$'\t' read -r kind name client roles _; do
     [[ $kind == group ]] || continue
     known_leaf[/$ROLE_GROUP_ROOT/$name]=1
+    # A group path leaf (group_path_app, client "-") holds no role: any mapping on it is S2-fazla.
+    [[ $client != - ]] || continue
     read -r -a role_list <<<"$roles"
     for role in "${role_list[@]}"; do expect[/$ROLE_GROUP_ROOT/$name|$client|$role]=evet; done
   done <<<"$role_groups"

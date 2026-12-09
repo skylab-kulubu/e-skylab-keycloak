@@ -344,5 +344,8 @@ Production'daki gibi tam kapsam ve realm'in varsayılan/isteğe bağlı kapsamla
 (`skyapp-account-center-audience`, `skyapp-core-audience`, `skynotify-api-audience`). Elle eklenen adresi
 sonraki koşu geri alır. Harness: `tests/sandbox-skyapp-client.sh`.
 
-API'nin kenarındaki CORS listesi production ve sandbox için ortaktır, bu yüzden oraya localhost eklenmez:
-yerel web sürümü API'ye kendi geliştirme sunucusunun vekili (proxy) üzerinden aynı kökenden gider.
+API'nin kenarındaki CORS listesi production ve sandbox için ortaktır, bu yüzden oraya localhost eklenmez.
+Yerel web sürümünün API'ye ulaşması uygulama tarafında iki iş ister: Keycloak adresinin, realm'in, dönüş
+adresinin ve API adresinin derleme ayarıyla (ör. `--dart-define`) sandbox'a çevrilebilmesi ve API
+isteklerinin geliştirme sunucusunun vekili (proxy) üzerinden aynı kökenden gitmesi. Keycloak'ın token ve
+yenileme isteklerinin CORS izni yukarıdaki web origin'den gelir, vekil gerekmez.

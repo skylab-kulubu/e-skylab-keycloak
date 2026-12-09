@@ -424,6 +424,11 @@ if [[ $RECONCILE_ONLY =~ ^(default-roles|broker-flows|app-assignments|tohum-atam
     "$RECONCILE_ONLY" "$CONFIG_CLIENT_ID" >&2
   exit 2
 fi
+if [[ $RECONCILE_ONLY == sandbox-skyapp && -z $OPERATOR_KCADM_CONFIG ]]; then
+  rm -f "$KCADM_CONFIG"
+  printf 'KEYCLOAK_RECONCILE_ONLY=sandbox-skyapp is an operator step: set KEYCLOAK_RECONCILE_KCADM_CONFIG (the sandbox realm has no reconciler identity)\n' >&2
+  exit 2
+fi
 if [[ $RECONCILE_ONLY == role-groups || $RECONCILE_ONLY == leader-app-roles ]]; then
   if [[ -z $OPERATOR_KCADM_CONFIG ]]; then
     rm -f "$KCADM_CONFIG"
@@ -5718,7 +5723,8 @@ JSON
 # The contract, as production's skyapp is shaped (public, full scope, the realm's default and optional
 # scopes, so the app may ask for offline_access) with local addresses only:
 #   - public, the authorization code flow alone with PKCE S256 required: no implicit flow, no password
-#     grant, no service account, no device grant, no CIBA, no token exchange, no consent screen;
+#     grant, no service account, no device grant, no CIBA, no token exchange, no front-channel logout,
+#     no consent screen;
 #   - http://localhost:8080/ as the only redirect URI (exact match; the web build returns to its root
 #     with ?code=) and post-logout redirect URI, http://localhost:8080 as the only web origin (Keycloak
 #     answers the token and refresh calls' CORS from it), rootUrl the origin, baseUrl its root page;
@@ -5769,6 +5775,7 @@ reconcile_sandbox_skyapp_client() {
   "serviceAccountsEnabled": false,
   "authorizationServicesEnabled": false,
   "consentRequired": false,
+  "frontchannelLogout": false,
   "fullScopeAllowed": true,
   "rootUrl": "$SANDBOX_SKYAPP_ORIGIN",
   "baseUrl": "$SANDBOX_SKYAPP_ORIGIN/",

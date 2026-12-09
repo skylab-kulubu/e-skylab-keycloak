@@ -10,10 +10,11 @@
 #
 # What it proves:
 #   - the step is refused for e-skylab (production's realm name) before anything is read: exit 2,
-#     and no skyapp client appears there;
+#     and no skyapp client appears there; without an operator kcadm session it is refused too (the
+#     sandbox realm has no reconciler identity);
 #   - in e-skylab-sandbox its dry run writes nothing and names the client it would make;
 #   - its real run makes skyapp public with the authorization code flow alone and PKCE S256
-#     required, http://localhost:8080/ as the only redirect URI and post-logout redirect URI,
+#     required (no front-channel logout), http://localhost:8080/ as the only redirect URI and post-logout redirect URI,
 #     http://localhost:8080 as the only web origin, full scope (as production's skyapp), and the
 #     default scopes skyapp-account-center-audience, skynotify-api-audience and skyapp-core-audience;
 #     the realm's offline_access stays among its optional scopes;
@@ -143,8 +144,8 @@ authorize_status() {
 
 # login: the token response of a real browser login through Keycloak's own form, as the app's web
 # build asks for it (authorization code, PKCE S256, scope openid profile email offline_access, no
-# secret). The token request carries Origin: http://localhost:8080; its response headers are kept in
-# LOGIN_HEADERS.
+# secret). The token request carries Origin: http://localhost:8080; its response headers go to the file
+# LOGIN_HEADERS, which the caller makes (login runs in a command substitution, a subshell).
 LOGIN_HEADERS=''
 login() {
   local jar page action headers location code verifier challenge
@@ -165,7 +166,6 @@ login() {
   [[ $location == "$CALLBACK?"* ]] || fail "the login did not return to $CALLBACK ($location)"
   code=$(sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<<"$location")
   [[ -n $code ]] || fail 'no authorization code'
-  LOGIN_HEADERS=$(mktemp "${TMPDIR:-/tmp}/sandbox-skyapp-headers.XXXXXX")
   curl -fsS -D "$LOGIN_HEADERS" -H "Origin: $ORIGIN" "$BASE_URL/realms/$REALM/protocol/openid-connect/token" \
     --data-urlencode grant_type=authorization_code --data-urlencode "code=$code" \
     --data-urlencode "redirect_uri=$CALLBACK" --data-urlencode "client_id=$CLIENT" \
@@ -187,7 +187,7 @@ assert_client() {
     '.enabled == true and .publicClient == true and .bearerOnly == false
      and .standardFlowEnabled == true and .implicitFlowEnabled == false and .directAccessGrantsEnabled == false
      and .serviceAccountsEnabled == false and (.authorizationServicesEnabled // false) == false
-     and .consentRequired == false and .fullScopeAllowed == true
+     and .consentRequired == false and .frontchannelLogout == false and .fullScopeAllowed == true
      and .rootUrl == $o and .baseUrl == $r and .redirectUris == [$r] and .webOrigins == [$o]
      and .attributes["pkce.code.challenge.method"] == "S256" and .attributes["post.logout.redirect.uris"] == $r
      and .attributes["oauth2.device.authorization.grant.enabled"] == "false"
@@ -242,6 +242,14 @@ expect_line "$output" 'nothing was read or changed' 'the refusal does not say th
 output=$(step_expecting 2 "$PRODUCTION_REALM" -e KEYCLOAK_RECONCILE_CHECK=true)
 expect_line "$output" "is refused for $PRODUCTION_REALM" 'the dry run ran outside the sandbox realm'
 
+CURRENT_STAGE='operator session required'
+status=0
+output=$(docker exec -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" \
+  -e KEYCLOAK_RECONCILE_ONLY=sandbox-skyapp "$CONTAINER" bash /tmp/config/reconcile-account-center.sh 2>&1) || status=$?
+[[ $status == 2 ]] || { printf '%s\n' "$output" >&2; fail "the step without an operator session exited $status, not 2"; }
+expect_line "$output" 'is an operator step: set KEYCLOAK_RECONCILE_KCADM_CONFIG' 'the step ran without an operator session'
+[[ -z $(client_uuid "$CLIENT") ]] || fail "the step made $CLIENT without an operator session"
+
 # ---------------------------------------------------------------------------------------------
 CURRENT_STAGE='dry run'
 output=$(step_expecting 0 "$REALM" -e KEYCLOAK_RECONCILE_CHECK=true)
@@ -259,6 +267,7 @@ assert_client
 
 # ---------------------------------------------------------------------------------------------
 CURRENT_STAGE='login from localhost'
+LOGIN_HEADERS=$(mktemp "${TMPDIR:-/tmp}/sandbox-skyapp-headers.XXXXXX")
 response=$(login)
 access=$(jwt_payload "$(jq -r .access_token <<<"$response")")
 json_assert "$access" '.azp == "skyapp" and ((.aud // []) | if type == "array" then . else [.] end
@@ -276,7 +285,7 @@ refresh_token=$(jq -r .refresh_token <<<"$response")
 # ---------------------------------------------------------------------------------------------
 CURRENT_STAGE='refused requests'
 [[ $(authorize_status "$CALLBACK") == 200 ]] || fail "the login form does not open for $CALLBACK"
-for other in https://app.yildizskylab.com/ http://localhost:8081/ http://127.0.0.1:8080/ "$CALLBACK/elsewhere"; do
+for other in https://app.yildizskylab.com/ http://localhost:8081/ http://127.0.0.1:8080/ "$ORIGIN/elsewhere"; do
   [[ $(authorize_status "$other") == 400 ]] || fail "Keycloak accepts the redirect URI $other"
 done
 status=$(authorize_status "$CALLBACK" no)

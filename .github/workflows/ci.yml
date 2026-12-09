@@ -657,7 +657,8 @@ jobs:
   # real logins (PKCE) before and after, userinfo, and the operator scripts that share these clients;
   # config/inscribed-cms-roles.sh; config/sandbox-admin-local-client.sh (the admin panel's
   # local-development client admin-local, sandbox realm only) with real authorization code flows
-  # (PKCE) through admin-local and the panel's client.
+  # (PKCE) through admin-local and the panel's client; the reconciler's sandbox-skyapp step (SkyApp's
+  # local-development client, sandbox realm only) with a real login from http://localhost:8080.
   client-scripts:
     needs: [mode, scope]
     if: needs.mode.outputs.full == 'true' || contains(format(' {0} ', needs.scope.outputs.affected), ' client-scripts ')
@@ -675,6 +676,9 @@ jobs:
 
       - name: sandbox admin-local client script against a throwaway Keycloak
         run: bash tests/sandbox-admin-local-client.sh
+
+      - name: sandbox SkyApp local development client against a throwaway Keycloak
+        run: bash tests/sandbox-skyapp-client.sh
 
   # The master realm's console (rol-temizligi 03): config/master-console.sh (console groups, brute
   # force, events, the passkey flow of the console) with people's own Admin REST tokens and the real

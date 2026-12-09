@@ -362,11 +362,11 @@ RABBITMQ_EVENTS=${KEYCLOAK_RABBITMQ_EVENTS:-keep}
 RABBITMQ_EVENT_LISTENER=keycloak-to-rabbitmq
 ACCOUNT_ROLE_ALLOWLIST=(manage-account view-profile manage-account-links)
 case $RECONCILE_ONLY in
-  '' | admin-panel-client | admin-api | login-clients | core-roles | service-roles | news-publisher | skymail | api-docs | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
+  '' | admin-panel-client | admin-api | login-clients | core-roles | service-roles | news-publisher | skymail | api-docs | sandbox-skyapp | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
   # The step's name before core's service roles became a list.
   media-attach) RECONCILE_ONLY=service-roles ;;
   *)
-    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, admin-api, login-clients, core-roles, service-roles, news-publisher, skymail, api-docs, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
+    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, admin-api, login-clients, core-roles, service-roles, news-publisher, skymail, api-docs, sandbox-skyapp, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
     exit 2
     ;;
 esac
@@ -375,8 +375,8 @@ case $RECONCILE_CHECK in
   true)
     # The whole reconciliation (the reconciler identity) or one operator step that has a dry run.
     if [[ -n $RECONCILE_ONLY ]] \
-      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|api-docs|admin-api|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
-      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, api-docs, admin-api, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
+      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|api-docs|sandbox-skyapp|admin-api|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
+      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, api-docs, sandbox-skyapp, admin-api, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
       exit 2
     fi
     ;;
@@ -398,6 +398,12 @@ case $RABBITMQ_EVENTS in
     exit 2
     ;;
 esac
+# sandbox-skyapp writes localhost addresses into a client: refused in every realm but the sandbox's.
+if [[ $RECONCILE_ONLY == sandbox-skyapp && $TARGET_REALM != e-skylab-sandbox ]]; then
+  printf 'KEYCLOAK_RECONCILE_ONLY=sandbox-skyapp is refused for %s: SkyApp'"'"'s local development client lives in e-skylab-sandbox only; nothing was read or changed\n' \
+    "$TARGET_REALM" >&2
+  exit 2
+fi
 if [[ -n $OPERATOR_KCADM_CONFIG ]]; then
   if [[ -z $RECONCILE_ONLY ]]; then
     printf 'KEYCLOAK_RECONCILE_KCADM_CONFIG needs KEYCLOAK_RECONCILE_ONLY: an operator session runs one step; the whole reconciliation runs as %s\n' \
@@ -565,7 +571,7 @@ BASE_URL=$(normalize_account_center_base_url \
 # placeholder answers an empty list (an empty object for one resource or a mapping set, nothing in
 # CSV), so that a step goes on as if the thing were made and empty. Anything else is read live.
 CHECK_WRITES=false
-if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail|api-docs|admin-api)$ ) ]]; then
+if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail|api-docs|sandbox-skyapp|admin-api)$ ) ]]; then
   CHECK_WRITES=true
 fi
 CHECK_ID_PREFIX=checked-not-created-
@@ -2877,9 +2883,11 @@ reconcile_account_scope_mappings() {
   fi
 }
 
+# reconcile_skyapp_audience [UUID]: UUID is skyapp's id when the caller already holds it (the
+# sandbox-skyapp step, whose dry run has only a placeholder for a client it would make).
 reconcile_skyapp_audience() {
-  local skyapp_client_uuid skyapp_scope_uuid
-  skyapp_client_uuid=$(optional_lookup client_id_by_client_id "$SKYAPP_CLIENT_ID")
+  local skyapp_client_uuid=${1:-} skyapp_scope_uuid
+  [[ -n $skyapp_client_uuid ]] || skyapp_client_uuid=$(optional_lookup client_id_by_client_id "$SKYAPP_CLIENT_ID")
   if [[ -z $skyapp_client_uuid ]]; then
     printf 'Required client was not found: %s\n' "$SKYAPP_CLIENT_ID" >&2
     exit 1
@@ -5703,6 +5711,83 @@ JSON
   detach_client_scopes "$client_id" "$client_uuid" "${API_DOCS_DETACHED_SCOPES[@]}"
 }
 
+# sandbox-skyapp: SkyApp's login client skyapp in the sandbox realm, for local development of the
+# app's web build against the sandbox (flutter run on http://localhost:8080 signs in to
+# e-skylab-sandbox and calls sandbox-api.). Production's skyapp is not made or changed here, and
+# the step refuses every other realm before anything is read: localhost never reaches production.
+# The contract, as production's skyapp is shaped (public, full scope, the realm's default and optional
+# scopes, so the app may ask for offline_access) with local addresses only:
+#   - public, the authorization code flow alone with PKCE S256 required: no implicit flow, no password
+#     grant, no service account, no device grant, no CIBA, no token exchange, no consent screen;
+#   - http://localhost:8080/ as the only redirect URI (exact match; the web build returns to its root
+#     with ?code=) and post-logout redirect URI, http://localhost:8080 as the only web origin (Keycloak
+#     answers the token and refresh calls' CORS from it), rootUrl the origin, baseUrl its root page;
+#   - the audiences production's skyapp gets from reconcile_skyapp_audience: account-center, core and
+#     skynotify in its default scopes.
+# The port is fixed: the developer starts the dev server on it (flutter run -d chrome --web-port 8080).
+# The sandbox realm has no reconciler identity: an operator runs the step with their own kcadm session;
+# every run puts the contract back.
+SANDBOX_SKYAPP_ORIGIN=http://localhost:8080
+SANDBOX_SKYAPP_CLIENT_NAME='SkyApp (yerel geliştirme)'
+SANDBOX_SKYAPP_CLIENT_DESCRIPTION="SkyApp'in web sürümü yerelde (http://localhost:8080) sandbox'a karşı geliştirilirken giriş. Yalnız sandbox realm'inde; production'daki skyapp ayrı. config/reconcile-account-center.sh yapar."
+
+reconcile_sandbox_skyapp_client() {
+  local client_id=$SKYAPP_CLIENT_ID client_uuid desired_file="$WORK_DIR/client-sandbox-$SKYAPP_CLIENT_ID.json"
+  if [[ $TARGET_REALM != e-skylab-sandbox ]]; then
+    printf 'reconcile_sandbox_skyapp_client runs in e-skylab-sandbox only, not %s\n' "$TARGET_REALM" >&2
+    return 2
+  fi
+  if ! client_uuid=$(optional_lookup client_id_by_client_id "$client_id"); then
+    return 2
+  fi
+  if [[ -z $client_uuid ]]; then
+    # Made without a redirect URI, so no login can start until the contract below is written.
+    client_uuid=$(kcadm create clients -r "$TARGET_REALM" -i \
+      -s "clientId=$client_id" \
+      -s enabled=true \
+      -s protocol=openid-connect \
+      -s publicClient=true \
+      -s bearerOnly=false \
+      -s standardFlowEnabled=true \
+      -s implicitFlowEnabled=false \
+      -s directAccessGrantsEnabled=false \
+      -s serviceAccountsEnabled=false)
+    log "client $client_id: created"
+  fi
+  cat >"$desired_file" <<JSON
+{
+  "clientId": "$client_id",
+  "name": "$SANDBOX_SKYAPP_CLIENT_NAME",
+  "description": "$SANDBOX_SKYAPP_CLIENT_DESCRIPTION",
+  "enabled": true,
+  "protocol": "openid-connect",
+  "publicClient": true,
+  "bearerOnly": false,
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "authorizationServicesEnabled": false,
+  "consentRequired": false,
+  "fullScopeAllowed": true,
+  "rootUrl": "$SANDBOX_SKYAPP_ORIGIN",
+  "baseUrl": "$SANDBOX_SKYAPP_ORIGIN/",
+  "redirectUris": ["$SANDBOX_SKYAPP_ORIGIN/"],
+  "webOrigins": ["$SANDBOX_SKYAPP_ORIGIN"],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "post.logout.redirect.uris": "$SANDBOX_SKYAPP_ORIGIN/",
+    "oauth2.device.authorization.grant.enabled": "false",
+    "oidc.ciba.grant.enabled": "false",
+    "standard.token.exchange.enabled": "false"
+  }
+}
+JSON
+  apply_fields_if_changed "client $client_id ($SANDBOX_SKYAPP_ORIGIN/, local development)" "$desired_file" \
+    "clients/$client_uuid" -r "$TARGET_REALM"
+  reconcile_skyapp_audience "$client_uuid"
+}
+
 # detach_client_scopes CLIENT UUID SCOPE...: each realm scope SCOPE out of the client's default and
 # optional scopes. The realm scope itself and every other client keep it.
 detach_client_scopes() {
@@ -5989,6 +6074,18 @@ if [[ $RECONCILE_ONLY == api-docs ]]; then
     printf 'API docs client is checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
   else
     printf 'API docs client is reconciled.\n'
+  fi
+  exit 0
+fi
+# SkyApp's local development client in the sandbox realm (refused in every other realm, above).
+# KEYCLOAK_RECONCILE_CHECK=true: a dry run (every kcadm write withheld); a second real run: every line
+# unchanged.
+if [[ $RECONCILE_ONLY == sandbox-skyapp ]]; then
+  reconcile_sandbox_skyapp_client
+  if [[ $CHECK_WRITES == true ]]; then
+    printf 'SkyApp local development client is checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
+  else
+    printf 'SkyApp local development client is reconciled.\n'
   fi
   exit 0
 fi

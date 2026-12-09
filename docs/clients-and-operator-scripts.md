@@ -328,3 +328,24 @@ token kişinin bu iki API'deki kendi rollerini taşır, yeni hak doğmaz. `aud` 
 (`api-docs-api-audience`), gruplar tam yol ve 30'u aşınca aşım işareti (`api-docs-groups`), `offline_access`
 yok, token ömrü realm'inki. Sandbox'ta `KEYCLOAK_RECONCILE_ONLY=api-docs` operatör adımı yapar (önce
 `KEYCLOAK_RECONCILE_CHECK=true`).
+
+## SkyApp'in yerel geliştirme istemcisi (yalnız sandbox)
+
+SkyApp'in web sürümü yerelde (`flutter run -d chrome --web-port 8080`, `http://localhost:8080`) sandbox'a
+karşı geliştirilir: giriş `e-skylab-sandbox` realm'inde `skyapp` istemcisiyle, API çağrıları
+`sandbox-api.yildizskylab.com`'a. Production realm'inde localhost adresi olmaz; production'daki `skyapp`
+burada kurulmaz ve değişmez. İstemciyi `KEYCLOAK_RECONCILE_ONLY=sandbox-skyapp` operatör adımı kurar (önce
+`KEYCLOAK_RECONCILE_CHECK=true`); adım `e-skylab-sandbox` dışındaki her realm'i hiçbir şey okumadan reddeder.
+Sözleşme: public, yalnız authorization code ve PKCE `S256`; implicit, parola, servis hesabı, device, CIBA ve
+token exchange kapalı. Yönlendirme ve çıkış dönüşü yalnız `http://localhost:8080/` (tam eşleşme), web origin
+yalnız `http://localhost:8080` (Keycloak token ve yenileme isteklerinin CORS cevabını buna göre verir).
+Production'daki gibi tam kapsam ve realm'in varsayılan/isteğe bağlı kapsamları (`offline_access` dahil);
+`aud` `account-center`, core ve `skynotify` production'daki `skyapp`'in aldığı kapsamlardan
+(`skyapp-account-center-audience`, `skyapp-core-audience`, `skynotify-api-audience`). Elle eklenen adresi
+sonraki koşu geri alır. Harness: `tests/sandbox-skyapp-client.sh`.
+
+API'nin kenarındaki CORS listesi production ve sandbox için ortaktır, bu yüzden oraya localhost eklenmez.
+Yerel web sürümünün API'ye ulaşması uygulama tarafında iki iş ister: Keycloak adresinin, realm'in, dönüş
+adresinin ve API adresinin derleme ayarıyla (ör. `--dart-define`) sandbox'a çevrilebilmesi ve API
+isteklerinin geliştirme sunucusunun vekili (proxy) üzerinden aynı kökenden gitmesi. Keycloak'ın token ve
+yenileme isteklerinin CORS izni yukarıdaki web origin'den gelir, vekil gerekmez.

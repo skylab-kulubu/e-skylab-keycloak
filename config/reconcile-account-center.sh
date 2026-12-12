@@ -3853,6 +3853,9 @@ core_rename_list() {
 #                       erasure command asks core whether a person it has no erasure row for was
 #                       erased (POST /v1/members/resolve, skynotify-backend #180). core refuses a
 #                       person's token whatever it carries.
+#   account-erasures:read
+#                       GET /v1/account-erasures/{request_id} lets SkyNotify and Forms read the
+#                       addresses they need for a pending erasure without putting them in the event.
 # core refuses a person's token on both consent routes whatever it carries.
 # url:forms and users:read were granted to the forms service account by hand before (forms-url-role
 # wizard, Java era); they are codified here with the other two.
@@ -3892,6 +3895,7 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
   "consent:record|forms place-service|services|A product records, withdraws and looks up the contact consents its users gave (POST /v1/consents, /v1/consents/withdrawals, /v1/consents/lookup; core docs/contact-consents.md). Service accounts only; never a person or a group."
   "consent:audience:read|skynotify-backend|services|SkyNotify reads who consented to invitations and promotional mail (GET /v1/consents/audience, POST /v1/consents/renewal-requests; core docs/contact-consents.md). SkyNotify's service account only; never a person or a group."
   "members:read|$SKYMAIL_SERVICE_CLIENT_ID skynotify-backend|services|SkyMail asks who is a Member, in YK and enabled, lists YK and searches Members by name (POST /v1/members/resolve, GET /v1/members/yk, GET /v1/members); SkyNotify's erasure asks the first. skymail-service and skynotify-backend only; never a person."
+  "account-erasures:read|skynotify-backend forms|services|SkyNotify ve Forms, hesap silme isteğine ait e-posta adreslerini core'dan okur (GET /v1/account-erasures/{request_id}). Yalnızca bu iki servis hesabına verilir."
 )
 # SkyNotify's client roles that core's service account (client core) holds: core sends single mails
 # (POST /v1/mail_tasks/single: skynotify:access and skynotify:mails:send, core internal/mail/mail.go) and

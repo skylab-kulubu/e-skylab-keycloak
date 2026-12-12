@@ -9,7 +9,7 @@
 # permissions, so it reports and an operator grants with the step alone
 # (KEYCLOAK_RECONCILE_ONLY=service-roles; media-attach is the old name of the step), first as a dry
 # run (KEYCLOAK_RECONCILE_CHECK=true). Proven with a real client-credentials token of forms: azp and
-# client_id forms, aud core, resource_access.core.roles holding all four. The fixture realm gets
+# client_id forms, aud core, resource_access.core.roles holding all roles in CSR_ROLES. The fixture realm gets
 # forms (confidential, service account, full scope, the realm's default scopes, the standard flow on
 # as in production on 2026-10-07) from core-erasure-client.sh. The operator step also makes forms
 # service account only (standard flow, implicit flow and direct access grants off; core reads the
@@ -39,7 +39,7 @@
 # the step the real skynotify-seed token carries it, core's does not, and it is held by no other user,
 # no group, no composite role and not the default role.
 # Contact consents (core docs/contact-consents.md, data-lifecycle ticket 10): consent:record to the
-# forms service account (with its other four) and consent:audience:read to SkyNotify's. Both are
+# forms service account and consent:audience:read to SkyNotify's. Both are
 # service accounts' only: after the step each is held by its one service account and by no other
 # user, no group, no composite role and not the default role; core-erasure's token has neither, and
 # neither service token carries the other's role.
@@ -86,15 +86,19 @@
 # other user, no group, no composite role and not the default role, and the worker's service account
 # holds no realm-management role.
 
-CSR_ROLES=(consent:record media:attach ticket:forms url:forms users:read)
+# Only Forms and SkyNotify need the addresses for a pending account erasure.
+CSR_ERASURE_ROLE='account-erasures:read'
+CSR_ERASURE_ACCOUNTS=service-account-forms,service-account-skynotify-backend
+CSR_ROLES=("$CSR_ERASURE_ROLE" consent:record media:attach ticket:forms url:forms users:read)
 CSR_NEW_ROLE=ticket:forms
 # Held by hand before the operator step (as production's forms service account held it).
 CSR_HAND_ROLE=users:read
-CSR_SORTED='["consent:record","media:attach","ticket:forms","url:forms","users:read"]'
+CSR_SORTED='["account-erasures:read","consent:record","media:attach","ticket:forms","url:forms","users:read"]'
 CSR_ATTRIBUTE=skylab.granted-service-accounts
 CSR_CLIENT=forms
 CSR_ACCOUNT=service-account-forms
 declare -A CSR_DESCRIPTION=(
+  [account-erasures:read]="SkyNotify ve Forms, hesap silme isteğine ait e-posta adreslerini core'dan okur (GET /v1/account-erasures/{request_id}). Yalnızca bu iki servis hesabına verilir."
   [consent:record]="A product records, withdraws and looks up the contact consents its users gave (POST /v1/consents, /v1/consents/withdrawals, /v1/consents/lookup; core docs/contact-consents.md). Service accounts only; never a person or a group."
   [media:attach]="Service attach API (media redesign ticket 03, ADR-0052): a product's service account links Media to its own records. Service accounts only; never a person or a group."
   [ticket:forms]="Forms reports its answers (POST /v1/forms/{formId}/responses, core docs/form-response-tickets.md); core writes the Tickets an accepted answer to an Event's form earns. Service accounts only; never a person or a group."
@@ -236,7 +240,11 @@ csr_account_roles_of() {
 
 # The service accounts the grant record of core role $1 of CSR_ROLES names (sorted, comma separated).
 csr_record_accounts() {
-  if [[ $1 == consent:record ]]; then printf '%s' "$CSR_RECORD_ACCOUNTS"; else printf '%s' "$CSR_ACCOUNT"; fi
+  case $1 in
+    consent:record) printf '%s' "$CSR_RECORD_ACCOUNTS" ;;
+    "$CSR_ERASURE_ROLE") printf '%s' "$CSR_ERASURE_ACCOUNTS" ;;
+    *) printf '%s' "$CSR_ACCOUNT" ;;
+  esac
 }
 
 # The grant record of a role ("" when absent). $1: resource client, $2: role.
@@ -245,7 +253,7 @@ csr_marker_of() {
     | jq -r --arg a "$CSR_ATTRIBUTE" '(.attributes // {})[$a][0] // ""'
 }
 
-# The grant records of the four roles, one "role=record" per line.
+# The grant records of the Forms roles, one "role=record" per line.
 csr_markers() {
   local role
   for role in "${CSR_ROLES[@]}"; do
@@ -351,7 +359,7 @@ csr_injected_failure_refuses() {
   [[ $(csr_account_roles) == '[]' ]] || fail "the service-roles step granted a role after reading $1 failed"
 }
 
-# First reconciliation (the reconciler identity): the four roles exist with their descriptions,
+# First reconciliation (the reconciler identity): the roles exist with their descriptions,
 # forms does not exist yet, nobody holds them.
 stage_core_service_roles_after_first_reconciliation() {
   CURRENT_STAGE='core service roles: created by the first reconciliation, held by nobody'
@@ -369,6 +377,8 @@ stage_core_service_roles_after_first_reconciliation() {
   done
   grep -Fq "[reconcile] WARNING: client $CSR_CLIENT does not exist in realm $V2_REALM; its core service roles are not granted to its service account" "$log" \
     || fail 'the first reconciliation did not report the missing forms client'
+  grep -Fq "[reconcile] WARNING: $CSR_ERASURE_ROLE is not yet granted to service account $CSR_AUDIENCE_ACCOUNT by the operator step" "$log" \
+    || fail "the first reconciliation did not report $CSR_ERASURE_ROLE for $CSR_AUDIENCE_ACCOUNT"
   # Forms' role of core's service account waits for forms: not created, said so.
   grep -Fq "[reconcile] WARNING: client $CSR_CLIENT does not exist in realm $V2_REALM; skipped its service roles" "$log" \
     || fail 'the first reconciliation did not skip the forms service roles of the missing forms client'
@@ -605,6 +615,7 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] WARNING: $CSR_TRACKING_ROLE is not yet granted to service account $CSR_AUDIENCE_ACCOUNT by the operator step"
     "[reconcile] client role $CSR_CONSENT_AUDIENCE_ROLE of core: unchanged"
     "[reconcile] WARNING: $CSR_CONSENT_AUDIENCE_ROLE is not yet granted to service account $CSR_AUDIENCE_ACCOUNT by the operator step"
+    "[reconcile] WARNING: $CSR_ERASURE_ROLE is not yet granted to service account $CSR_AUDIENCE_ACCOUNT by the operator step"
     "[reconcile] client role $CSR_MEMBERS_ROLE of core: unchanged"
     "[reconcile] client $CSR_SKYMAIL_CLIENT: service account only, verified (standardFlowEnabled implicitFlowEnabled directAccessGrantsEnabled false)"
     "[reconcile] role scope of $CSR_SKYMAIL_CLIENT: unchanged (core/$CSR_MEMBERS_ROLE is mapped)"
@@ -729,7 +740,8 @@ stage_core_service_roles_granted_by_operator() {
   before=$(csr_newest_event)
   output=$(csr_operator -e KEYCLOAK_RECONCILE_CHECK=true) || { printf '%s\n' "$output" >&2; fail 'the dry run failed'; }
   operator_lines=('Core service roles are checked; nothing was written.'
-    '[reconcile] check: 48 change(s) pending; nothing was written'
+    '[reconcile] check: 51 change(s) pending; nothing was written'
+    "[reconcile] would grant $CSR_ERASURE_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
     "[reconcile] would grant $CSR_AUDIENCE_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
     "[reconcile] would record the grant of $CSR_AUDIENCE_ROLE ($CSR_ATTRIBUTE=<now> $CSR_AUDIENCE_ACCOUNT)"
     "[reconcile] would grant $CSR_TRACKING_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
@@ -808,7 +820,8 @@ stage_core_service_roles_granted_by_operator() {
   CURRENT_STAGE='core service roles: granted by the operator step, other holders reported and kept'
   output=$(csr_operator) || { printf '%s\n' "$output" >&2; fail 'the service-roles operator step failed'; }
   operator_lines=('Core service roles are reconciled.'
-    '[reconcile] applied 48 change(s)'
+    '[reconcile] applied 51 change(s)'
+    "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ERASURE_ROLE granted"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ADMIN_HAND unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: view-clients granted"
     "[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_CORE_ADMIN_ROLE granted"
@@ -861,15 +874,15 @@ stage_core_service_roles_granted_by_operator() {
   # realm-management records.
   [[ $(csr_client_updates_since "$before") == "$(jq -cn --arg f "clients/$forms_uuid" --arg s "clients/$audience_uuid" --arg c "clients/$core_uuid" '[$f, $s, $c] | sort')" ]] \
     || fail "the operator step updated another client than forms, $CSR_AUDIENCE_CLIENT and core: $(csr_client_updates_since "$before")"
-  [[ $(csr_account_roles) == '["consent:record","media:attach","ticket:forms","url:create","url:forms","users:read"]' ]] \
-    || fail "$CSR_ACCOUNT does not hold exactly the five core service roles and the hand-made url:create: $(csr_account_roles)"
+  [[ $(csr_account_roles) == '["account-erasures:read","consent:record","media:attach","ticket:forms","url:create","url:forms","users:read"]' ]] \
+    || fail "$CSR_ACCOUNT does not hold exactly the expected core service roles and the hand-made url:create: $(csr_account_roles)"
   markers=$(csr_markers)
   for role in "${CSR_ROLES[@]}"; do
     grep -Eq "^$role=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z $(csr_record_accounts "$role")\$" <<<"$markers" \
       || fail "the grant record of $role is not '<UTC time> $(csr_record_accounts "$role")': $markers"
   done
-  [[ $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core) == "[\"$CSR_AUDIENCE_ROLE\",\"$CSR_TRACKING_ROLE\",\"$CSR_CONSENT_AUDIENCE_ROLE\",\"$CSR_MEMBERS_ROLE\"]" ]] \
-    || fail "$CSR_AUDIENCE_ACCOUNT does not hold exactly $CSR_AUDIENCE_ROLE, $CSR_TRACKING_ROLE, $CSR_CONSENT_AUDIENCE_ROLE and $CSR_MEMBERS_ROLE: $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core)"
+  [[ $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core) == "[\"$CSR_ERASURE_ROLE\",\"$CSR_AUDIENCE_ROLE\",\"$CSR_TRACKING_ROLE\",\"$CSR_CONSENT_AUDIENCE_ROLE\",\"$CSR_MEMBERS_ROLE\"]" ]] \
+    || fail "$CSR_AUDIENCE_ACCOUNT does not hold exactly $CSR_ERASURE_ROLE, $CSR_AUDIENCE_ROLE, $CSR_TRACKING_ROLE, $CSR_CONSENT_AUDIENCE_ROLE and $CSR_MEMBERS_ROLE: $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core)"
   for role in "$CSR_AUDIENCE_ROLE" "$CSR_TRACKING_ROLE" "$CSR_CONSENT_AUDIENCE_ROLE"; do
     [[ $(csr_marker_of core "$role") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $CSR_AUDIENCE_ACCOUNT$ ]] \
       || fail "the grant record of $role is wrong: $(csr_marker_of core "$role")"
@@ -926,7 +939,7 @@ stage_core_service_roles_granted_by_operator() {
   kcadm delete "users/$user_id/role-mappings/clients/$core_uuid" -r "$V2_REALM" -b "$hand_body" >/dev/null
   kcadm delete "groups/$admin_id/role-mappings/clients/$core_uuid" -r "$V2_REALM" -b "$new_body" >/dev/null
   kcadm delete "users/$account_id/role-mappings/clients/$core_uuid" -r "$V2_REALM" -b "$extra_body" >/dev/null
-  [[ $(csr_account_roles) == "$CSR_SORTED" ]] || fail "$CSR_ACCOUNT does not hold exactly the five core service roles"
+  [[ $(csr_account_roles) == "$CSR_SORTED" ]] || fail "$CSR_ACCOUNT does not hold exactly the expected core service roles"
   json_assert "$(kcadm get "roles/$CSR_WITHDRAW_PARENT/composites/clients/$(lca_client_uuid skynotify)" -r "$V2_REALM" -c)" \
     '[.[].name] == [$r]' "the operator step removed $CSR_WITHDRAW_ROLE from the composite realm/$CSR_WITHDRAW_PARENT" --arg r "$CSR_WITHDRAW_ROLE"
   kcadm delete "roles/$CSR_WITHDRAW_PARENT" -r "$V2_REALM" >/dev/null
@@ -953,10 +966,12 @@ stage_core_service_roles_granted_by_operator() {
   CURRENT_STAGE='core service roles: audience:read in the SkyNotify service token, SkyNotify roles in the core token'
   kcadm create "clients/$(lca_client_uuid "$CSR_AUDIENCE_CLIENT")/client-secret" -r "$V2_REALM" >/dev/null 2>&1
   csr_service_token "$CSR_AUDIENCE_CLIENT"
-  json_assert "$CSR_PAYLOAD" '.azp == $c and ((.resource_access.core.roles // []) | index($r) != null)' \
-    "the $CSR_AUDIENCE_CLIENT service token lacks $CSR_AUDIENCE_ROLE" --arg c "$CSR_AUDIENCE_CLIENT" --arg r "$CSR_AUDIENCE_ROLE"
+  json_assert "$CSR_PAYLOAD" '.azp == $c and .client_id == $c and ((.resource_access.core.roles // []) | index($r) != null)' \
+    "the $CSR_AUDIENCE_CLIENT service token needs matching azp and client_id and $CSR_AUDIENCE_ROLE" --arg c "$CSR_AUDIENCE_CLIENT" --arg r "$CSR_AUDIENCE_ROLE"
   csr_token_has_core_audience || fail "the $CSR_AUDIENCE_CLIENT service token does not carry aud core"
-  [[ $(csr_token_service_roles) == '[]' ]] || fail "the $CSR_AUDIENCE_CLIENT service token carries a forms service role"
+  [[ $(csr_token_service_roles) == "[\"$CSR_ERASURE_ROLE\"]" ]] \
+    || fail "the $CSR_AUDIENCE_CLIENT token must share only $CSR_ERASURE_ROLE with Forms"
+  csr_held_by_service_account_only "$CSR_ERASURE_ROLE" core "$CSR_ERASURE_ACCOUNTS"
   json_assert "$(kcadm get "clients/$core_uuid/roles/$CSR_AUDIENCE_ROLE/users" -r "$V2_REALM" -c)" \
     '[.[].username] == [$a]' "a user other than $CSR_AUDIENCE_ACCOUNT holds $CSR_AUDIENCE_ROLE" --arg a "$CSR_AUDIENCE_ACCOUNT"
   csr_service_token core
@@ -1164,6 +1179,7 @@ stage_core_service_roles_granted_by_operator() {
   operator_lines+=("[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_AUDIENCE_ROLE unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_TRACKING_ROLE unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_CONSENT_AUDIENCE_ROLE unchanged (held)"
+    "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ERASURE_ROLE unchanged (held)"
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: $CSR_MEMBERS_ROLE unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_MEMBERS_ROLE unchanged (held)"
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: skynotify:access unchanged (held)"

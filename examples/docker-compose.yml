@@ -45,6 +45,8 @@ services:
       KC_HOSTNAME: http://localhost:8080
       KC_HOSTNAME_STRICT: "false"
       KC_HTTP_ENABLED: "true"
+      # The image keeps the management interface (9000) on the container's loopback; published below.
+      KC_HTTP_MANAGEMENT_HOST: "0.0.0.0"
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?set a local admin password}
       KC_DB: postgres

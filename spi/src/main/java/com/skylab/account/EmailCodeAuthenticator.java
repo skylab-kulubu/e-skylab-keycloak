@@ -344,6 +344,11 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
         String signUpAddress = match instanceof LoginIdentifiers.Nobody && EmailCodeSignUp.isOn(context)
                 && PersonalEmailVerification.isValidAddress(session, identifier)
                 ? PersonalEmailProof.normalise(identifier) : null;
+        // Keycloak 26.8.3 refuses a domain that is not ASCII, so a Unicode look-alike of the club's
+        // domain is no sign-up address (nothing is mailed); it is still recorded as the club's.
+        boolean clubLookAlike = signUpAddress == null && match instanceof LoginIdentifiers.Nobody
+                && EmailCodeSignUp.isOn(context) && PersonalEmailVerification.isValidOnceAscii(session, identifier)
+                && ClubEmail.isClubDomain(identifier);
         LoginCodes codes = new LoginCodes(session.singleUseObjects());
         String previousHandle = authSession.getAuthNote(HANDLE_NOTE);
 
@@ -364,7 +369,7 @@ public final class EmailCodeAuthenticator implements AuthenticationFlowCallback 
             // and the code that is never mailed are the ones anybody else gets.
             failure(context, user, WRONG_CODE_CEILING, RATE_LIMITED_ERROR);
             mailable = false;
-        } else if (signUpAddress != null && ClubEmail.isClubDomain(signUpAddress)) {
+        } else if (clubLookAlike || (signUpAddress != null && ClubEmail.isClubDomain(signUpAddress))) {
             // ADR 0100: a sign-up code to the club's domain would
             // land in the club's shared mailbox. Nothing is mailed; the page is the one anybody gets.
             signUpFailure(context, CLUB_DOMAIN, Errors.INVALID_REGISTRATION);

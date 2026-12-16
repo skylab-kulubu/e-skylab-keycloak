@@ -5,9 +5,9 @@
 #
 # Keycloak 26.8.2's Admin REST API takes only a token with the client scope kc-admin-api (its Admin API
 # audience and scope name); the upgrade gives the scope to admin-cli and security-admin-console only.
-# The realms here are made on 26.8.2, so config/bootstrap-reconciler.sh and the first reconciliation
+# The realms here are made on 26.8.3, so config/bootstrap-reconciler.sh and the first reconciliation
 # already gave it to the callers. This stage puts the realm back in the shape a 26.7.4 realm has right
-# after the upgrade and walks the release's path (docs/keycloak-26.8.2-upgrade.md):
+# after the upgrade and walks the release's path (docs/keycloak-26.8-upgrade.md):
 #   - the reconciler identity, account-center-config, without the scope: the full reconciliation stops
 #     at its first read and names the operator step KEYCLOAK_RECONCILE_ONLY=admin-api; core's own
 #     client credentials token gets 401 from Admin REST;
@@ -49,7 +49,7 @@ aa_core_admin_status() {
 }
 
 stage_admin_api_audience_after_upgrade() {
-  CURRENT_STAGE='Admin API audience: the admin-api operator step after a 26.7.4 -> 26.8.2 upgrade'
+  CURRENT_STAGE='Admin API audience: the admin-api operator step after a 26.7.4 -> 26.8.3 upgrade'
   local scope_id client uuid output before log="$TEST_STATE_DIR/admin-api-identity-refused.log"
   local -a would=()
   local -A uuids=()

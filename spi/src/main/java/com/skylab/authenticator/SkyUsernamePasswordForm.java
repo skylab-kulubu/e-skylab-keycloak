@@ -132,7 +132,6 @@ public class SkyUsernamePasswordForm extends UsernamePasswordForm {
      * own lookup, so the page, the event and the brute-force note look like a typo's.
      */
     boolean refuseAsUnknown(AuthenticationFlowContext context, String identifier) {
-        context.clearUser();
         context.getEvent().detail(Details.USERNAME, identifier);
         context.getAuthenticationSession().setAuthNote(ATTEMPTED_USERNAME, identifier);
         testInvalidUser(context, null);

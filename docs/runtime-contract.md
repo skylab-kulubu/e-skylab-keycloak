@@ -2,13 +2,16 @@
 
 README'nin ayrıntı belgelerinden biri; özet ve belge listesi: [README](../README.md).
 
-- Keycloak `26.8.2`, etiket ve digest birlikte sabitlenmiş tek bir imaj
+- Keycloak `26.8.3`, etiket ve digest birlikte sabitlenmiş tek bir imaj
   referansı olarak kullanılır.
 - Keycloak ve iki sağlayıcı derlemesi Java 21 kullanır.
 - Maven, Node.js, PostgreSQL ve RabbitMQ derleme/test imajları digest ile
   sabitlenmiştir.
 - `kc.sh build` ile PostgreSQL için optimize edilmiş bir Keycloak imajı
   üretilir.
+- Yönetim arayüzü (port 9000: `/health`, `/metrics`; parolasız) yalnız konteynerin
+  `127.0.0.1`'inde dinler (`KC_HTTP_MANAGEMENT_HOST=127.0.0.1`); okuyanlar konteynerin
+  içinden okur. Portu makineye açan yerel ve test compose dosyaları onu `0.0.0.0` yapar.
 - `/opt/keycloak/providers` altında tam olarak bir SKY LAB SPI (`1.31.0`),
   kaynaktan derlenen bir SKY LAB giriş teması (`2.0.1`) ve bir RabbitMQ olay
   sağlayıcısı (`3.6.1`; yalnız olay kataloğu, kişisel verisiz gövde, CloudEvents ikili kip, Keycloak işleminde giden kutusu (`SKY_EVENT_OUTBOX`, sağlayıcının Liquibase değişiklik seti; yazım başarısızsa istek 5xx ile biter ve değişiklik geri alınır) ve publisher confirms'lu arka plan aktarıcısı, giden kutusu metrikleri `/metrics`'te, PEM CA ve sunucu adı doğrulamalı TLS:

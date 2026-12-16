@@ -127,6 +127,10 @@ final class PasskeyFixture {
             credentials.replaceAll(existing -> existing.getId().equals(updated.getId()) ? updated : existing);
             return null;
         }).when(credentialManager).updateStoredCredential(any(CredentialModel.class));
+        // Keycloak 26.8.3 advances a passkey's counter with the compare-and-replace update; its default
+        // implementation reads the stored credential back and calls the update above.
+        when(credentialManager.updateStoredCredential(any(CredentialModel.class), any(CredentialModel.class)))
+                .thenCallRealMethod();
         when(credentialManager.isValid(any(CredentialInput.class)))
                 .thenAnswer(invocation -> provider.isValid(realm, user, invocation.getArgument(0)));
 

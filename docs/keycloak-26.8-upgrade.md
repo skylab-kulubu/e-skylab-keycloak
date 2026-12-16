@@ -113,8 +113,10 @@ geri alması bu yayında geri dönüş değildir.
 - **İstenen kimlik doğrulama düzeyi** (26.8.3): `acr` istenen istemcide düzey artık her akışta
   uygulanır; koşulu olmayan bir akışta etkin giriş en az düzey 1'e ulaşır ve `acr` bunu söyler.
   İstemcilerimiz zorunlu `acr` istemez.
-- **E-posta adresleri** (26.8.3): realm'de "Allow UTF-8" kapalıyken ASCII dışı alan adı reddedilir.
-  Adreslerimiz ASCII.
+- **E-posta adresleri** (26.8.3): realm'in SMTP ayarı varken ve "Allow UTF-8" kapalıyken Keycloak'ın
+  e-posta doğrulayıcısı ASCII dışı alan adını reddeder. Üniversite ve kulüp alan adlarının Unicode
+  benzerleri (tam genişlik harf, ideografik nokta) böylece hiç saklanmaz ve posta almaz; SPI onlara yine
+  o alan adının cevabını verir (`email_school_domain`, `email_club_domain`, kayıtta `club_domain` olayı).
 - **`jboss-logging` olay satırları** (26.8.3): değerlerdeki ters bölü `\\` olarak yazılır. Bu depoda
   bu satırları ayrıştıran kod yok.
 - **IdP gizli anahtarı** (26.8.1): `clientId`, `tokenUrl`, `tenantId` gibi alanları değiştiren güncelleme

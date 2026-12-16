@@ -86,7 +86,14 @@ public final class EmailResource {
             boolean makePrimary = parsed.has("makePrimary") && parsed.requireBoolean("makePrimary");
 
             UserModel user = caller.user();
-            if (!isValidAddress(request.session(), address) || isOwnAddress(user, address)) {
+            if (!isValidAddress(request.session(), address)) {
+                // A Unicode look-alike of the university's or the club's domain (Keycloak 26.8.3
+                // refuses a domain that is not ASCII) keeps that domain's answer.
+                Problem lookAlike = PersonalEmailVerification.isValidOnceAscii(request.session(), address)
+                        ? domainProblem(address) : null;
+                throw (lookAlike != null ? lookAlike : Problems.invalidRequest("address")).exception();
+            }
+            if (isOwnAddress(user, address)) {
                 throw Problems.invalidRequest("address").exception();
             }
             Problem refused = domainProblem(address);

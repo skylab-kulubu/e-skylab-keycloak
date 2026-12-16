@@ -72,6 +72,16 @@ grep -Fqx 'COPY --from=theme --chown=keycloak:keycloak /build/theme/dist_welcome
   || fail 'optimized image does not install the source-built landing page theme (e-skylab-welcome)'
 grep -Fqx 'ENV KC_SPI_THEME__WELCOME_THEME=e-skylab-welcome' "$KEYCLOAK_DIR/Dockerfile" \
   || fail 'the image does not select the landing page theme for / (it would redirect to the Admin Console)'
+# The password-less management interface (9000) listens only on the container's loopback; a compose file
+# that publishes the port opens it to the container's interfaces itself.
+grep -Fqx 'ENV KC_HTTP_MANAGEMENT_HOST=127.0.0.1' "$KEYCLOAK_DIR/Dockerfile" \
+  || fail 'the image does not keep the management interface on the container loopback (KC_HTTP_MANAGEMENT_HOST)'
+for compose_file in docker-compose.yml examples/docker-compose.yml tests/docker-compose.integration.yml; do
+  if grep -Eq ':9000"$' "$KEYCLOAK_DIR/$compose_file"; then
+    grep -Fqx '      KC_HTTP_MANAGEMENT_HOST: "0.0.0.0"' "$KEYCLOAK_DIR/$compose_file" \
+      || fail "$compose_file publishes the management port but leaves it on the container loopback"
+  fi
+done
 
 # The common-password denylist of the realm's passwordBlacklist policy (password-blacklists/README.md).
 # Keycloak lower-cases the list and the password; every entry is at least the policy's length(8).

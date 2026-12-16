@@ -246,7 +246,8 @@ geçemediği bir `CHECK` kısıtı ekleyip kullanıcı güncellemesinin ve grup 
 Sağlayıcı sayılarını Keycloak'ın kendi metriklerine verir (Micrometer, Keycloak'ın
 genel kaydı; imajda `KC_METRICS_ENABLED=true`). Yönetim arayüzündedir:
 `http://127.0.0.1:9000/metrics`, konteynerin içinden; yönetim portu Traefik'e
-bağlı değildir, dışarıdan okunmaz. Etiketler sabit sözcüklerdir: olay, routing
+bağlı değildir ve imajda yalnız konteynerin 127.0.0.1'inde dinler
+(`KC_HTTP_MANAGEMENT_HOST=127.0.0.1`): ortak Docker ağından da okunmaz. Etiketler sabit sözcüklerdir: olay, routing
 key, realm ya da kişi yoktur. Sayaçlar düğüm başınadır, Keycloak yeniden
 başlayınca 0'dan başlar (Prometheus sayacı; artış `increase()` ile okunur).
 

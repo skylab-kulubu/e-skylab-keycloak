@@ -78,6 +78,13 @@ COPY --chown=keycloak:keycloak --chmod=0555 config /opt/keycloak/config
 # / shows the e-SKY LAB landing page instead of redirecting to the Admin Console (a run-time option).
 ENV KC_SPI_THEME__WELCOME_THEME=e-skylab-welcome
 
+# The management interface (port 9000: /health, /metrics) has no password, so it listens only on the
+# container's loopback: whoever reads it (release tools, the RabbitMQ watch, restore drills) reads
+# 127.0.0.1:9000 from inside the container, and nothing on a shared Docker network reaches it. A run-time
+# option (http-management-host, inherited from http-host when unset). Compose files that publish the
+# port for local runs and tests set KC_HTTP_MANAGEMENT_HOST=0.0.0.0.
+ENV KC_HTTP_MANAGEMENT_HOST=127.0.0.1
+
 # The realm's passwordBlacklist policy (config/account-center-realm-security.json) reads this list;
 # password-blacklists/README.md has its sources. Outside data/, so a volume there cannot hide it.
 # Keycloak rejects a realm policy that names a missing list, and an image without the list cannot

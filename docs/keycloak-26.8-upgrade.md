@@ -49,6 +49,14 @@ Kaynaklar: Keycloak'ın
   API çağıranlara varsayılan istemci kapsamı olarak verir (`account-center-config`, `core`,
   `skynotify-backend`, `secret-rotator`); ayrıntı: [reconciler.md](reconciler.md#uzlaştırıcının-kimliği).
   `config/bootstrap-reconciler.sh` kapsamı uzlaştırıcı kimliğine de verir.
+- **Yönetim arayüzü yalnız konteynerin içinde:** parolasız `/health` ve `/metrics` (port 9000) imajda
+  `KC_HTTP_MANAGEMENT_HOST=127.0.0.1` ile yalnız konteynerin loopback adresinde dinler; okuyan her araç
+  (yayın araçları, RabbitMQ bekçisi, geri yükleme provası) zaten konteynerin içinden `127.0.0.1:9000`'i
+  okur. Seçenek `http-management-host`, çalışma zamanı seçeneği; verilmezse `http-host`'tan (0.0.0.0)
+  gelir. Portu makineye açan `docker-compose.yml`, `examples/docker-compose.yml` ve
+  `tests/docker-compose.integration.yml` onu `0.0.0.0` yapar (yalnız yerel ve test);
+  `tests/check-version-consistency.sh` ikisini de denetler. İmajda HEALTHCHECK yok; Swarm da Keycloak'ın
+  sağlığını ağdan sormaz.
 - Uzlaştırıcı oturumu (`config/ReconcileSession.java`) kcadm 26.8'de de açılır: yönetici CLI'ın
   kaynaklarında 26.7.4 → 26.8.2 arasında yalnız özel truststore'un self-signed kabulü ve yapılandırma
   dosyasının her yazımda 0600 yapılması değişti; oturumun dokunduğu sınıflar aynı. 26.8.2 → 26.8.3

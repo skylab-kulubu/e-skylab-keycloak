@@ -1,9 +1,13 @@
 package com.skylab.account;
 
 import com.skylab.broker.SkyMicrosoftIdentityProvider;
+import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
 import org.keycloak.authentication.AuthenticationFlowContext;
+import org.keycloak.authentication.AuthenticationFlowError;
+import org.keycloak.authentication.AuthenticationFlowException;
+import org.keycloak.authentication.FlowStatus;
 import org.keycloak.authentication.Authenticator;
 import org.keycloak.authentication.AuthenticatorUtil;
 import org.keycloak.authentication.AuthenticationProcessor;
@@ -18,12 +22,15 @@ import org.keycloak.authentication.authenticators.util.AuthenticatorUtils;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
 import org.keycloak.broker.provider.IdpLinkAction;
 import org.keycloak.common.util.Time;
+import org.keycloak.events.Details;
 import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.FederatedIdentityModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.ModelDuplicateException;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
+import org.keycloak.models.utils.KeycloakModelUtils;
+import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.services.resources.IdentityBrokerService;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
@@ -58,6 +65,9 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         SerializedBrokeredIdentityContext broker = broker(context);
         AuthenticationSessionModel auth = context.getAuthenticationSession();
         String stage = auth.getAuthNote(BrokerLinkState.STAGE);
+        // An error carried over a restart of the flow (BrokerLinkState.restart) is shown once.
+        String error = auth.getAuthNote(BrokerLinkState.ERROR);
+        if (error != null) auth.removeAuthNote(BrokerLinkState.ERROR);
         if ("new-account".equals(stage)) {
             auth.removeAuthNote(BrokerLinkState.STAGE);
             context.success();
@@ -79,7 +89,7 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         } else if ("otp".equals(stage)) {
             otp(context, false);
         } else {
-            page(context, stage, null);
+            page(context, stage, error);
         }
     }
 
@@ -90,6 +100,11 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         String action = form.getFirst(ACTION);
         if ("new-account".equals(action)) {
             // This is the only route that can abandon an unsuccessful link and create an account.
+            if (context.getUser() != null) {
+                // A factor already selected an existing person: only a new start drops them.
+                BrokerLinkState.restart(context, "new-account", null, null);
+                return;
+            }
             BrokerLinkState.clear(context);
             context.success();
             return;
@@ -100,14 +115,18 @@ public final class SkyExistingAccountPrompt implements Authenticator {
             return;
         }
         if ("existing".equals(action) || "change".equals(action)) {
+            // Only suggest the school address Microsoft has just proved. Do not expose the
+            // candidate's username, profile or primary, and do not treat the suggestion as proof.
+            String suggestion = "existing".equals(action) && schoolCandidate(context) != null
+                    ? BrokerLinkState.normal(broker.getFirstAttribute("schoolEmail")) : null;
+            if (context.getUser() != null) {
+                // A factor already selected a person: only a new start drops them.
+                BrokerLinkState.restart(context, "identifier", suggestion, null);
+                return;
+            }
             BrokerLinkState.clear(context);
             auth.setAuthNote(BrokerLinkState.STAGE, "identifier");
-            if ("existing".equals(action) && schoolCandidate(context) != null) {
-                // Only suggest the school address Microsoft has just proved. Do not expose the
-                // candidate's username, profile or primary, and do not treat the suggestion as proof.
-                auth.setAuthNote(BrokerLinkState.IDENTIFIER,
-                        BrokerLinkState.normal(broker(context).getFirstAttribute("schoolEmail")));
-            }
+            if (suggestion != null) auth.setAuthNote(BrokerLinkState.IDENTIFIER, suggestion);
             page(context, "identifier", null);
             return;
         }
@@ -169,10 +188,15 @@ public final class SkyExistingAccountPrompt implements Authenticator {
             return;
         }
         AuthenticationSessionModel auth = context.getAuthenticationSession();
+        if (context.getUser() != null) {
+            // A person proven earlier stays selected until a new start (Keycloak 26.8.3): a new
+            // identifier begins there, never on top of them.
+            BrokerLinkState.restart(context, "identifier", identifier, "try_again");
+            return;
+        }
         BrokerLinkProofs proofs = new BrokerLinkProofs(context.getSession().singleUseObjects());
         proofs.discardCode(auth.getAuthNote(BrokerLinkState.CODE));
         proofs.discardProof(auth.getAuthNote(BrokerLinkState.PROOF));
-        context.clearUser();
         auth.removeAuthNote(AuthenticationProcessor.AUTHN_CREDENTIALS);
         auth.removeAuthNote(AbstractUsernameFormAuthenticator.USER_SET_BEFORE_USERNAME_PASSWORD_AUTH);
         auth.removeAuthNote(org.keycloak.services.managers.AuthenticationManager.PASSWORD_VALIDATED);
@@ -280,7 +304,11 @@ public final class SkyExistingAccountPrompt implements Authenticator {
     private void firstFactor(AuthenticationFlowContext context, String method) {
         UserModel selected = target(context);
         if (selected == null || context.getUser() == null || !selected.getId().equals(context.getUser().getId())) {
-            context.clearUser();
+            if (context.getUser() != null) {
+                BrokerLinkState.restart(context, "identifier",
+                        context.getAuthenticationSession().getAuthNote(BrokerLinkState.IDENTIFIER), "try_again");
+                return;
+            }
             page(context, "identifier", "try_again");
             return;
         }
@@ -321,9 +349,7 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         if ("email_code".equals(auth.getAuthNote(BrokerLinkState.METHOD))) {
             LoginCodeFailureCounter.Guard persistent = failures.lock(context.getSession(), context.getRealm(), selected.getId());
             if (persistent == null || persistent.blocked()) {
-                context.clearUser();
-                auth.setAuthNote(BrokerLinkState.STAGE, "identifier");
-                page(context, "identifier", "try_again");
+                BrokerLinkState.restart(context, "identifier", auth.getAuthNote(BrokerLinkState.IDENTIFIER), "try_again");
                 return;
             }
         }
@@ -385,42 +411,88 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         return new IdpUsernamePasswordForm(context.getSession()) {
             @Override
             protected boolean validateForm(AuthenticationFlowContext current, MultivaluedMap<String, String> data) {
+                AuthenticationSessionModel auth = current.getAuthenticationSession();
                 UserModel selected = target(current);
                 if (selected == null) {
-                    current.clearUser();
-                    current.getAuthenticationSession().removeAuthNote(AbstractIdpAuthenticator.EXISTING_USER_INFO);
-                } else setCandidate(current.getAuthenticationSession(), selected);
-                // The native form's default re-lookup only understands email/username, not a
-                // proven personalEmail alias. Pin the already resolved target for native password
-                // validation; a missing target still runs native dummy hashing and generic error.
-                current.getAuthenticationSession().setAuthNote(USER_SET_BEFORE_USERNAME_PASSWORD_AUTH, "true");
-                return super.validateForm(current, data);
+                    // Nobody to check: the native form's unknown-user answer (dummy hash, generic error).
+                    auth.removeAuthNote(AbstractIdpAuthenticator.EXISTING_USER_INFO);
+                    auth.setAuthNote(USER_SET_BEFORE_USERNAME_PASSWORD_AUTH, "true");
+                    return super.validateForm(current, data);
+                }
+                setCandidate(auth, selected);
+                // The native form's lookup understands the username and e-mail, not a proven
+                // personalEmail alias, and Keycloak (26.8.3) selects a person only once their
+                // password is right, never clearing them again. So the native form checks the
+                // already resolved target by its username: a wrong password selects nobody, and
+                // brute force, dummy hashing and the errors stay Keycloak's. The page and the
+                // attempted username keep only the person's own input.
+                auth.removeAuthNote(USER_SET_BEFORE_USERNAME_PASSWORD_AUTH);
+                String identifier = BrokerLinkState.text(auth.getAuthNote(BrokerLinkState.IDENTIFIER));
+                String rememberMe = auth.getAuthNote(Details.REMEMBER_ME);
+                MultivaluedMap<String, String> pinned = new MultivaluedHashMap<>(data);
+                pinned.putSingle(AuthenticationManager.FORM_USERNAME, selected.getUsername());
+                pinned.remove("rememberMe");
+                boolean valid;
+                try {
+                    valid = super.validateForm(current, pinned);
+                } finally {
+                    auth.setAuthNote(ATTEMPTED_USERNAME, identifier);
+                    // This page has no remember-me choice; the one made before it stays.
+                    if (rememberMe == null) auth.removeAuthNote(Details.REMEMBER_ME);
+                    else auth.setAuthNote(Details.REMEMBER_ME, rememberMe);
+                }
+                if (!valid && current.getStatus() == FlowStatus.FAILURE_CHALLENGE
+                        && current.getError() == AuthenticationFlowError.INVALID_CREDENTIALS
+                        && KeycloakModelUtils.findUserByNameOrEmail(current.getSession(), current.getRealm(),
+                        identifier) == null) {
+                    // Keycloak counts a wrong password against the person its attempted username
+                    // names. The person's own input names nobody there, so count it here, once.
+                    failedLogin(current, selected);
+                }
+                return valid;
             }
 
             @Override
             public void authenticate(AuthenticationFlowContext current) {
-                // Until a credential proves the target, passkey discovery stays unidentified and
-                // must not expose that target's registered credential names or canonical username.
-                current.clearUser();
+                // Until a credential proves the target, nobody is selected: passkey discovery stays
+                // unidentified and cannot expose the target's credential names or canonical username.
+                if (current.getUser() != null) {
+                    BrokerLinkState.restart(current, "identifier",
+                            current.getAuthenticationSession().getAuthNote(BrokerLinkState.IDENTIFIER), "try_again");
+                    return;
+                }
                 super.authenticate(current);
             }
 
             @Override
             protected LoginFormsProvider setupForm(AuthenticationFlowContext current, MultivaluedMap<String, String> data,
                                                    Optional<UserModel> existing) {
-                UserModel failedTarget = current.getUser();
-                current.clearUser();
+                // A form is only ever shown with nobody selected (a person is selected only when a
+                // credential proves them), so the form provider cannot expose target credentials.
+                if (current.getUser() != null) {
+                    throw new AuthenticationFlowException(AuthenticationFlowError.USER_CONFLICT);
+                }
+                // The stock form fills the canonical username, and the native lookup wrote it to the
+                // attempted username. Only the person's own input is echoed, before the page renders.
+                String identifier = BrokerLinkState.text(current.getAuthenticationSession()
+                        .getAuthNote(BrokerLinkState.IDENTIFIER));
+                current.getAuthenticationSession().setAuthNote(ATTEMPTED_USERNAME, identifier);
                 LoginFormsProvider form = super.setupForm(current, data, Optional.empty());
-                // The stock form fills the canonical username. Only echo the person's own input.
-                data.putSingle("username", BrokerLinkState.text(current.getAuthenticationSession()
-                        .getAuthNote(BrokerLinkState.IDENTIFIER)));
-                // The form provider captured a null user, so it cannot expose target credentials.
-                // Restore only the selected target in the flow context for native logFailure/BF.
-                if (failedTarget != null && failedTarget.getId().equals(current.getAuthenticationSession()
-                        .getAuthNote(BrokerLinkState.TARGET))) current.setUser(failedTarget);
+                data.putSingle("username", identifier);
                 return form.setFormData(data);
             }
         };
+    }
+
+    /** What Keycloak's flow does for the person a wrong password names: its brute-force protector. */
+    private static void failedLogin(AuthenticationFlowContext context, UserModel user) {
+        RealmModel realm = context.getRealm();
+        if (!realm.isBruteForceProtected()) return;
+        KeycloakSession session = context.getSession();
+        String category = org.keycloak.services.managers.AuthenticationManager.getAuthenticationCategory(
+                session, context.getExecution().getAuthenticator());
+        context.getProtector().failedLogin(realm, user, context.getConnection(),
+                session.getContext().getHttpRequest().getUri(), category == null ? null : java.util.Set.of(category));
     }
 
     /** Native credential/OTP validation stays native; only completion is held for the next factor. */

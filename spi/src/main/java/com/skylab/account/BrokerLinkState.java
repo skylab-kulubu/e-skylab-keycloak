@@ -1,6 +1,7 @@
 package com.skylab.account;
 
 import org.keycloak.authentication.AuthenticationFlowContext;
+import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.AuthenticationProcessor;
 import org.keycloak.authentication.authenticators.broker.AbstractIdpAuthenticator;
 import org.keycloak.authentication.authenticators.broker.util.SerializedBrokeredIdentityContext;
@@ -36,6 +37,8 @@ final class BrokerLinkState {
     static final String PROOF = PREFIX + "proof";
     static final String REQUIRED = PREFIX + "required";
     static final String ORIGINAL_EMAIL = PREFIX + "original-email";
+    /** An error the page shows once after a restart of the flow ({@link #restart}). */
+    static final String ERROR = PREFIX + "error";
 
     private BrokerLinkState() { }
 
@@ -99,7 +102,7 @@ final class BrokerLinkState {
         proofs.discardCode(auth.getAuthNote(CODE));
         proofs.discardProof(auth.getAuthNote(PROOF));
         for (String note : List.of(STAGE, IDENTIFIER, TARGET, PRIMARY, CODE, SENT, DEADLINE, METHOD, OTP, PROOF,
-                REQUIRED, ORIGINAL_EMAIL)) {
+                REQUIRED, ORIGINAL_EMAIL, ERROR)) {
             auth.removeAuthNote(note);
         }
         auth.removeAuthNote(AbstractIdpAuthenticator.EXISTING_USER_INFO);
@@ -107,7 +110,33 @@ final class BrokerLinkState {
         auth.removeAuthNote(org.keycloak.authentication.authenticators.browser.AbstractUsernameFormAuthenticator
                 .USER_SET_BEFORE_USERNAME_PASSWORD_AUTH);
         auth.removeAuthNote(org.keycloak.services.managers.AuthenticationManager.PASSWORD_VALIDATED);
-        context.clearUser();
+        // The selected person is not cleared here. Since Keycloak 26.8.3 a selected person stays until
+        // the flow starts again (restart); the link path selects nobody before a factor proves them.
+    }
+
+    /**
+     * Starts the first broker login flow again without a selected person, then shows this page at
+     * {@code stage}. Since Keycloak 26.8.3 the person a flow has selected cannot be cleared or
+     * replaced; only a reset of the flow drops them, and the reset removes every auth note. The
+     * broker context, and the stage, identifier and error of this page, are written back after the
+     * reset, as Keycloak's own re-authentication form keeps the broker context. Clears the link
+     * state first. The caller returns at once.
+     */
+    static void restart(AuthenticationFlowContext context, String stage, String identifier, String error) {
+        clear(context);
+        SerializedBrokeredIdentityContext broker = SkyExistingAccountPrompt.broker(context);
+        if (broker == null) {
+            context.failureChallenge(AuthenticationFlowError.IDENTITY_PROVIDER_ERROR, context.form()
+                    .setAttribute("skyExistingAccountStage", "unavailable").createForm(SkyExistingAccountPrompt.TEMPLATE));
+            return;
+        }
+        context.resetFlow(() -> {
+            AuthenticationSessionModel auth = context.getAuthenticationSession();
+            broker.saveToAuthenticationSession(auth, AbstractIdpAuthenticator.BROKERED_CONTEXT_NOTE);
+            auth.setAuthNote(STAGE, stage);
+            if (identifier != null && !identifier.isEmpty()) auth.setAuthNote(IDENTIFIER, identifier);
+            if (error != null) auth.setAuthNote(ERROR, error);
+        });
     }
 
     static BrokerLinkProofs.Proof proof(KeycloakSession session, AuthenticationSessionModel auth) {

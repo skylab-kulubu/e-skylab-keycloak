@@ -55,6 +55,9 @@ class SudoEmailResourceTest {
         when(user.getEmail()).thenReturn("old@example.com");
         when(user.isEmailVerified()).thenReturn(true);
         when(session.singleUseObjects()).thenReturn(store);
+        // Keycloak 26.8.3's e-mail validator asks the realm's e-mail sender whether legacy IDN
+        // conversion is on; none here, as with the default sender.
+        doReturn(null).when(session).getProvider(org.keycloak.email.EmailSenderProvider.class);
         doAnswer(call -> { entries.put(call.getArgument(0), Map.copyOf(call.getArgument(2))); return null; })
                 .when(store).put(anyString(), anyLong(), anyMap());
         when(store.get(anyString())).thenAnswer(call -> entries.get(call.getArgument(0)));

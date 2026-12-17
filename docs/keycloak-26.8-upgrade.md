@@ -47,7 +47,8 @@ Kaynaklar: Keycloak'ın
   adresi ve `scope`'unda `kc-admin-api` olan token'ı kabul eder; Keycloak'ın göçü bu kapsamı yalnız
   `admin-cli` ve `security-admin-console`'a verir. Uzlaştırıcı onu kendi istemci kimliğiyle Admin REST
   API çağıranlara varsayılan istemci kapsamı olarak verir (`account-center-config`, `core`,
-  `skynotify-backend`, `secret-rotator`); ayrıntı: [reconciler.md](reconciler.md#uzlaştırıcının-kimliği).
+  `skynotify-backend`, `secret-rotator`, gece sapma alarmının `sapma-okuyucu`'su); ayrıntı:
+  [reconciler.md](reconciler.md#uzlaştırıcının-kimliği).
   `config/bootstrap-reconciler.sh` kapsamı uzlaştırıcı kimliğine de verir.
 - **Yönetim arayüzü yalnız konteynerin içinde:** parolasız `/health` ve `/metrics` (port 9000) imajda
   `KC_HTTP_MANAGEMENT_HOST=127.0.0.1` ile yalnız konteynerin loopback adresinde dinler; okuyan her araç
@@ -68,7 +69,7 @@ Kaynaklar: Keycloak'ın
   girişin sayaç sıfırlaması aşaması, önceki aşamaların bıraktığı Keycloak kilidini önce temizler.
 - `tests/admin-api-audience.sh` (entegrasyon, roles-noop grubu): realm'i yükseltme sonrası hâline getirir
   (çağıranlarda `kc-admin-api` yok, birinde opsiyonel) ve yayın yolunu sınar: uzlaştırıcı kimliği ilk
-  okumada durur ve `admin-api` adımını söyler, core'un token'ı 401; adımın kuru koşusu beş yazımı adlandırır
+  okumada durur ve `admin-api` adımını söyler, core'un token'ı 401; adımın kuru koşusu altı yazımı adlandırır
   ve yazmaz; gerçek koşu kapsamı verir, core'un token'ı 200; ikinci koşu ve kuru koşusu yazmaz.
 
 ## Production yayın sırası
@@ -84,10 +85,12 @@ Kaynaklar: Keycloak'ın
 3. `/health/ready`, açılış günlüğünde Liquibase göçünün bittiği ve hata olmadığı görülür.
 4. Her realm için (`e-skylab`, `e-skylab-sandbox`) operatör oturumuyla
    `KEYCLOAK_RECONCILE_ONLY=admin-api` (önce `KEYCLOAK_RECONCILE_CHECK=true`). Bu adıma kadar core,
-   SkyNotify, OpenBao döndürücüsü ve uzlaştırıcı kimliği Admin REST API'den 401 alır.
+   SkyNotify, OpenBao döndürücüsü, gece sapma alarmı ve uzlaştırıcı kimliği Admin REST API'den 401
+   alır.
 5. Tam uzlaştırma (kuru koşu, sonra gerçek koşu).
 6. Doğrulama: core'un Admin REST okuması (panelde kişi kartı, son girişler), SkyNotify'ın alıcı
-   çözümü, OpenBao döndürücüsünün Keycloak kalemleri (sonraki gece koşusu ya da kuru koşu).
+   çözümü, OpenBao döndürücüsünün Keycloak kalemleri (sonraki gece koşusu ya da kuru koşu), sapma
+   alarmının sonraki gece koşusu.
 
 ## Geri dönüş
 

@@ -68,8 +68,9 @@ realm'in Admin API adresini, `scope` `kc-admin-api`'yi taşımalıdır (yerleşi
 kapsamı; RFC 9700). Keycloak'ın göçü bu kapsamı yalnız `admin-cli` ve `security-admin-console`'a
 verir. Admin REST API'yi kendi istemci kimliğiyle (client credentials) çağıran istemcilere
 uzlaştırıcı onu varsayılan istemci kapsamı olarak verir (`reconcile_admin_api_audience`,
-`ADMIN_API_CALLER_CLIENTS`): `account-center-config`, `core`, `skynotify-backend` ve OpenBao
-döndürücüsünün `secret-rotator`'ı (realm'de yoksa atlanır). Listede olmayan bir istemci Admin REST
+`ADMIN_API_CALLER_CLIENTS`): `account-center-config`, `core`, `skynotify-backend`, OpenBao
+döndürücüsünün `secret-rotator`'ı ve gece sapma alarmının salt okur istemcisi `sapma-okuyucu`
+(`config/app-assignments-alarm.sh` onunla okur; realm'de yoksa atlanır). Listede olmayan bir istemci Admin REST
 API'den 401 alır. Yükseltmeden sonraki ilk koşuda uzlaştırıcının kendi token'ı da reddedilir; bu
 yüzden adım önce bir kez operatör oturumuyla tek başına koşar (`KEYCLOAK_RECONCILE_ONLY=admin-api`,
 `KEYCLOAK_RECONCILE_KCADM_CONFIG`; `KEYCLOAK_RECONCILE_CHECK=true` ile kuru koşu). Uzlaştırıcı

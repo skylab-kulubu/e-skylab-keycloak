@@ -77,3 +77,25 @@ yüzden adım önce bir kez operatör oturumuyla tek başına koşar (`KEYCLOAK_
 kimliği kurulamazsa ilk okumada bunu söyleyen satırla durur. `config/bootstrap-reconciler.sh`
 kapsamı `account-center-config`'e kendisi de verir. Sandbox realm'inde uzlaştırıcı kimliği
 olmadığından adım her seferinde operatör oturumuyla koşar.
+
+## Kapatılmış istemcilerin artıkları
+
+Production'da artık kullanılmayan bazı istemciler kapatıldı (`enabled=false`), silinmedi. Üzerlerinde
+kalan iki tür kayıt `KEYCLOAK_RECONCILE_ONLY=retired-clients` operatör adımıyla temizlenir
+(`KEYCLOAK_RECONCILE_KCADM_CONFIG`; önce `KEYCLOAK_RECONCILE_CHECK=true` ile kuru koşu, ikinci koşu
+hiçbir şey değiştirmez). Adım yalnız adıyla listelenen kayıtlara dokunur; realm'de olmayan istemciyi
+atlar, bu yüzden iki realm'de de koşabilir.
+
+- **Hedefi olmayan audience eşleyicisi** (`RETIRED_AUDIENCE_MAPPERS`): `cms-example` istemcisindeki
+  `skylab-cms-audience` eşleyicisi `skylab-cms`'i gösteriyor, ama realm'de böyle bir istemci yok (CMS'in
+  beklediği audience `skycms`). Keycloak 26.8 istemcisi olmayan audience'ı token'a koymadığı için eşleyici
+  hiçbir şey eklemiyor; elle eklenmiş, bu depoda hiç olmamış bir kayıt. Adım onu yalnız hâlâ o istemcinin
+  Audience eşleyicisiyse ve `skylab-cms` istemcisi hâlâ yoksa siler; değilse uyarıyla bırakır.
+- **Kapalı servis istemcilerinin yönetici rolleri** (`RETIRED_ADMIN_CLIENTS`): Java döneminden kalan
+  `gateway-skylab` ve `super-skylab` kapalı, ama servis hesapları `realm-management` rolleri taşıyor.
+  Kapalı istemci token alamaz; yeniden açılırsa bu yetkiler de geri gelir. Adım servis hesabına doğrudan
+  verilmiş `realm-management` rollerini kaldırır; istemci, sırrı ve servis hesabı kalır. Açık bir istemciye dokunmaz (onu kullanan bir şey olabilir) ve uyarır. Bir rol hesaba başka yoldan
+  (grup ya da bileşik rol) hâlâ ulaşıyorsa adım sonunda onu uyarıyla adlandırır.
+
+Uzlaştırıcının kimliği bir servis hesabının yönetici rollerini değiştiremediği için adım yalnız operatör
+oturumuyla koşar. Harness: `tests/retired-clients.sh`.

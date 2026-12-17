@@ -20,8 +20,8 @@ import org.keycloak.sessions.AuthenticationSessionModel;
 
 /**
  * {@code sky-stay-signed-in}: "Bu cihazda oturumum açık kalsın mı?" once at the end of every YTÜ
- * login, the counterpart of Microsoft's "Stay signed in?" after a federated sign-in (Yusuf's
- * decision of 2026-10-12), and since eskylab-login-ux 08 at the end of every Login code sign-in
+ * login, the counterpart of Microsoft's "Stay signed in?" after a federated sign-in,
+ * and since eskylab-login-ux 08 at the end of every Login code sign-in
  * ("E-postayla devam et", {@link EmailCodeAuthenticator}), whose pages have no "Beni hatırla" box
  * either (Microsoft asks after an e-mail code too). "Evet, açık kalsın" makes the new Keycloak session a remember-me session
  * (the realm's remember-me idle time and lifespan, a persistent cookie); "Hayır" leaves it an
@@ -44,7 +44,7 @@ import org.keycloak.sessions.AuthenticationSessionModel;
  * <ul>
  *   <li>the realm has remember-me off (Keycloak would refuse such a session);</li>
  *   <li>SkyApp ({@value #SKYAPP_CLIENT_ID}): its sign-in browser only hands the app its own tokens,
- *       as Microsoft shows no "Stay signed in?" in a native app's sign-in (Yusuf, 2026-10-12);</li>
+ *       as Microsoft shows no "Stay signed in?" in a native app's sign-in;</li>
  *   <li>a passive login ({@code prompt=none} forwarded to the identity provider): Keycloak fails a
  *       passive login that meets a required action with {@code interaction_required};</li>
  *   <li>an application-initiated action ({@code kc_action});</li>

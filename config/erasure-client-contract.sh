@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Shared contract of the core-erasure service-account client (account erasure, ADR-0051).
+# Shared contract of the core-erasure service-account client (core orchestrates account erasure:
+# https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md).
 # Sourced by create-erasure-client.sh (operator, creates and assigns) and by
 # reconcile-account-center.sh (steady state, verifies only). Callers provide a `kcadm`
 # function and TARGET_REALM.
@@ -15,7 +16,7 @@
 ERASURE_CLIENT_ID=core-erasure
 ERASURE_SERVICE_ACCOUNT=service-account-core-erasure
 ERASURE_CLIENT_NAME='Core account erasure (service to service)'
-ERASURE_CLIENT_DESCRIPTION='Service account core uses to send Account erasure commands to SkyNotify, CMS and Forms (ADR-0051)'
+ERASURE_CLIENT_DESCRIPTION='Service account core uses to send Account erasure commands to SkyNotify, CMS, Forms and SkyMail (ADR-0051)'
 ERASURE_ROLE_DESCRIPTION='Account erasure command from core through the core-erasure client (ADR-0051)'
 ERASURE_FLAG_FIELDS=enabled,publicClient,bearerOnly,serviceAccountsEnabled,standardFlowEnabled,implicitFlowEnabled,directAccessGrantsEnabled,fullScopeAllowed,clientAuthenticatorType
 ERASURE_FLAG_VALUES=true,false,false,true,false,false,false,false,client-secret
@@ -37,7 +38,7 @@ ERASURE_FLAG_SETTINGS=(
 # Default client scopes, exactly: roles emits resource_access; basic emits sub, which the
 # services' account-access gate reads to check the caller itself (a token without sub gets 401);
 # service_account emits client_id, which SkyNotify's /v1 erasure and withdrawal routes require to
-# equal azp (a service account's token, e-skylab ADR 0101). Keycloak 26 attaches service_account
+# equal azp (a service account's token: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md). Keycloak 26 attaches service_account
 # to every client with a service account and again on every update of the client (Admin Console
 # save, the rotator's secret PUT); here it is required, so a client without it is drift. Its
 # claims (client_id, clientHost, clientAddress) grant nothing. Everything else a new client gets
@@ -47,10 +48,13 @@ ERASURE_DEFAULT_SCOPES=(basic roles service_account)
 
 # One entry per service, same index in every array: the optional client scope core requests,
 # the resource client the service validates as audience and the client role it requires.
-ERASURE_SERVICES=(skynotify cms forms)
-ERASURE_SCOPES=(account-erase-skynotify account-erase-cms account-erase-forms)
-ERASURE_RESOURCE_CLIENTS=(skynotify skycms forms)
-ERASURE_ROLES=(skynotify:account:erase cms:account:erase skyforms:account:erase)
+# SkyMail (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md) is the fourth: skymail-backend's POST /v1/account-erasures requires
+# azp = client_id = core-erasure, aud skymail and skymail:account:erase of skymail. The role is one
+# of SkyMail's, so it is also in the reconciler's SKYMAIL_ROLE_NAMES.
+ERASURE_SERVICES=(skynotify cms forms skymail)
+ERASURE_SCOPES=(account-erase-skynotify account-erase-cms account-erase-forms account-erase-skymail)
+ERASURE_RESOURCE_CLIENTS=(skynotify skycms forms skymail)
+ERASURE_ROLES=(skynotify:account:erase cms:account:erase skyforms:account:erase skymail:account:erase)
 ERASURE_SCOPE_DESCRIPTION='Account erasure command to one service (ADR-0051); requested by core-erasure only'
 # Mapper CSV fields and the expected line per scope (erasure_expected_mapper).
 ERASURE_MAPPER_FIELDS='name,protocolMapper,config(included.client.audience,included.custom.audience,access.token.claim,introspection.token.claim,id.token.claim,userinfo.token.claim)'

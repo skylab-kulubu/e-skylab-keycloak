@@ -23,7 +23,7 @@ import org.keycloak.sessions.AuthenticationSessionModel;
 /**
  * {@code sky-personal-email-offer}: once, at the end of a first YTÜ login that opened an account with
  * the School e-mail as its Primary e-mail, the person may add a Personal e-mail without leaving the
- * sign-in (eskylab-login-ux ticket 21, Yusuf's decision of 2026-10-11; Microsoft's "add security
+ * sign-in (eskylab-login-ux ticket 21; Microsoft's "add security
  * info" and Google's recovery e-mail interstitials). The school mailbox may close after graduation,
  * and "Şifremi unuttum" and club mail reach only the Primary e-mail.
  *

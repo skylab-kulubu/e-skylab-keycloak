@@ -107,6 +107,12 @@
       "roles": ["admin"],
       "display_name_tr": "SkyCloud: yönetici",
       "description_tr": "SkyCloud'da (Nextcloud) yönetici (skycloud admin). core bu rolü sınıflandırmaz: korunan, yönetici sayılır."
+    },
+    {
+      "name": "OPENBAO-ADMIN",
+      "group_path_app": "openbao",
+      "display_name_tr": "OpenBao: sır yöneticisi",
+      "description_tr": "OpenBao'yu yönetir (admin ve pki-admin politikaları). Grup rol taşımaz: OpenBao'nun OIDC rolü admin bu grubu token'daki groups claim'inde yoluyla tanır (bound_claims). Üyelik yalnız SKY LAB yönetim panelinden; küçük tutulur."
     }
   ]
 }

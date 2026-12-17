@@ -1319,7 +1319,7 @@ class EmailCodeAuthenticatorTest {
         assertTrue(mail.alarms.isEmpty());
     }
 
-    // Security review K2 (Yusuf, 2026-10-15): at most so many wrong codes per account a day.
+    // Security review K2: at most so many wrong codes per account a day.
     // Past the ceiling the account gets no new code by mail, the page stays as it is (no account
     // is told apart), and no outstanding code is looked at any more.
 

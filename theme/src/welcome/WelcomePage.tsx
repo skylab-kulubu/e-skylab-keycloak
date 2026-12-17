@@ -8,7 +8,7 @@ import YtuMark from "../login/YtuMark";
  * once at build time to static HTML; it has no state, no script and no form, and it never links to
  * the Admin Console.
  *
- * Copy is functional only (Yusuf, 2026-10-19): headings, the login page's own button labels
+ * Copy is functional only: headings, the login page's own button labels
  * (theme/src/login/i18n.ts: "YTÜ hesabınla devam et", "E-postayla devam et", "Parolanla gir",
  * "Erişim anahtarı ile giriş yap", "Hesabın yok mu? Hesap aç") and one short line each. When those
  * buttons change, this page changes with them.

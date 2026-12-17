@@ -9,7 +9,9 @@ import org.keycloak.authentication.authenticators.resetcred.ResetCredentialChoos
 import org.keycloak.events.Details;
 import org.keycloak.events.Errors;
 import org.keycloak.models.UserModel;
+import org.keycloak.models.utils.FormMessage;
 import org.keycloak.services.managers.AuthenticationManager;
+import org.keycloak.services.messages.Messages;
 
 /**
  * {@code sky-reset-credentials-choose-user}: the first step of the reset-password ("Şifremi
@@ -25,7 +27,7 @@ import org.keycloak.services.managers.AuthenticationManager;
  *       already known from first-broker login, an action token or an SSO cookie): Keycloak's
  *       step, untouched.</li>
  *   <li>A proven School or Personal e-mail of exactly one person: that person is chosen exactly as
- *       Keycloak chooses a person it found, a disabled one cleared exactly as Keycloak clears a
+ *       Keycloak chooses a person it found, a disabled one answered exactly as Keycloak answers a
  *       disabled username.</li>
  *   <li>Input that names two different people by any route: exactly Keycloak's answer to an
  *       unknown username ({@code user_not_found}, nobody chosen), even where Keycloak's own
@@ -45,8 +47,8 @@ import org.keycloak.services.managers.AuthenticationManager;
  *
  * <p>A person whose Primary e-mail is still on the club's domain ({@link ClubPrimaryChange#due}) is
  * mailed nothing on any path (the form, an SSO cookie, an action token): that address is the club's
- * shared mailbox, where a reset link would let every reader of it in. The person is cleared exactly as
- * Keycloak clears a disabled one, so the page still says "e-mail sent". They sign in another way (YTÜ,
+ * shared mailbox, where a reset link would let every reader of it in. The flow ends as Keycloak's reset
+ * step ends for a person it cannot mail, so the page still says "e-mail sent". They sign in another way (YTÜ,
  * passkey, a Login code, which goes to their School or proven Personal e-mail) and the sky-club-primary
  * step moves the Primary e-mail first.
  *
@@ -100,8 +102,10 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
     }
 
     /**
-     * Clears a chosen person whose Primary e-mail is on the club's domain, so the next step mails
-     * nothing and still says "e-mail sent". One event, like a disabled person's: the reason only.
+     * Mails nothing to a chosen person whose Primary e-mail is on the club's domain and still says
+     * "e-mail sent": the flow ends on the login page with that message, as Keycloak's own reset step
+     * ends for a person it cannot mail. A chosen person cannot be cleared within the flow (Keycloak
+     * 26.8.3). One event, like a disabled person's: the reason only.
      */
     private static void withholdFromTheClubMailbox(AuthenticationFlowContext context) {
         UserModel user = context.getUser();
@@ -112,8 +116,7 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
                 .user(user)
                 .detail(Details.REASON, CLUB_DOMAIN_PRIMARY)
                 .error(Errors.INVALID_EMAIL);
-        context.getAuthenticationSession().removeAuthNote(RESET_CREDENTIAL_USER_CHOSEN);
-        context.clearUser();
+        context.forkWithSuccessMessage(new FormMessage(Messages.EMAIL_SENT));
     }
 
     /** What Keycloak's step does for a username it cannot find. */
@@ -122,8 +125,7 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
         context.getEvent().clone()
                 .detail(Details.USERNAME, identifier)
                 .error(Errors.USER_NOT_FOUND);
-        context.clearUser();
-        context.success();
+        nobodyChosen(context);
     }
 
     /** What Keycloak's step does for a person it found. */
@@ -134,10 +136,23 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
                     .detail(Details.USERNAME, identifier)
                     .user(user)
                     .error(Errors.USER_DISABLED);
-            context.clearUser();
-        } else {
-            context.getAuthenticationSession().setAuthNote(RESET_CREDENTIAL_USER_CHOSEN, "true");
-            context.setUser(user);
+            nobodyChosen(context);
+            return;
+        }
+        context.getAuthenticationSession().setAuthNote(RESET_CREDENTIAL_USER_CHOSEN, "true");
+        context.setUser(user);
+        context.success();
+    }
+
+    /**
+     * Keycloak's step when it chooses nobody: the flow continues and the next step says "e-mail
+     * sent". A person chosen before cannot be cleared (Keycloak 26.8.3), so then the flow ends on
+     * the login page with the same message, exactly as in Keycloak's step.
+     */
+    private static void nobodyChosen(AuthenticationFlowContext context) {
+        if (context.getUser() != null) {
+            context.forkWithSuccessMessage(new FormMessage(Messages.EMAIL_SENT));
+            return;
         }
         context.success();
     }

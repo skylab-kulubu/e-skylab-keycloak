@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Idempotent provisioning of inscribed's roles on the Site clients (CMS moves to inscribed,
-# ADR-0056). inscribed (External mode) reads the tenant from azp, the audience skycms and the
+# Idempotent provisioning of inscribed's roles on the Site clients (the CMS is stock inscribed:
+# https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md). inscribed (External mode) reads the tenant from azp, the audience skycms and the
 # capabilities from ONE fixed, flat claim: roles. The old CMS read cms:access from
 # resource_access[azp].roles, a path that changes with the client, so inscribed cannot read it.
 #
@@ -93,7 +93,8 @@ else
   ADMIN_PANEL_CLIENT='admin'
 fi
 DEFAULT_CLIENTS=(frontend-main frontend-arge "$ADMIN_PANEL_CLIENT")
-# The sites whose editor UI opens on cms:access (the event sites since 2026-10-03, ADR-0056 addendum).
+# The sites whose editor UI opens on cms:access (the event sites since 2026-10-03,
+# https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md, addendum).
 SITE_EDITOR_CLIENTS=(frontend-main frontend-arge frontend-artlab frontend-yildizjam frontend-skydays)
 LEGACY_ROLE=cms:access
 ADMIN_ROLE=client:admin

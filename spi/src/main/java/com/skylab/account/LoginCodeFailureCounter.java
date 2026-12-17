@@ -3,7 +3,7 @@ package com.skylab.account;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 
-/** The persistent, account-scoped guard around a Login code comparison (ticket 24). */
+/** The persistent, account-scoped guard around a Login code comparison. */
 interface LoginCodeFailureCounter {
     int LIMIT = 100;
 

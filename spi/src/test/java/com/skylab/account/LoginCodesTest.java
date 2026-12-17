@@ -43,7 +43,7 @@ class LoginCodesTest {
     void issuesASixDigitCodeAndKeepsOnlyASaltedHashOfItForTenMinutes() {
         String code = codes.issue("handle-a", "user-a", "ada@example.com");
 
-        assertEquals(6, LoginCodes.DIGITS, "Yusuf 2026-10-16: six-digit login codes");
+        assertEquals(6, LoginCodes.DIGITS, "six-digit login codes");
         assertTrue(code.matches("^[0-9]{6}$"), "the code must be six digits");
         assertTrue(LoginCodes.CODE.matcher(code).matches());
         assertEquals(10 * 60, LoginCodes.TTL_SECONDS);

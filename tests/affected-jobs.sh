@@ -49,7 +49,7 @@ JOB_ENTRIES=(
   'role-groups tests/role-groups.sh'
   'first-login-and-sign-up tests/ytu-first-login.sh tests/after-sign-up.sh'
   'site-editors tests/site-clients.sh tests/skyapp-cms-editor.sh'
-  'client-scripts tests/login-clients.sh tests/inscribed-cms-roles.sh tests/sandbox-admin-local-client.sh'
+  'client-scripts tests/login-clients.sh tests/inscribed-cms-roles.sh tests/sandbox-admin-local-client.sh tests/sandbox-skyapp-client.sh'
   'master-console-and-dk tests/master-console.sh tests/dk-read-only.sh'
   'integration-group tests/run-integration.sh'
 )

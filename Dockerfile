@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.7.4@sha256:82a77884f3af238beab1e7afd63b5f530e1b5c0590bd7aa60b40a40463e29b2c
+ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
 ARG NODE_IMAGE=node:22.22.1-bookworm-slim@sha256:4f77a690f2f8946ab16fe1e791a3ac0667ae1c3575c3e4d0d4589e9ed5bfaf3d
 
 FROM ${NODE_IMAGE} AS node-runtime
@@ -77,6 +77,13 @@ COPY --chown=keycloak:keycloak --chmod=0555 config /opt/keycloak/config
 
 # / shows the e-SKY LAB landing page instead of redirecting to the Admin Console (a run-time option).
 ENV KC_SPI_THEME__WELCOME_THEME=e-skylab-welcome
+
+# The management interface (port 9000: /health, /metrics) has no password, so it listens only on the
+# container's loopback: whoever reads it (release tools, the RabbitMQ watch, restore drills) reads
+# 127.0.0.1:9000 from inside the container, and nothing on a shared Docker network reaches it. A run-time
+# option (http-management-host, inherited from http-host when unset). Compose files that publish the
+# port for local runs and tests set KC_HTTP_MANAGEMENT_HOST=0.0.0.0.
+ENV KC_HTTP_MANAGEMENT_HOST=127.0.0.1
 
 # The realm's passwordBlacklist policy (config/account-center-realm-security.json) reads this list;
 # password-blacklists/README.md has its sources. Outside data/, so a volume there cannot hide it.

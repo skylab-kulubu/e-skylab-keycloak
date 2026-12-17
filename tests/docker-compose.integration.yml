@@ -71,6 +71,9 @@ services:
       KC_HOSTNAME: http://localhost:18080
       KC_HOSTNAME_STRICT: "false"
       KC_HTTP_ENABLED: "true"
+      # The image keeps the management interface (9000) on the container's loopback; the tests read it
+      # from the host (127.0.0.1:19000), so here it listens on every container interface.
+      KC_HTTP_MANAGEMENT_HOST: "0.0.0.0"
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: integration-admin-password
       KC_DB: postgres

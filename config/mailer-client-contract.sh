@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Shared contract of the keycloak-mailer service-account client (K5, SkyNotify sender).
+# Shared contract of the keycloak-mailer service-account client, Keycloak's SkyNotify sender
+# (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0045-keycloak-system-mail-is-templated-and-sent-by-skymail.md).
 # Sourced by create-mailer-client.sh (operator, creates and assigns) and by
 # reconcile-account-center.sh (steady state, verifies only). Callers provide a `kcadm`
 # function and TARGET_REALM.

@@ -76,6 +76,28 @@ class PersonalEmailVerificationTest {
         assertTrue(PersonalEmailVerification.isValidAddress(session, "ada@example.org"));
     }
 
+    // Keycloak 26.8.3 refuses a domain that is not ASCII where the realm sends mail over SMTP without
+    // "Allow UTF-8" (as ours does); a look-alike is still valid in its ASCII form, so it can keep the
+    // answer of the domain it imitates. A wrong address stays wrong in both forms.
+    @Test
+    void aUnicodeLookAlikeIsRefusedButValidOnceItsDomainIsAscii() {
+        KeycloakSession session = mock(KeycloakSession.class);
+        org.keycloak.models.KeycloakContext context = mock(org.keycloak.models.KeycloakContext.class);
+        RealmModel realm = mock(RealmModel.class);
+        when(session.getContext()).thenReturn(context);
+        when(context.getRealm()).thenReturn(realm);
+        when(realm.getSmtpConfig()).thenReturn(java.util.Map.of("host", "smtp.example.org"));
+        String lookAlike = "x@yildiz\u3002edu\u3002tr";
+        assertFalse(PersonalEmailVerification.isValidAddress(session, lookAlike));
+        assertTrue(PersonalEmailVerification.isValidOnceAscii(session, lookAlike));
+        assertTrue(PersonalEmailVerification.isSchoolDomain(lookAlike));
+        assertTrue(PersonalEmailVerification.isValidOnceAscii(session, "ada@example.org"));
+        assertFalse(PersonalEmailVerification.isValidOnceAscii(session, "not an address@example.org"));
+        assertFalse(PersonalEmailVerification.isValidOnceAscii(session, "\u00e7a@example.org"), "a local part that is not ASCII");
+        assertFalse(PersonalEmailVerification.isValidOnceAscii(session, "no-at-sign"));
+        assertFalse(PersonalEmailVerification.isValidOnceAscii(session, null));
+    }
+
     @Test
     void anAddressThatIsAnotherPersonsUsernameIsTaken() {
         KeycloakSession session = mock(KeycloakSession.class);

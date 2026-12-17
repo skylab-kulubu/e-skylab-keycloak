@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * The CloudEvents 1.0 attributes of a message, in the binary content mode of the CloudEvents AMQP
- * binding (ADR-0071, 2026-12-04 addendum): the body stays the event's data ({@link EventMessages}),
+ * binding (ADR 0071): the body stays the event's data ({@link EventMessages}),
  * {@code datacontenttype} is the AMQP content-type ({@code application/json}) and every other
  * attribute is an application header named {@code cloudEvents_<attribute>}, a string in its
  * canonical form. RabbitMQ 4 hands AMQP 0-9-1 headers to an AMQP 1.0 consumer as

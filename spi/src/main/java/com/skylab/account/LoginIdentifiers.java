@@ -15,7 +15,7 @@ import java.util.Map;
  * password and any one of: the username, the Primary e-mail (Keycloak {@code email}), the
  * School e-mail of a Verified YTÜ account, a proven Personal e-mail (CONTEXT, Primary
  * e-mail: "Either address signs in") or the Club e-mail SkyMail wrote (CONTEXT, Club e-mail;
- * ADR-0100's addendum of 2026-12-03).
+ * ADR 0100).
  *
  * <p>Only proven addresses are identifiers, by the same rules the rest of this extension uses:
  * {@code schoolEmail} counts only while the person has the YTÜ Microsoft link

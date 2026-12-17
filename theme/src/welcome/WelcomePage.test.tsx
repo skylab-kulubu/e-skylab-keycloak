@@ -106,7 +106,7 @@ describe("the e-SKY LAB landing page", () => {
   it("has no explanatory trust paragraphs any more; the KVKK notice stays linked", () => {
     const { container } = render(<WelcomePage />);
 
-    // Functional copy only (Yusuf, 2026-10-19).
+    // Functional copy only.
     for (const removed of ["Okul şifreni yalnız", "Giriş adresi her zaman", "izin ekranı", "değişmez kimlik numarası", "giriş hizmetidir"]) {
       expect(container, removed).not.toHaveTextContent(removed);
     }

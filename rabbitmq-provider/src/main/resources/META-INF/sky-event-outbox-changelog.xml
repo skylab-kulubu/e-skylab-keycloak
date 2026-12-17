@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!--
-  The Keycloak event outbox of keycloak-to-rabbitmq (3.6.0; ADR-0071, deviation 4 closed).
+  The Keycloak event outbox of keycloak-to-rabbitmq (3.6.0; ADR 0071).
   Keycloak applies it at start-up with its own migration, under its database lock, and records it
   in DATABASECHANGELOG_SKY_EVENT_ (JpaUtils.getCustomChangelogTableName("sky-event-outbox")).
   An applied changeSet is never edited: a change is a new changeSet below.

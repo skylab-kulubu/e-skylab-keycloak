@@ -50,7 +50,7 @@ below have recorded evidence and an owner.
   writes. The retired native handoff (the `sky-native-handoff` authenticator,
   its mTLS/HMAC redemption client and the client-specific
   `account-center-browser` flow) is gone; SkyApp opens web pages through
-  `sky-handoff` (ADR-0048, `docs/sky-handoff-api.md`). A realm that still has
+  `sky-handoff` ([ADR 0048](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md), `docs/sky-handoff-api.md`). A realm that still has
   the old flow is migrated by the reconciler: the client binding is removed and
   the flow deleted. Remove the client's `browser` binding **before** the first
   image without the provider starts (for example with `kcadm update

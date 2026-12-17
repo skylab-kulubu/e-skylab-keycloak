@@ -24,8 +24,8 @@ import org.keycloak.sessions.AuthenticationSessionModel;
  * {@code sky-club-primary}: "Birincil e-postanı değiştir". A person whose Primary e-mail is on the
  * club's domain ({@link ClubEmail#isClubDomain}: {@code yildizskylab.com} and its subdomains) gets
  * account mail (reset links, codes, security notices) in the club's shared mailbox, which the whole
- * board reads. No address there becomes a Primary e-mail any more (ADR-0100's addendum of
- * 2026-12-03, decision 7); an account that had one before the rule keeps its value and meets this
+ * board reads. No address there becomes a Primary e-mail any more (ADR 0100);
+ * an account that had one before the rule keeps its value and meets this
  * page at its next sign-in, before every other page, and cannot go on until the Primary e-mail is off
  * the club's domain (Microsoft's "update your security info" interrupt).
  *

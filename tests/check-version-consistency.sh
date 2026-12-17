@@ -4,8 +4,8 @@ set -Eeuo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 KEYCLOAK_DIR=$(cd -- "$SCRIPT_DIR/.." && pwd)
 
-KEYCLOAK_VERSION=26.7.4
-KEYCLOAK_IMAGE="quay.io/keycloak/keycloak:$KEYCLOAK_VERSION@sha256:82a77884f3af238beab1e7afd63b5f530e1b5c0590bd7aa60b40a40463e29b2c"
+KEYCLOAK_VERSION=26.8.3
+KEYCLOAK_IMAGE="quay.io/keycloak/keycloak:$KEYCLOAK_VERSION@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
 MAVEN_IMAGE='maven:3.9.11-eclipse-temurin-21@sha256:6fdc855a6ed81d288ca7ca37ac6ff5e9308b612485c0801d70b25a858c83d237'
 NODE_IMAGE='node:22.22.1-bookworm-slim@sha256:4f77a690f2f8946ab16fe1e791a3ac0667ae1c3575c3e4d0d4589e9ed5bfaf3d'
 POSTGRES_IMAGE='postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94'
@@ -72,6 +72,16 @@ grep -Fqx 'COPY --from=theme --chown=keycloak:keycloak /build/theme/dist_welcome
   || fail 'optimized image does not install the source-built landing page theme (e-skylab-welcome)'
 grep -Fqx 'ENV KC_SPI_THEME__WELCOME_THEME=e-skylab-welcome' "$KEYCLOAK_DIR/Dockerfile" \
   || fail 'the image does not select the landing page theme for / (it would redirect to the Admin Console)'
+# The password-less management interface (9000) listens only on the container's loopback; a compose file
+# that publishes the port opens it to the container's interfaces itself.
+grep -Fqx 'ENV KC_HTTP_MANAGEMENT_HOST=127.0.0.1' "$KEYCLOAK_DIR/Dockerfile" \
+  || fail 'the image does not keep the management interface on the container loopback (KC_HTTP_MANAGEMENT_HOST)'
+for compose_file in docker-compose.yml examples/docker-compose.yml tests/docker-compose.integration.yml; do
+  if grep -Eq ':9000"$' "$KEYCLOAK_DIR/$compose_file"; then
+    grep -Fqx '      KC_HTTP_MANAGEMENT_HOST: "0.0.0.0"' "$KEYCLOAK_DIR/$compose_file" \
+      || fail "$compose_file publishes the management port but leaves it on the container loopback"
+  fi
+done
 
 # The common-password denylist of the realm's passwordBlacklist policy (password-blacklists/README.md).
 # Keycloak lower-cases the list and the password; every entry is at least the policy's length(8).

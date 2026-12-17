@@ -412,8 +412,15 @@ public final class SkyExistingAccountPrompt implements Authenticator {
             @Override
             protected boolean validateForm(AuthenticationFlowContext current, MultivaluedMap<String, String> data) {
                 AuthenticationSessionModel auth = current.getAuthenticationSession();
-                UserModel selected = target(current);
+                UserModel selected = passwordTarget(current);
                 if (selected == null) {
+                    if (current.getUser() != null) {
+                        // The native form would check whoever is selected (USER_SET_BEFORE below), and
+                        // only a credential may select a person here: start again, as authenticate does.
+                        BrokerLinkState.restart(current, "identifier", auth.getAuthNote(BrokerLinkState.IDENTIFIER),
+                                "try_again");
+                        return false;
+                    }
                     // Nobody to check: the native form's unknown-user answer (dummy hash, generic error).
                     auth.removeAuthNote(AbstractIdpAuthenticator.EXISTING_USER_INFO);
                     auth.setAuthNote(USER_SET_BEFORE_USERNAME_PASSWORD_AUTH, "true");
@@ -482,6 +489,23 @@ public final class SkyExistingAccountPrompt implements Authenticator {
                 return form.setFormData(data);
             }
         };
+    }
+
+    /**
+     * The target the native password form checks by username, or nobody. Keycloak's lookup of a
+     * username that contains '@' tries the e-mail first, so a username equal to another person's
+     * Primary e-mail finds that other person: the target is then refused like an unknown input, as the
+     * sign-in form refuses it ({@code SkyUsernamePasswordForm#usernameFindsTheSamePerson}).
+     */
+    UserModel passwordTarget(AuthenticationFlowContext context) {
+        UserModel selected = target(context);
+        return selected != null && usernameFindsTheSamePerson(context, selected) ? selected : null;
+    }
+
+    static boolean usernameFindsTheSamePerson(AuthenticationFlowContext context, UserModel user) {
+        UserModel found = KeycloakModelUtils.findUserByNameOrEmail(context.getSession(), context.getRealm(),
+                user.getUsername());
+        return found != null && found.getId().equals(user.getId());
     }
 
     /** What Keycloak's flow does for the person a wrong password names: its brute-force protector. */

@@ -360,6 +360,44 @@ class SkyResetCredentialChooseUserTest {
         verify(context, never()).success();
     }
 
+    // A person is already chosen (first-broker login, an action token, an SSO cookie) and the input
+    // names another one: "e-mail sent", never an error page that would tell the input is someone's.
+    @Test
+    void anAddressOfAnotherPersonWhileOneIsChosenEndsWithEmailSent() {
+        UserModel ada = person("ada");
+        when(context.getUser()).thenReturn(ada);
+        UserModel bob = person("bob");
+        personal(bob, "bob@gmail.com", STAMP);
+
+        submit("bob@gmail.com");
+
+        assertAnotherThanTheChosenPerson("bob@gmail.com");
+    }
+
+    @Test
+    void aUsernameOfAnotherPersonWhileOneIsChosenEndsWithEmailSent() {
+        UserModel ada = person("ada");
+        when(context.getUser()).thenReturn(ada);
+        UserModel bob = person("bob");
+        when(users.getUserByUsername(realm, "bob")).thenReturn(bob);
+
+        submit("bob");
+
+        assertAnotherThanTheChosenPerson("bob");
+    }
+
+    private void assertAnotherThanTheChosenPerson(String attempted) {
+        verify(authSession).setAuthNote(ATTEMPTED, attempted);
+        verify(authSession, never()).setAuthNote(eq(CHOSEN), anyString());
+        verify(context, never()).setUser(any());
+        verify(context).forkWithSuccessMessage(argThat(m -> Messages.EMAIL_SENT.equals(m.getMessage())));
+        verify(context, never()).clearUser();
+        verify(context, never()).success();
+        assertEquals(1, events.size(), "exactly one event is logged");
+        verify(events.get(0).builder).detail(Details.USERNAME, attempted);
+        verify(events.get(0).builder).error(Errors.DIFFERENT_USER_AUTHENTICATED);
+    }
+
     @Test
     void aDisabledPersonFoundByAddressIsTreatedAsKeycloakTreatsADisabledUsername() {
         UserModel ada = person("ada");

@@ -365,6 +365,61 @@ class SkyExistingAccountPromptTest {
         verify(context, never()).success();
     }
 
+    private void chooseTargetForThePasswordPage() {
+        notes.put(BrokerLinkState.IDENTIFIER, "personal@example.org");
+        notes.put(BrokerLinkState.TARGET, "target");
+        notes.put(BrokerLinkState.PRIMARY, "primary@example.org");
+    }
+
+    @Test
+    void thePasswordPageChecksTheTargetItsOwnUsernameFinds() {
+        chooseTargetForThePasswordPage();
+        when(users.getUserByUsername(realm, "canonical.user")).thenReturn(target);
+
+        assertSame(target, step.passwordTarget(context));
+    }
+
+    @Test
+    void thePasswordPageChecksNobodyWhenTheTargetsUsernameIsAnotherPersonsEmail() {
+        chooseTargetForThePasswordPage();
+        // Keycloak looks a username with '@' up as an e-mail first: it would check the other person.
+        when(target.getUsername()).thenReturn("shared@example.org");
+        UserModel other = mock(UserModel.class);
+        when(other.getId()).thenReturn("other");
+        when(users.getUserByEmail(realm, "shared@example.org")).thenReturn(other);
+        when(users.getUserByUsername(realm, "shared@example.org")).thenReturn(target);
+
+        assertNull(step.passwordTarget(context));
+    }
+
+    @Test
+    void aPasswordPostedWithoutATargetWhileSomebodyIsSelectedStartsAgain() throws Exception {
+        // Somebody is selected without a factor (the passkey field's username) and the target is unknown:
+        // the native form would check whoever is selected, so the flow starts again instead.
+        notes.put(BrokerLinkState.STAGE, "password");
+        notes.put(BrokerLinkState.IDENTIFIER, "nobody@example.org");
+        notes.put(BrokerLinkState.TARGET, "");
+        current.set(target);
+        var password = SkyExistingAccountPrompt.class.getDeclaredMethod("password", AuthenticationFlowContext.class);
+        password.setAccessible(true);
+        Object form = password.invoke(step, context);
+        var validate = org.keycloak.authentication.authenticators.browser.UsernamePasswordForm.class
+                .getDeclaredMethod("validateForm", AuthenticationFlowContext.class, MultivaluedMap.class);
+        validate.setAccessible(true);
+        posted.clear(); posted.putSingle("username", "nobody@example.org"); posted.putSingle("password", "guess");
+
+        assertEquals(false, validate.invoke(form, context, posted));
+
+        verify(context).resetFlow(any(Runnable.class));
+        assertNull(current.get());
+        assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+        assertEquals("nobody@example.org", notes.get(BrokerLinkState.IDENTIFIER));
+        assertEquals("try_again", notes.get(BrokerLinkState.ERROR));
+        assertNull(notes.get(org.keycloak.authentication.authenticators.browser.AbstractUsernameFormAuthenticator
+                .USER_SET_BEFORE_USERNAME_PASSWORD_AUTH));
+        verify(context, never()).success();
+    }
+
     @Test
     void anExplicitChangeOrEscapeClearsPreviouslyRecordedCredentialCategories() {
         notes.put(AuthenticationProcessor.AUTHN_CREDENTIALS, "password,otp");

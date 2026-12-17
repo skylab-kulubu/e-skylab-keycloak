@@ -5829,15 +5829,17 @@ detach_client_scopes() {
 # to admin-cli and security-admin-console only (kcadm with a user, the Admin Console). The clients below
 # call the Admin REST API with their own client-credentials token and ask for no scope, so the scope is
 # one of their default client scopes: the reconciler identity (config/bootstrap-reconciler.sh gives it
-# too), core (users, groups, events; gocloak), SkyNotify's service account (people and roles) and
-# OpenBao's secret-rotator (client secrets; the hub's rotator wizard makes it in each realm). A client
-# that is not in the realm is skipped. Their tokens carry the Admin API audience on every call, as any
-# token was taken before 26.8.2; an optional scope asked for only on Admin REST calls needs core and
-# SkyNotify to ask for it first. No other client is touched: one outside this list that reads the Admin
-# REST API gets 401 from 26.8.2 on until it is added here.
+# too), core (users, groups, events; gocloak), SkyNotify's service account (people and roles),
+# OpenBao's secret-rotator (client secrets; the hub's rotator wizard makes it in each realm) and the
+# nightly drift alarm's sapma-okuyucu (config/app-assignments-alarm.sh reads with it; view roles only;
+# the hub's alarm wizard makes it). A client that is not in the realm is skipped. Their tokens carry
+# the Admin API audience on every call, as any token was taken before 26.8.2; an optional scope asked
+# for only on Admin REST calls needs core and SkyNotify to ask for it first. No other client is
+# touched: one outside this list that reads the Admin REST API gets 401 from 26.8.2 on until it is
+# added here.
 ADMIN_API_SCOPE_NAME=kc-admin-api
 ADMIN_API_CALLER_CLIENTS=("$CONFIG_CLIENT_ID" "$CORE_CLIENT_ID" skynotify-backend
-  "${KEYCLOAK_SECRET_ROTATOR_CLIENT_ID:-secret-rotator}")
+  "${KEYCLOAK_SECRET_ROTATOR_CLIENT_ID:-secret-rotator}" sapma-okuyucu)
 
 reconcile_admin_api_audience() {
   local scope_id client client_uuid scope_ids

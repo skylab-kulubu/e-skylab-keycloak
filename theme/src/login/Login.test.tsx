@@ -288,7 +288,7 @@ describe("login page: sign-in choices and trust copy (eskylab-login-ux 05)", () 
     expect(reset).toHaveAttribute("rel", "noopener noreferrer");
     expect(reset.closest("p")?.textContent).toBe("Okul şifreni sıfırla");
 
-    // Nothing to unfold and none of the removed sentences (Yusuf, 2026-10-19).
+    // Nothing to unfold and none of the removed sentences.
     expect(view.container.querySelector("details")).toBeNull();
     for (const removed of [
       "Okul şifreni yalnız Microsoft'a yazarsın",

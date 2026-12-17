@@ -7,8 +7,8 @@
 # content of single system mails) is made by the reconciler on every run (it only warns while it is
 # unseeded); the operator's core-roles step grants it once to ADMIN, YK and DK and marks it, the same
 # way as core's resource roles. skynotify:mails:tracking:read left the list when skynotify-backend #157
-# removed it: it is made nowhere and seeded nowhere. skynotify:audit:read (who opened a masked mail's content; skymail-frontend-rewrite 32, Yusuf
-# 2026-11-22: an audit role of its own, as Purview's Audit Reader) is made the same way and goes to
+# removed it: it is made nowhere and seeded nowhere. skynotify:audit:read (who opened a masked mail's content; skymail-frontend-rewrite 32:
+# an audit role of its own, as Purview's Audit Reader) is made the same way and goes to
 # DK alone: ADMIN and YK, who may open the content, do not read its record. skynotify:suppressions:manage (ADR 0073, skymail-bounce-isleme 06) and
 # skynotify:unsubscribes:reactivate (ADR 0072 decision 7, abonelik-cikisi 10) are made the same way and
 # go to ADMIN and YK alone (write roles: DK none). SkyNotify's own roles of the code area (ekip-yetkileri ticket 03): skynotify:access and
@@ -31,7 +31,7 @@ SR_SUPPRESS_ROLE=skynotify:suppressions:manage
 SR_REACTIVATE_ROLE=skynotify:unsubscribes:reactivate
 SR_GONE_ROLE=skynotify:announcements:send
 # SkyNotify's own roles the fixture has when the operator seeds (skynotify:mails:send from the mailer stage),
-# ADMIN and YK alone; skynotify:access goes to DK too (Yusuf, 2026-11-22: DK reads the sends).
+# ADMIN and YK alone; skynotify:access goes to DK too (DK reads the sends).
 SR_OWN_ROLES=(skynotify:lists:read skynotify:mails:send)
 SR_SEAT_ROLE=skynotify:access
 # Every role seeded to ADMIN and YK alone when the operator seeds.

@@ -1,4 +1,4 @@
-# Keycloak sistem e-postaları SkyNotify üzerinden (ADR-0045)
+# Keycloak sistem e-postaları SkyNotify üzerinden ([ADR 0045](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0045-keycloak-system-mail-is-templated-and-sent-by-skymail.md))
 
 Keycloak'ın doğrulama, parola sıfırlama, e-posta değişikliği ve YTÜ bağlama
 postaları kulübün posta alanı olan SkyNotify'ın sistem şablonlarıyla yazılır ve
@@ -17,7 +17,7 @@ SPI iki sağlayıcı kaydeder (`e-skylab-spi`, `com.skylab.mail`):
 İkisi de `order()` değeriyle Keycloak'ın kendi sağlayıcılarının önüne geçer;
 derleme seçeneği gerekmez. Devre dışıyken davranış birebir stok davranıştır.
 
-SPI 1.29.0'dan (ADR 0091) önce sağlayıcı kimliği `sky-mail`, ortam `SKY_MAIL_*`, gizli anahtar
+SPI 1.29.0'dan ([ADR 0091](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0091-skymail-is-renamed-skynotify-and-the-name-skymail-goes-to-the-club-mailbox.md)) önce sağlayıcı kimliği `sky-mail`, ortam `SKY_MAIL_*`, gizli anahtar
 bağlaması `/run/secrets/sky-mail/client.secret` idi. Yeni imaj eski adları okumaz: production'da
 imaj, `SKYNOTIFY_*` ortamı ve `/run/secrets/skynotify/client.secret` bağlaması (Dokploy →
 Advanced → Volumes) aynı dağıtımda değişir. Eski ortamla açılan yeni imajda gönderici kapalı
@@ -27,7 +27,7 @@ kalır ve postalar SMTP'den çıkar.
 
 Keycloak'ın doğrulama, parola sıfırlama, e-posta değişikliği ve YTÜ bağlama
 postaları kulübün posta alanı SkyNotify'ın sistem şablonlarıyla yazılır ve SkyNotify
-tarafından gönderilir (ADR-0045). SPI iki sağlayıcı kaydeder: `skynotify` şablon
+tarafından gönderilir ([ADR 0045](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0045-keycloak-system-mail-is-templated-and-sent-by-skymail.md)). SPI iki sağlayıcı kaydeder: `skynotify` şablon
 sağlayıcısı stok `freemarker` sağlayıcısını sararak Keycloak'ın hangi şablonu
 istediğini ve bağlantı ile ömrünü oturum üzerinde kaydeder, üretimi olduğu gibi
 devreder; `skynotify` göndericisi bu kaydı alıp
@@ -127,13 +127,13 @@ SkyNotify yolu arka planda da çalışır. Genel günlük sınırın operatör a
 tek posta olarak gider (`keycloak-mailer`'ın `skynotify:mails:send` yetkisiyle; SkyNotify'ın grup
 gönderimi `skynotify:mails:write` isterdi): metni kodda kurulduğu için şablon sağlayıcısına uğramaz,
 SkyNotify mesajı oturuma doğrudan yazılır (`SkyNotifyNotice`) ve SkyNotify yoksa göndericiye verilen düz
-metin SMTP'den çıkar; SkyNotify şablonu yarı, dolu ve yanlış kod tavanı (güvenlik incelemesi K2: günün
+metin SMTP'den çıkar; SkyNotify şablonu yarı, dolu ve yanlış kod tavanı (güvenlik incelemesi: günün
 ilk hesabı tavana ulaştığında) durumlarını `subjectKey`'den ayırır. Sayılar (tavan, hesap sayısı) her
 postaya giden dokuz değişkende yoktur: SkyNotify metni bunları sabit cümleyle söyler, düz metin yedeği
 ve sunucu günlüğü (`sky_email_code_wrong_ceiling accounts=… ceiling=…`) sayıları taşır. Giriş kodu 8
 hanedir (Hesap Merkezi'nin kodu 6).
 
-Hesap Merkezi'nin kişisel e-posta kodu (K3c) genel `send(...)` aşırı
+Hesap Merkezi'nin kişisel e-posta kodu genel `send(...)` aşırı
 yüklemesinden geçer. Eşleme, sky-account'un postayı gönderdiği sabitin kendisini
 (`EmailResource.TEMPLATE`) okur; iki ad ayrı ayrı yazıldığında bir kez ayrışmış ve
 posta kodsuz olarak `keycloak.generic`'e düşmüştü. Ad eşlemesi tema dizinini
@@ -245,7 +245,7 @@ her `reason` için ayrı ayrı doğrular.
 ## Operatör adımları
 
 1. **Mailer istemcisi.** `keycloak-mailer` gizli service account istemcisini
-   imajdaki idempotent betikle oluşturun (K2; ayrıntı ve runbook §6 için
+   imajdaki idempotent betikle oluşturun (ayrıntı ve runbook §6 için
    [`docs/v2-identity-reconcile-runbook.md`](v2-identity-reconcile-runbook.md)):
 
    ```bash
@@ -336,7 +336,7 @@ havuzuna yine de ulaşır.
 > `SKYNOTIFY_BASE_URL must carry no path.` diyerek açılmadı (Swarm eski görevi ayakta tuttu).
 > SPI artık düz bir yolu kabul ediyor.
 
-## SkyMail'den SkyNotify'a ad taşıması (ADR 0091, SPI 1.29.0)
+## SkyMail'den SkyNotify'a ad taşıması ([ADR 0091](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0091-skymail-is-renamed-skynotify-and-the-name-skymail-goes-to-the-club-mailbox.md), SPI 1.29.0)
 
 Bildirim servisinin Keycloak'taki her adı SkyNotify'dır: istemciler `skynotify`,
 `skynotify-backend`, `skynotify-seed`; roller `skynotify:*`; gruplar `/ROLLER/SKYNOTIFY-*` (ekip

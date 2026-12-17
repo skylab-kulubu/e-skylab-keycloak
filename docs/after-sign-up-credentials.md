@@ -1,4 +1,4 @@
-# Kayıt sonrası isteğe bağlı YTÜ, erişim anahtarı ve parola (bilet 10)
+# Kayıt sonrası isteğe bağlı YTÜ, erişim anahtarı ve parola
 
 SPI **1.27.0** kayıt sonrası iki soruyu ekler: önce okul hesabı, sonra “Girişini kolaylaştır”.
 Ad ve soyad, hesabı açan e-posta kayıt formunda zorunludur (#106); bu ekranlar yeniden isim istemez.

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# One-off, idempotent operator script (sky_lab_genel .scratch/skynotify-ad ticket 07; e-skylab ADR
-# 0091): renames SkyMail's Keycloak objects to SkyNotify in place, in one realm. The window runs it
+# One-off, idempotent operator script (SkyMail is renamed SkyNotify: https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0091-skymail-is-renamed-skynotify-and-the-name-skymail-goes-to-the-club-mailbox.md): renames SkyMail's Keycloak objects to SkyNotify in place, in one realm. The window runs it
 # for the sandbox realm (step S6, no image release) and for the production realm while the old image
 # is still up (step P4, before the one Keycloak deploy that brings the skynotify SPI and the new
 # reconciler). --reverse is the rollback (spec §4, step 3): the same objects back to the old names.

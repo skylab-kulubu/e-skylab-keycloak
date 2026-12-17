@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Idempotent setup of SkyApp's CMS editing (ADR-0056, addendum of 2026-10-03; CONTEXT.md "Site
-# editor"). SkyApp (public client skyapp) writes the main site's news and team pages straight to
+# Idempotent setup of SkyApp's CMS editing (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md, addendum of 2026-10-03;
+# "Site editor" in e-skylab's glossary CONTEXT.md). SkyApp (public client skyapp) writes the main site's news and team pages straight to
 # inscribed with the person's own token; no bridge, no inscribed change. inscribed's collections
 # (news, teams) are not partitioned by tenant: any token with aud skycms and content:write in the
 # flat roles claim may write them, and the collection's own rules (news: the Privileged groups;

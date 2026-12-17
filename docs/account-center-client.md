@@ -15,7 +15,7 @@ Uzlaştırıcı, gizli `account-center` istemcisini şu sözleşmeyle yönetir:
 - Backchannel logout ve çıkış sonrası dönüş adresleri birebir sabitlenir.
 - İstemciye özel tarayıcı akışı yoktur: `account-center` realm'in etkin
   tarayıcı akışıyla giriş yapar. SkyApp'ten oturum açık geçiş `sky-handoff`
-  ile olur (ADR-0048); eski native handoff köprüsü (`sky-native-handoff`,
+  ile olur ([ADR 0048](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md)); eski native handoff köprüsü (`sky-native-handoff`,
   mTLS/HMAC redeem istemcisi) kaldırıldı.
 - Özel varsayılan istemci kapsamı (`account-center-account-api`,
   mapper'ları `config/account-center-account-api-mappers.json`) `account` ve
@@ -54,13 +54,13 @@ Uzlaştırıcı, gizli `account-center` istemcisini şu sözleşmeyle yönetir:
   `university` ve `department` özniteliklerini aynı adlı düz metin claim'ler
   olarak yalnız access token'a ve introspection'a yazar (ID token ve userinfo'da
   yok, öznitelik yoksa claim yok). core bunlarla YTÜ bağlantılı kişinin
-  üniversite, bölüm ve fakültesini yeniler (C2); ayrıntı
+  üniversite, bölüm ve fakültesini yeniler; ayrıntı
   [`docs/v2-identity-reconcile-runbook.md`](v2-identity-reconcile-runbook.md) §9.
 - BFF'nin en küçük `openid` isteğine uygun biçimde isteğe bağlı kapsam yoktur.
 
 ## Group overage mapper'ı
 
-**Group overage mapper'ı** (ADR-0059; SPI'daki `sky-group-overage-mapper`,
+**Group overage mapper'ı** ([ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md); SPI'daki `sky-group-overage-mapper`,
 `com.skylab.mapper.SkyGroupOverageMapper`): Keycloak'ın Group Membership mapper'ının Microsoft Entra
 sınırlı hâli. Kişinin grup yolu sayısı eşiğe (`overage.threshold`, varsayılan 30) eşit ya da
 altındaysa claim'i (`claim.name`, varsayılan `groups`; `full.path`, varsayılan açık) Group Membership
@@ -85,7 +85,7 @@ istemci secret'ı); grupları kendi yapılandırılmış Keycloak adreslerinden 
 sorarlar.
 
 **Açık olduğu tek istemci `api-docs`** (API belge sayfası, runbook §39): core ekip haklarını token'daki
-`groups`'tan okur, grup aşımı (30) Microsoft Entra kalıbıyla (ADR-0058/0059) token'ı 4 KiB altında tutar. `admin`'de
+`groups`'tan okur, grup aşımı (30) Microsoft Entra kalıbıyla ([ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md), [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md)) token'ı 4 KiB altında tutar. `admin`'de
 Group Membership mapper'ının yerini alması admin-token-authz 14'ün işi (core'un yedeği, panelin
 token'dan grup okumayı bırakması ve News rolünden sonra); site istemcilerinde inscribed işareti
 anlayana kadar açılmaz. Harness: JUnit (`SkyGroupOverageMapperTest`) ve `tests/group-overage-mapper.sh`
@@ -95,8 +95,8 @@ anlayana kadar açılmaz. Harness: JUnit (`SkyGroupOverageMapperTest`) ve `tests
 
 Realm oturumu, giriş ayarları ve tema `config/account-center-realm.json`
 (`editUsernameAllowed=false`, `loginWithEmailAllowed=true`,
-`duplicateEmailsAllowed=false`; SSO oturumu 2 saat hareketsizlikte, en geç 8 saatte
-biter: `ssoSessionIdleTimeout=7200`, `ssoSessionMaxLifespan=28800`; "Beni hatırla"
+`duplicateEmailsAllowed=false`; SSO oturumu 30 dakika hareketsizlikte, en geç 12 saatte
+biter (NIST SP 800-63B-3 AAL2 süreleri): `ssoSessionIdleTimeout=1800`, `ssoSessionMaxLifespan=43200`; "Beni hatırla"
 açık, o oturum 7 gün hareketsizlikte, en geç 30 günde biter:
 `rememberMe=true`, `ssoSessionIdleTimeoutRememberMe=604800`,
 `ssoSessionMaxLifespanRememberMe=2592000`; istemci oturumu SSO oturumundan miras

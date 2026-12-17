@@ -26,8 +26,8 @@ final class PrimaryEmail {
         /** Keycloak {@code email} now holds it, verified; an {@code UPDATE_EMAIL} event was written. */
         WRITTEN,
         /**
-         * It is on the club's domain: it never becomes the Primary e-mail (ADR-0100's addendum of
-         * 2026-12-03, decision 6). Nothing was written.
+         * It is on the club's domain: it never becomes the Primary e-mail (ADR 0100).
+         * Nothing was written.
          */
         CLUB_DOMAIN,
         /**

@@ -39,7 +39,7 @@ const errorKey = {
 
 /**
  * Self-registration on "E-postayla devam et" (the SPI's sky-email-code step, eskylab-login-ux 09,
- * ADR-0063 decision 1), after the right code proved the address. The SPI decides the stage:
+ * ADR 0063), after the right code proved the address. The SPI decides the stage:
  * "Hesabını oluşturalım" (the address read-only, first and last name; no password, no consent box:
  * the KVKK footer only informs), a YTÜ school address (the YTÜ sign-in instead, spec S3), an address
  * that has an account ("Hesap aç": signed in, said once), or an address that cannot open one. Every

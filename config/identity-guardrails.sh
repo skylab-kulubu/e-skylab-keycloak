@@ -7,7 +7,7 @@
 #   2. sets sync mode FORCE on the "department mapper" of the YTÜ Microsoft identity provider
 #      (alias OBS), so the department is read from Microsoft Graph on every login;
 #   3. removes the realm-management role manage-clients from core's service account and keeps
-#      every other role. ADR-0048 rejected manage-clients for core because it lets core rewrite
+#      every other role. The decision on the Web handoff (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md) rejected manage-clients for core because it lets core rewrite
 #      every client's redirect URIs and secrets; core only needed it to create the roles of
 #      step 1, so this step runs only after step 1 has confirmed that all four roles exist.
 # Nothing else is touched: other mappers, the identity provider itself, other roles and clients.

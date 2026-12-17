@@ -99,10 +99,16 @@ import java.util.function.IntConsumer;
  *   role-groups FILE            FILE is config/role-groups.json (role-groups.sh); validates it and
  *                               prints "root<TAB>name<TAB>display_name_tr<TAB>description_tr", then
  *                               "group<TAB>name<TAB>client<TAB>role role...<TAB>display_name_tr<TAB>
- *                               description_tr" per role group. A name off the team code rule
- *                               (^[A-Z][A-Z0-9-]{1,23}$), a name twice, a group without exactly one
- *                               client or without a role, a role twice, or a text with a tab, a
- *                               line break, a double quote or a backslash is refused (exit 1).
+ *                               description_tr<TAB>group_path_app" per role group. A group path leaf
+ *                               (group_path_app: an app that reads the group by its path in the
+ *                               groups claim, such as OpenBao's OIDC role) names no client and no
+ *                               role: its client and roles are "-"; a role leaf's group_path_app is
+ *                               "-" (a placeholder, never an empty field: bash's read joins tabs). A
+ *                               name off the team code rule (^[A-Z][A-Z0-9-]{1,23}$), a name twice, a
+ *                               role leaf without exactly one client or without a role, a role twice,
+ *                               a client or role "-", a group path leaf with a client or roles (an
+ *                               empty list too) or an app off ^[a-z][a-z0-9-]{0,31}$, or a text with
+ *                               a tab, a line break, a double quote or a backslash is refused (exit 1).
  *   app-assignments FILE       FILE is config/app-assignments.json (app-assignments.sh); validates it
  *                               and prints "app<TAB>client<TAB>true|false<TAB>role role...<TAB>name" per
  *                               app (assignmentRequired third), then "seed<TAB>client<TAB>target<TAB>role
@@ -468,6 +474,8 @@ public final class ReconcileJson {
     private static final java.util.regex.Pattern ROLE_GROUP_NAME =
             java.util.regex.Pattern.compile("^[A-Z][A-Z0-9-]{1,23}$");
     private static final java.util.regex.Pattern ROLE_NAME = java.util.regex.Pattern.compile("^\\S+$");
+    private static final java.util.regex.Pattern GROUP_PATH_APP =
+            java.util.regex.Pattern.compile("^[a-z][a-z0-9-]{0,31}$");
 
     private static void roleGroups(JsonNode config, PrintStream out) {
         if (!config.isObject()) {
@@ -491,8 +499,26 @@ public final class ReconcileJson {
             if (!names.add(name)) {
                 throw new IllegalArgumentException("role-groups: the name " + name + " is used twice");
             }
+            if (group.has("group_path_app")) {
+                // A group path leaf: the app reads the group by its path (the groups claim), the leaf
+                // holds no role.
+                JsonNode app = group.path("group_path_app");
+                if (!app.isTextual() || !GROUP_PATH_APP.matcher(app.asText()).matches()) {
+                    throw new IllegalArgumentException("role-groups: " + name
+                            + " needs group_path_app as an app name (^[a-z][a-z0-9-]{0,31}$)");
+                }
+                if (group.has("client") || group.has("roles")) {
+                    throw new IllegalArgumentException("role-groups: " + name
+                            + " is a group path leaf (group_path_app): it names no client and no roles");
+                }
+                out.println(String.join("\t", "group", name, "-", "-",
+                        roleGroupText(group, "display_name_tr", name),
+                        roleGroupText(group, "description_tr", name), app.asText()));
+                continue;
+            }
             JsonNode client = group.path("client");
-            if (!client.isTextual() || !ROLE_NAME.matcher(client.asText()).matches()) {
+            if (!client.isTextual() || !ROLE_NAME.matcher(client.asText()).matches()
+                    || client.asText().equals("-")) {
                 throw new IllegalArgumentException("role-groups: " + name + " needs exactly one client (a string)");
             }
             JsonNode roles = group.path("roles");
@@ -503,13 +529,13 @@ public final class ReconcileJson {
             for (JsonNode role : roles) {
                 if (!role.isTextual() || !ROLE_NAME.matcher(role.asText()).matches()
                         || role.asText().contains("\"") || role.asText().contains("\\")
-                        || !seen.add(role.asText())) {
+                        || role.asText().equals("-") || !seen.add(role.asText())) {
                     throw new IllegalArgumentException("role-groups: " + name + " has an empty, odd or repeated role");
                 }
             }
             out.println(String.join("\t", "group", name, client.asText(), String.join(" ", seen),
                     roleGroupText(group, "display_name_tr", name),
-                    roleGroupText(group, "description_tr", name)));
+                    roleGroupText(group, "description_tr", name), "-"));
         }
     }
 

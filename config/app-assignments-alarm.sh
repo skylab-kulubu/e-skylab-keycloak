@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The nightly drift alarm's run (ekip-yetkileri ticket 07): the reconciler's operator step
+# The nightly drift alarm's run: the reconciler's operator step
 # KEYCLOAK_RECONCILE_ONLY=app-assignments with KEYCLOAK_APP_ASSIGNMENTS_ALARM=true, its output as it
 # is, and an exit status a scheduler can trust:
 #   0  the summary line "[app-assignments] SAPMA: …, alarm=0" was printed and the step exited 0;

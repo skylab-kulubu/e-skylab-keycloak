@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EmailCodeSettingsTest {
 
-    // Yusuf's decision (2026-10-15): the alarm goes to the administrators, the members of /ADMIN.
+    // The alarm goes to the administrators, the members of /ADMIN.
     @Test
     void defaultsToFiveHundredCodesADayAndTheAdminGroup() {
         EmailCodeSettings settings = EmailCodeSettings.from(null, Map.of());

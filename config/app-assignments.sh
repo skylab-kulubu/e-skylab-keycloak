@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The code area and the panel area of the realm's role mappings (ekip-yetkileri ticket 03, Yusuf's S1
-# of 2026-10-23: Microsoft Entra's Enterprise app model; sky_lab_genel
+# The code area and the panel area of the realm's role mappings (Microsoft Entra's
+# Enterprise app model; sky_lab_genel
 # .scratch/ekip-yetkileri-20261022/YETKI-MATRISI.md §6.1). In Entra the app registration (its roles,
 # "Assignment required") and the admin roles of role-assignable groups are configuration; which group
 # or person an app is assigned to ("Users and groups") is data an administrator keeps in the portal.
@@ -12,7 +12,7 @@
 #               operator scripts make it, this script reports how far the realm is from it;
 #   panel area  an app role (config/app-assignments.json: exactly core's AppRoles) mapped to a team
 #               group (a top team /UYELER/<area>/<team>, a Sub-team, a Leader group) or to a person
-#               directly: the SKY LAB admin panel's Uygulamalar page (ekip-yetkileri ticket 15) owns
+#               directly: the SKY LAB admin panel's Uygulamalar page owns
 #               it. Nothing here and in the reconciler ever writes or removes one, and it is no drift.
 # An app role on /UYELER, on an area or at or above a default group would reach every member: no panel
 # target (a default role's job), so it counts as a code area mapping nobody expects.
@@ -21,7 +21,7 @@
 #   KOD|<group path or kişi:<n>>|<client or realm>|<role>|<expected>|<live>
 #       expected: evet (the code expects it), hayır (it does not), geçici (DK's Forms admin roles until
 #       forms-backend reads skyforms:read-all, config/dk-read-only.sh --forms), karar-bekliyor
-#       (frontend-arge: Fatih rebuilds arge); live: var or yok. A person's line has no identity, only
+#       (frontend-arge: arge is being rebuilt); live: var or yok. A person's line has no identity, only
 #       the number of people (kişi:<n>);
 #   PANEL|<group path or kişi:<n>>|<client>|<role>
 # then the counts: KOD as expected, missing, not in code, temporary, pending; PANEL per app (group and
@@ -35,26 +35,26 @@
 # accounts are counted only (the service-roles step checks them), the default role and the identity
 # providers' token settings are the default-roles step's (KEYCLOAK_RECONCILE_ONLY=default-roles). It
 # reads every role's direct holders (two reads a role, as role-groups.sh --audit): minutes in
-# production. Exit 0 with drift and PROBLEMs (they are reported for ticket 07's alarm), 1 when a read
+# production. Exit 0 with drift and PROBLEMs (they are reported for the nightly drift alarm, app-assignments-alarm.sh), 1 when a read
 # fails, 2 on a usage error, a refused realm or an invalid file.
 #
-# The drift summary (ekip-yetkileri ticket 07: Entra PIM's "roles assigned outside PIM"): after the
+# The drift summary (as Entra PIM's "roles assigned outside PIM"): after the
 # counts, one line per drift "SAPMA|<class>|<group path or kişi:<n>>|<client or realm>|<role>" and
 # "SAPMA: S1=… S1-realm=… S2-eksik=… S2-fazla=… S2b=… S3=… S5=… S2-tohum=… (bilgi), alarm=<n>". The
 # panel area (PANEL lines) is never drift; geçici and karar-bekliyor neither. Only what the code owns
 # counts: a Privileged role the reconciler seeds once (--privileged-file, marked on the role) is the
-# panel's after its seed (seeded once, then the panel's: Yusuf's groups-only role model, Entra's
+# panel's after its seed (seeded once, then the panel's: the groups-only role model, Entra's
 # model), so its mapping missing from or added on a root of its own seed set (the Privileged names
 # --privileged-file gives it, at /<NAME>, /UYELER/<NAME> and under them) is one line
 # "BILGI|S2-tohum|<group path>|<client>|<role>|eksik|fazla" and never counts towards the alarm; before
 # the seed (no mark) the missing mapping is the code's own and S2-eksik. Given to a Privileged root
 # outside its seed set (YK's skynotify:mails:approve on ADMIN), or a write role of config/dk-read-only.sh
-# (--print-write-roles) given to DK or under it at all (DK reads and does not write), it is S2-fazla
-# (ekip-yetkileri ticket 17). DK's temporary Forms admin roles (geçici) missing is the goal of
+# (--print-write-roles) given to DK or under it at all (DK reads and does not write), it is S2-fazla.
+# DK's temporary Forms admin roles (geçici) missing is the goal of
 # dk-read-only.sh --forms: one line "BILGI|S2-geçici|<group path>|<client>|<role>|eksik", never counted
 # (not in the summary either).
 #   S1        an admin or unclassified client role held by people directly (one line a role);
-#   S1-realm  a realm role held by people directly: the old Java era's (rol-temizligi ticket 19 takes
+#   S1-realm  a realm role held by people directly: the old Java era's (the role clean-up takes
 #             them away in its own window), so it counts towards the alarm only with
 #             --realm-roles alarm (KEYCLOAK_APP_ASSIGNMENTS_REALM_ROLES); the default is bilgi;
 #   S2-eksik  a mapping the code expects and the realm lacks (KOD|…|evet|yok), but for a seeded
@@ -79,7 +79,7 @@
 # config/app-assignments-alarm.sh, which also counts a run without the summary line as 2 (the
 # reconciler may stop before it starts this script).
 #
-# --seed: the one-time initial assignment (YETKI-MATRISI §6.3, Yusuf's K1 of 2026-10-23), the
+# --seed: the one-time initial assignment (YETKI-MATRISI §6.3), the
 # catalogue's initialAssignments: forms skyforms:access to every top team /UYELER/<area>/<team> (its
 # Sub-teams and Leader groups inherit it), skynotify skynotify:access and skynotify:templates:read to every
 # top team's LIDERLER and KOORDINATORLER and to /UYELER/ARGE/ALGOLAB. A dry run without --apply. It
@@ -590,6 +590,8 @@ run_check() {
   while IFS=$'\t' read -r kind name client roles _; do
     [[ $kind == group ]] || continue
     known_leaf[/$ROLE_GROUP_ROOT/$name]=1
+    # A group path leaf (group_path_app, client "-") holds no role: any mapping on it is S2-fazla.
+    [[ $client != - ]] || continue
     read -r -a role_list <<<"$roles"
     for role in "${role_list[@]}"; do expect[/$ROLE_GROUP_ROOT/$name|$client|$role]=evet; done
   done <<<"$role_groups"
@@ -616,7 +618,7 @@ run_check() {
   # Every role's direct holders: groups by path, people and service accounts by number.
   declare -A panel_groups=() panel_people=()
   local kod_ok=0 kod_missing=0 kod_extra=0 kod_temporary=0 kod_pending=0 service_held=0
-  # The drift summary (ticket 07): one SAPMA line an item, kept for after the counts.
+  # The drift summary (read by the nightly alarm): one SAPMA line an item, kept for after the counts.
   local drift_lines=() s1=0 s1_realm=0 s2_missing=0 s2_extra=0 s2b=0 s3=0 s5=0
   local note_lines=() s2_seeded=0
   drift() { # CLASS TARGET CLIENT ROLE
@@ -701,8 +703,8 @@ run_check() {
         continue
       fi
       value=${expect[$path|$client|$role]:-}
-      # A pending client's every group holder, a Privileged root included (Fatih decides who keeps
-      # frontend-arge's roles, ADMIN and YK too), waits for that decision.
+      # A pending client's every group holder, a Privileged root included (who keeps frontend-arge's
+      # roles, ADMIN and YK too, is not decided yet), waits for that decision.
       if [[ -n ${pending_client[$client]:-} ]]; then
         value=${value:-karar-bekliyor}
       fi
@@ -766,7 +768,7 @@ run_check() {
     fi
   done
 
-  log "KOD: $kod_ok as expected, $kod_missing missing, $kod_extra not in code, $kod_temporary temporary (DK's Forms admin roles), $kod_pending pending a decision (frontend-arge: Fatih); service accounts: $service_held role(s) held (the service-roles step checks them); the default role and the identity providers: KEYCLOAK_RECONCILE_ONLY=default-roles"
+  log "KOD: $kod_ok as expected, $kod_missing missing, $kod_extra not in code, $kod_temporary temporary (DK's Forms admin roles), $kod_pending pending a decision (frontend-arge); service accounts: $service_held role(s) held (the service-roles step checks them); the default role and the identity providers: KEYCLOAK_RECONCILE_ONLY=default-roles"
   for client in "${APPS[@]}"; do
     log "PANEL: ${app_name_of[$client]} ($client): ${panel_groups[$client]:-0} group assignment(s), ${panel_people[$client]:-0} person assignment(s)"
   done

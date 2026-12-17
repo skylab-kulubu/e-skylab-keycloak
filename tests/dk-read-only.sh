@@ -32,7 +32,7 @@
 #     they are; a second run seeds nothing;
 #   - dk-read-only.sh --check lists the 13 core write roles, frontend-artlab/cms:access and
 #     skynotify:mails:approve to take away, content:read to grant in its place, the kept read roles, the
-#     kept app roles (url:access, skyforms:access: Yusuf's Y1 and Y5), skyforms:* kept for Forms and
+#     kept app roles (url:access, skyforms:access: Y1 and Y5), skyforms:* kept for Forms and
 #     the realm role DK as a WARNING, and writes nothing (no admin event);
 #   - --apply names its backup in its first line, writes it (mode 0600) before any change, takes
 #     exactly that away and grants content:read; ADMIN's and YK's mappings do not change; the DK
@@ -85,7 +85,7 @@ DK=/UYELER/DK
 CORE_SEEDED_ROLES=(event:manage season:manage ticket:manage ticket:validate competitor:manage
   competition:manage media:manage media:private:read certificate:manage users:manage groups:manage
   github:activity:read url:moderator url:access)
-# Of them, the ones DK loses: all but url:access (the holder's own short links, Yusuf's Y1).
+# Of them, the ones DK loses: all but url:access (the holder's own short links, Y1).
 CORE_REMOVED_ROLES=(event:manage season:manage ticket:manage ticket:validate competitor:manage
   competition:manage media:manage media:private:read certificate:manage users:manage groups:manage
   github:activity:read url:moderator)

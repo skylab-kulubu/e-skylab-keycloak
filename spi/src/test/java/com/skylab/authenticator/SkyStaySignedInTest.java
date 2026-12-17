@@ -244,7 +244,7 @@ class SkyStaySignedInTest {
 
         trigger();
 
-        assertTrue(requiredActions.isEmpty(), "SkyApp's sign-in browser keeps its own tokens (Yusuf, 2026-10-12)");
+        assertTrue(requiredActions.isEmpty(), "SkyApp's sign-in browser keeps its own tokens");
 
         when(skyapp.getClientId()).thenReturn("account-center");
         trigger();

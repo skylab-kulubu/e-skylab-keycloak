@@ -20,7 +20,7 @@ import java.security.cert.CertificateFactory;
 import java.util.Collection;
 
 /**
- * TLS to the broker (3.5.0; ADR-0071 TLS addendum). The server's chain is checked against the CA
+ * TLS to the broker (3.5.0; ADR 0071). The server's chain is checked against the CA
  * of KK_TO_RMQ_CA_CERT_FILE (PEM, one or more certificates), else the JKS trust store of
  * KK_TO_RMQ_TRUST_STORE, else the JVM's default trust store; the server's name is always checked:
  * it is KK_TO_RMQ_URL, which the certificate's subject alternative names must hold (RabbitMQ's TLS

@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 
 /**
  * {@code /realms/{realm}/sky-club-email/v1}: SkyMail keeps the Club e-mail of an account equal to
- * the active Club address it gave (e-skylab ADR-0100's addendum of 2026-12-03). An Application
+ * the active Club address it gave (e-skylab ADR 0100). An Application
  * permission (ADR 0101): only the configured client's service account with its client role
  * {@value ClubEmailGuard#ROLE} ({@link ClubEmailGuard}); every other verified caller gets the same
  * 403, and every request without a verifiable token gets 401, whatever its Content-Type and body:

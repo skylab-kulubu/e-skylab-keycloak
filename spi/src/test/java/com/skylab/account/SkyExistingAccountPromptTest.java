@@ -57,7 +57,13 @@ class SkyExistingAccountPromptTest {
         when(context.getAuthenticationSession()).thenReturn(auth); when(auth.getRealm()).thenReturn(realm);
         when(context.getUser()).thenAnswer(c -> current.get());
         doAnswer(c -> { current.set(c.getArgument(0)); return null; }).when(context).setUser(any());
-        doAnswer(c -> { current.set(null); return null; }).when(context).clearUser();
+        // Since Keycloak 26.8.3 clearUser() restarts the whole flow and drops every auth note.
+        doThrow(new AssertionError("clearUser restarts the whole flow")).when(context).clearUser();
+        doAnswer(c -> {
+            notes.clear(); current.set(null); // AuthenticationProcessor.resetFlow, before its listener.
+            c.<Runnable>getArgument(0).run();
+            return null;
+        }).when(context).resetFlow(any(Runnable.class));
         when(context.form()).thenReturn(form);
         when(form.createForm(anyString())).thenReturn(mock(Response.class));
         when(form.createLoginTotp()).thenReturn(mock(Response.class));
@@ -286,6 +292,77 @@ class SkyExistingAccountPromptTest {
         nativeContext.success("password");
         assertNull(notes.get(AuthenticationProcessor.AUTHN_CREDENTIALS));
         verify(context, never()).success(); // The adapter holds completion for the next factor.
+    }
+
+    @Test
+    void aChangeAfterAFactorSelectedThePersonStartsAgainAtTheIdentifierInsteadOfClearingThem() {
+        send();
+        String codeHandle = notes.get(BrokerLinkState.CODE);
+        // As at the TOTP step: a first factor selected the person.
+        current.set(target);
+        notes.put(BrokerLinkState.STAGE, "otp");
+
+        action("change", null, null);
+
+        verify(context).resetFlow(any(Runnable.class));
+        assertNull(current.get());
+        assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+        assertEquals("school@std.yildiz.edu.tr", SkyExistingAccountPrompt.broker(context).getEmail());
+        assertNull(notes.get(BrokerLinkState.TARGET));
+        assertNull(new BrokerLinkProofs(session.singleUseObjects()).waiting(codeHandle));
+        verify(context, never()).success();
+    }
+
+    @Test
+    void aNewAccountChoiceAfterAFactorSelectedThePersonStartsAgainAtAccountCreation() {
+        current.set(target);
+        notes.put(BrokerLinkState.STAGE, "otp");
+
+        action("new-account", null, null);
+
+        verify(context).resetFlow(any(Runnable.class));
+        assertNull(current.get());
+        assertEquals("new-account", notes.get(BrokerLinkState.STAGE));
+        assertNotNull(SkyExistingAccountPrompt.broker(context));
+        verify(context, never()).success();
+        step.authenticate(context);
+        verify(context).success();
+    }
+
+    @Test
+    void anotherIdentifierAfterAFactorSelectedThePersonStartsAgainWithTryAgain() {
+        current.set(target);
+        notes.put(BrokerLinkState.STAGE, "otp");
+
+        action("send", "username", "personal@example.org");
+
+        verify(context).resetFlow(any(Runnable.class));
+        verifyNoInteractions(mail);
+        assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+        assertEquals("personal@example.org", notes.get(BrokerLinkState.IDENTIFIER));
+        attributes.clear();
+        step.authenticate(context);
+        assertEquals("identifier", attributes.get("skyExistingAccountStage"));
+        assertEquals("try_again", attributes.get("skyExistingAccountError"));
+        assertNull(notes.get(BrokerLinkState.ERROR), "the error is shown once");
+        attributes.clear();
+        step.authenticate(context);
+        assertNull(attributes.get("skyExistingAccountError"));
+    }
+
+    @Test
+    void aCounterBlockedBetweenTheCodeAndTheLinkStartsAgainAtTheIdentifier() {
+        String code = send();
+        when(persistent.blocked()).thenReturn(false, true);
+
+        action("verify", "code", code);
+
+        verify(context).resetFlow(any(Runnable.class));
+        assertNull(current.get());
+        assertNull(notes.get(BrokerLinkState.PROOF));
+        assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+        assertEquals("try_again", notes.get(BrokerLinkState.ERROR));
+        verify(context, never()).success();
     }
 
     @Test

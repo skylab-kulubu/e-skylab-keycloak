@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 
 /**
  * Mounts {@code /realms/{realm}/sky-club-email}: SkyMail's writer of the Club e-mail (e-skylab
- * ADR-0100's addendum of 2026-12-03), apart from {@code sky-account}, which serves Account Center
+ * ADR 0100), apart from {@code sky-account}, which serves Account Center
  * only, with its own guard ({@link ClubEmailGuard}).
  *
  * <p>One setting names the client whose service account may call it ({@code client-id}, default

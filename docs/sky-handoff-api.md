@@ -1,7 +1,7 @@
 # sky-handoff API v1 — SkyApp'ten web'e geçiş (Web handoff) sözleşmesi
 
 `sky-handoff`, SKY LAB Keycloak imajının içinde çalışan ayrı bir `RealmResourceProvider`
-uzantısıdır (`spi/src/main/java/com/skylab/handoff`, ADR-0048). SkyApp, bir SKY LAB
+uzantısıdır (`spi/src/main/java/com/skylab/handoff`, [ADR 0048](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md)). SkyApp, bir SKY LAB
 sitesini (Handoff target) kendi WebView'inde oturum açık açmak için buradan 45 saniyelik,
 tek kullanımlık bir kod alır; WebView kodu kod başına gizli kanıt başlığıyla açar; Keycloak
 tarayıcı oturumunu kurar ve kişiyi hedefin kendi giriş kapısına gönderir. Hedefin kendi

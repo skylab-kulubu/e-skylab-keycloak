@@ -59,16 +59,26 @@ jobs:
           run_id=$(bash tests/find-green-full-ci-run.sh "$tree")
           [[ $run_id =~ ^[0-9]+$ ]]
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-          # The commit that run tested: for a release squash a main commit, whose sha-<7> then names
-          # the image too (a release vX.Y.Z points at it). Only a commit in main's history counts (a
-          # manual full run of another branch with the same tree does not); otherwise only this
-          # production commit's sha-<7> is published.
+          # The main commit of this tree, whose sha-<7> then names the image too (a release vX.Y.Z
+          # points at it). Usually the commit that run tested. A full run started on a pull request
+          # branch (the full-ci label) tested the branch head, which a squash merge leaves out of
+          # main's history; main's own commit with the same tree is then tagged instead, since the
+          # same tree builds the same image. Without such a commit only this production commit's
+          # sha-<7> is published.
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .head_sha)
           [[ $head_sha =~ ^[0-9a-f]{40}$ ]]
           git fetch --no-tags origin main
           if [[ $head_sha != "$GITHUB_SHA" ]] && ! git merge-base --is-ancestor "$head_sha" origin/main; then
-            echo "::warning::CI run $run_id tested $head_sha, which is not in main's history; only sha-${GITHUB_SHA::7} is published."
-            head_sha=$GITHUB_SHA
+            # Newest first; awk reads the whole list so git never gets a broken pipe.
+            main_sha=$(git log --first-parent --max-count=500 --format='%H %T' origin/main \
+              | awk -v tree="$tree" '$2 == tree && found == "" { found = $1 } END { print found }')
+            if [[ $main_sha =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::notice::CI run $run_id tested $head_sha (not in main's history); main's commit $main_sha has the same tree, so sha-${main_sha::7} is published too."
+              head_sha=$main_sha
+            else
+              echo "::warning::CI run $run_id tested $head_sha, which is not in main's history, and no main commit has tree $tree; only sha-${GITHUB_SHA::7} is published."
+              head_sha=$GITHUB_SHA
+            fi
           fi
           echo "head-sha=$head_sha" >> "$GITHUB_OUTPUT"
 

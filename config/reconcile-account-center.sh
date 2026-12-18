@@ -5933,27 +5933,63 @@ reconcile_admin_api_audience() {
   done
 }
 
-# retired-clients: what is left on clients that are no longer used and were disabled in production
-# by the role clean-up, each named here so that nothing else is touched. An operator
-# step (KEYCLOAK_RECONCILE_ONLY=retired-clients with KEYCLOAK_RECONCILE_KCADM_CONFIG): the reconciler
-# identity may not take admin roles from a service account. KEYCLOAK_RECONCILE_CHECK=true: a dry run
-# (every kcadm write withheld); a second real run: every line unchanged. Absent clients are skipped,
-# so the step runs in either realm.
+# retired-clients: an operator step that cleans up what unused clients leave behind, each record named
+# here so that nothing else is touched (KEYCLOAK_RECONCILE_ONLY=retired-clients with
+# KEYCLOAK_RECONCILE_KCADM_CONFIG: the reconciler identity may not change a service account's admin
+# roles). KEYCLOAK_RECONCILE_CHECK=true: a dry run (every kcadm write withheld); a second real run:
+# every line unchanged. Absent clients are skipped, so the step runs in either realm.
 #   - RETIRED_AUDIENCE_MAPPERS ("CLIENT MAPPER AUDIENCE"): an Audience mapper whose audience is no
-#     client of the realm. cms-example's skylab-cms-audience was made by hand and was never in this
-#     repository; there is no skylab-cms client (the CMS's API audience is skycms), and Keycloak 26.8
-#     leaves an audience without a client out of aud, so the mapper adds nothing. It is deleted only
-#     while it is that Audience mapper and the audience client is still missing; otherwise it is kept
-#     with a WARNING.
-#   - RETIRED_ADMIN_CLIENTS: disabled service clients of the Java era (gateway-skylab, super-skylab)
-#     whose service accounts still hold realm-management roles. A disabled client gets no token,
-#     but enabling it again would bring those rights back with it. The direct
-#     realm-management role mappings of its service account are removed; the client, its secret and
-#     its service account stay. An enabled one is left with a WARNING: something may use it. A role
-#     that still reaches the service account another way (a group, a composite realm role) is named in
-#     a WARNING after the run.
+#     client of the realm; Keycloak 26.8 leaves such an audience out of aud, so it adds nothing. It is
+#     deleted only while it is that Audience mapper and the audience client is missing; otherwise it
+#     is kept with a WARNING.
+#   - RETIRED_ADMIN_CLIENTS: unused service clients. The realm-management roles mapped straight to the
+#     service account of a disabled one are removed; the client, its secret and its service account
+#     stay. An enabled one is not touched: something may use it.
+# What the step may not clean up (an enabled client; a realm-management role that reaches the service
+# account through a group or a composite role) is named in a WARNING and in the last line, and the step
+# ends with exit 3, dry run or not (RETIRED_LEFT), so that its exit status alone says it is unfinished.
 RETIRED_AUDIENCE_MAPPERS=('cms-example skylab-cms-audience skylab-cms')
 RETIRED_ADMIN_CLIENTS=(gateway-skylab super-skylab)
+RETIRED_LEFT=''
+
+# other_realm_management_roles ACCOUNT_ID REALM_MANAGEMENT_UUID: the realm-management roles the account
+# holds by anything but a direct mapping, one a line: what is left once the direct ones are removed. A
+# dry run cannot read that from the account's effective roles, where a direct role hides the same role
+# from a group. So the other sources are read: its groups (with their parents and composite roles) and
+# every composite role mapped to it outside realm-management, followed down.
+other_realm_management_roles() {
+  local account=$1 realm_management=$2
+  local mappings_file mapped owner id name rest rows group_ids queue='' next seen=' ' names=''
+  mappings_file=$(mktemp "$WORK_DIR/retired-mappings.XXXXXX") || return 1
+  kcadm_json "users/$account/role-mappings" -r "$TARGET_REALM" >"$mappings_file" || return 1
+  mapped=$(json_tool scope-mappings <"$mappings_file") || return 1
+  while IFS=$'\t' read -r owner _ id _; do
+    [[ -z $id || $owner == realm-management ]] || queue="$queue $id"
+  done <<<"$mapped"
+  while [[ -n ${queue// /} ]]; do
+    next=''
+    for id in $queue; do
+      [[ $seen != *" $id "* ]] || continue
+      seen="$seen$id "
+      # id first, containerId last: a role name holds no comma.
+      rows=$(kcadm get "roles-by-id/$id/composites" -r "$TARGET_REALM" \
+        --fields id,name,containerId --format csv --noquotes) || return 1
+      while IFS=, read -r id name rest; do
+        [[ -n $id ]] || continue
+        next="$next $id"
+        [[ $rest != "$realm_management" ]] || names="$names$name"$'\n'
+      done <<<"$(tr -d '\r' <<<"$rows")"
+    done
+    queue=$next
+  done
+  group_ids=$(kcadm get "users/$account/groups" -r "$TARGET_REALM" --fields id --format csv --noquotes) || return 1
+  for id in $(tr -d '\r' <<<"$group_ids"); do
+    rows=$(kcadm get "groups/$id/role-mappings/clients/$realm_management/composite" -r "$TARGET_REALM" \
+      --fields name --format csv --noquotes) || return 1
+    names="$names$(tr -d '\r' <<<"$rows")"$'\n'
+  done
+  printf '%s' "$names"
+}
 
 retire_audience_mappers() {
   local entry client mapper audience client_uuid audience_uuid mappers_csv mapper_id id name mapper_file type same
@@ -6003,7 +6039,7 @@ retire_audience_mappers() {
 
 retire_admin_roles_of_disabled_clients() {
   local client client_uuid realm_management_uuid client_file enabled service_accounts account_file account_id
-  local roles_csv id name body names composite
+  local roles_csv id name body names left verb
   if ! realm_management_uuid=$(optional_lookup client_id_by_client_id realm-management); then
     return 2
   fi
@@ -6025,6 +6061,7 @@ retire_admin_roles_of_disabled_clients() {
     service_accounts=$(json_tool field serviceAccountsEnabled <"$client_file")
     if [[ $enabled != false ]]; then
       warn "client $client is enabled: the realm-management roles of its service account are kept (disable it first if nothing uses it)"
+      RETIRED_LEFT="$RETIRED_LEFT; client $client is enabled"
       continue
     fi
     if [[ $service_accounts != true ]]; then
@@ -6053,15 +6090,21 @@ retire_admin_roles_of_disabled_clients() {
     else
       log "realm-management roles of $client (disabled): unchanged (none)"
     fi
-    [[ $CHECK_WRITES != true ]] || continue
-    roles_csv=$(kcadm get "users/$account_id/role-mappings/clients/$realm_management_uuid/composite" -r "$TARGET_REALM" \
-      --fields name --format csv --noquotes | tr -d '\r')
-    composite=''
-    while IFS= read -r name; do
-      [[ -z $name ]] || composite="$composite, $name"
-    done <<<"$roles_csv"
-    if [[ -n $composite ]]; then
-      warn "the service account of $client still holds realm-management roles through a group or a composite role: ${composite#, }"
+    if [[ $CHECK_WRITES == true && -n $body ]]; then
+      verb='would still hold'
+      if ! left=$(other_realm_management_roles "$account_id" "$realm_management_uuid"); then
+        printf 'The roles of the service account of %s could not be read\n' "$client" >&2
+        return 1
+      fi
+    else
+      verb='still holds'
+      left=$(kcadm get "users/$account_id/role-mappings/clients/$realm_management_uuid/composite" -r "$TARGET_REALM" \
+        --fields name --format csv --noquotes | tr -d '\r')
+    fi
+    left=$(sed '/^$/d' <<<"$left" | LC_ALL=C sort -u | paste -sd, - | sed 's/,/, /g')
+    if [[ -n $left ]]; then
+      warn "the service account of $client $verb realm-management roles through a group or a composite role: $left"
+      RETIRED_LEFT="$RETIRED_LEFT; $client $verb $left through a group or a composite role"
     fi
   done
 }
@@ -6101,14 +6144,18 @@ if [[ $RECONCILE_ONLY == admin-api ]]; then
   exit 0
 fi
 # Leftovers on retired clients (retire_audience_mappers, retire_admin_roles_of_disabled_clients): an
-# operator step, once per realm; a second run is unchanged.
+# operator step, once per realm; a second run is unchanged. Exit 3: something is left (RETIRED_LEFT).
 if [[ $RECONCILE_ONLY == retired-clients ]]; then
   retire_audience_mappers
   retire_admin_roles_of_disabled_clients
   if [[ $CHECK_WRITES == true ]]; then
     printf 'Retired clients are checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
-  else
+  elif [[ -z $RETIRED_LEFT ]]; then
     printf 'Retired clients are reconciled.\n'
+  fi
+  if [[ -n $RETIRED_LEFT ]]; then
+    printf 'Retired clients are NOT fully cleaned up: %s. Fix that and run the step again.\n' "${RETIRED_LEFT#; }" >&2
+    exit 3
   fi
   exit 0
 fi

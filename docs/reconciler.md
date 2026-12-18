@@ -78,24 +78,21 @@ kimliği kurulamazsa ilk okumada bunu söyleyen satırla durur. `config/bootstra
 kapsamı `account-center-config`'e kendisi de verir. Sandbox realm'inde uzlaştırıcı kimliği
 olmadığından adım her seferinde operatör oturumuyla koşar.
 
-## Kapatılmış istemcilerin artıkları
+## Kullanılmayan istemcilerden kalan kayıtlar
 
-Production'da artık kullanılmayan bazı istemciler kapatıldı (`enabled=false`), silinmedi. Üzerlerinde
-kalan iki tür kayıt `KEYCLOAK_RECONCILE_ONLY=retired-clients` operatör adımıyla temizlenir
-(`KEYCLOAK_RECONCILE_KCADM_CONFIG`; önce `KEYCLOAK_RECONCILE_CHECK=true` ile kuru koşu, ikinci koşu
-hiçbir şey değiştirmez). Adım yalnız adıyla listelenen kayıtlara dokunur; realm'de olmayan istemciyi
-atlar, bu yüzden iki realm'de de koşabilir.
+`KEYCLOAK_RECONCILE_ONLY=retired-clients`, kullanılmayan istemcilerden kalan kayıtları temizleyen operatör
+adımıdır. Yalnız betikte adıyla listelenen kayıtlara dokunur (`RETIRED_AUDIENCE_MAPPERS`: hedefi realm'de
+olmayan audience eşleyicisi; `RETIRED_ADMIN_CLIENTS`: kapalı servis istemcisinin hesabına doğrudan verilmiş
+`realm-management` rolleri). İstemcileri silmez, realm'de olmayan istemciyi atlar; iki realm'de de koşabilir.
 
-- **Hedefi olmayan audience eşleyicisi** (`RETIRED_AUDIENCE_MAPPERS`): `cms-example` istemcisindeki
-  `skylab-cms-audience` eşleyicisi `skylab-cms`'i gösteriyor, ama realm'de böyle bir istemci yok (CMS'in
-  beklediği audience `skycms`). Keycloak 26.8 istemcisi olmayan audience'ı token'a koymadığı için eşleyici
-  hiçbir şey eklemiyor; elle eklenmiş, bu depoda hiç olmamış bir kayıt. Adım onu yalnız hâlâ o istemcinin
-  Audience eşleyicisiyse ve `skylab-cms` istemcisi hâlâ yoksa siler; değilse uyarıyla bırakır.
-- **Kapalı servis istemcilerinin yönetici rolleri** (`RETIRED_ADMIN_CLIENTS`): Java döneminden kalan
-  `gateway-skylab` ve `super-skylab` kapalı, ama servis hesapları `realm-management` rolleri taşıyor.
-  Kapalı istemci token alamaz; yeniden açılırsa bu yetkiler de geri gelir. Adım servis hesabına doğrudan
-  verilmiş `realm-management` rollerini kaldırır; istemci, sırrı ve servis hesabı kalır. Açık bir istemciye dokunmaz (onu kullanan bir şey olabilir) ve uyarır. Bir rol hesaba başka yoldan
-  (grup ya da bileşik rol) hâlâ ulaşıyorsa adım sonunda onu uyarıyla adlandırır.
+1. Kuru koşu: `KEYCLOAK_RECONCILE_KCADM_CONFIG` ve `KEYCLOAK_RECONCILE_CHECK=true`. Her yazımı adlandırır,
+   hiçbir şey yazmaz.
+2. Gerçek koşu: `KEYCLOAK_RECONCILE_CHECK` olmadan. İkinci koşu hiçbir şey değiştirmez.
+
+Adım açık bir istemciye dokunmaz ve gruptan ya da bileşik rolden gelen rolü kaldırmaz. Bunlardan biri varsa
+onu uyarıda ve son satırda adlandırır, öteki kayıtları yine işler ve 3 ile çıkar; kuru koşu da aynı sonucu
+verir. Audience eşleyicisinin hedefi realm'de artık varsa ya da eşleyici değiştirilmişse kayıt kullanımda
+sayılır: uyarıyla bırakılır, çıkış kodunu değiştirmez.
 
 Uzlaştırıcının kimliği bir servis hesabının yönetici rollerini değiştiremediği için adım yalnız operatör
 oturumuyla koşar. Harness: `tests/retired-clients.sh`.

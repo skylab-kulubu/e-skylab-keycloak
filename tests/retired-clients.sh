@@ -1,28 +1,32 @@
 #!/usr/bin/env bash
 # Real-Keycloak contract for the reconciler's retired-clients step (retire_audience_mappers and
-# retire_admin_roles_of_disabled_clients in config/reconcile-account-center.sh): what is left on the
-# clients the role clean-up disabled. Stand-alone: starts the stock Keycloak image this repository builds
+# retire_admin_roles_of_disabled_clients in config/reconcile-account-center.sh): the records unused
+# clients leave behind. Stand-alone: starts the stock Keycloak image this repository builds
 # on (the Dockerfile's KEYCLOAK_IMAGE) in dev mode with docker run --rm and no volume, copies config/
 # into it and runs the step alone with the harness's kcadm session (KEYCLOAK_RECONCILE_KCADM_CONFIG +
 # KEYCLOAK_RECONCILE_ONLY=retired-clients), the way an operator runs it. Real tokens; the container is
 # removed on exit (docker rm -fv).
 #
-# The fixture is production's shape: cms-example (disabled) with the Audience mapper skylab-cms-audience
-# to skylab-cms, which is no client, next to a mapper of its own; gateway-skylab and super-skylab
-# (disabled, confidential, a service account) whose service accounts hold realm-management roles,
-# super-skylab one more through a group.
+# The fixture: cms-example (disabled) with the Audience mapper skylab-cms-audience to skylab-cms, which
+# is no client, next to a mapper of its own; gateway-skylab and super-skylab (disabled, confidential, a
+# service account) whose service accounts hold realm-management roles, super-skylab one more through a
+# group and one through a composite realm role.
 #
 # What it proves:
 #   - without an operator kcadm session the step is refused (exit 2) and changes nothing;
-#   - an enabled gateway-skylab keeps its roles (WARNING); a mapper whose audience client exists, or
+#   - an enabled gateway-skylab keeps its roles: WARNING, exit 3 and a last line that names it, dry run
+#     or not, while the other records are still cleaned up; a mapper whose audience client exists, or
 #     that is no Audience mapper of that client, is kept (WARNING);
 #   - the dry run names each write (the mapper, two role removals) and writes nothing (no admin event);
+#     it names the roles super-skylab would still get through its group and its composite role, also one
+#     it holds directly as well, not those of gateway-skylab's own composite roles, and exits 3;
 #   - the real run deletes the mapper alone (cms-example's other mapper stays), removes the direct
-#     realm-management roles of both service accounts and names the one super-skylab still gets through
-#     its group (WARNING); clients, secrets and service accounts stay;
+#     realm-management roles of both service accounts, names the same roles super-skylab still holds and
+#     exits 3; clients, secrets and service accounts stay;
+#   - once the group and the composite role no longer reach super-skylab the step exits 0;
 #   - gateway-skylab enabled again gets a token but Admin REST answers 403 (before the run: 200);
 #   - a second run changes nothing (no admin event); its dry run withholds nothing;
-#   - a realm without these clients (the sandbox's) is unchanged.
+#   - a realm without these clients is unchanged.
 # Environment: RETIRED_CLIENTS_TEST_PORT (default 18104), RETIRED_CLIENTS_TEST_MEMORY (default 1536m).
 # The jq programs name jq variables, not shell ones:
 # shellcheck disable=SC2016
@@ -185,11 +189,18 @@ for client in gateway-skylab super-skylab; do
 done
 map_roles gateway-skylab manage-users view-users query-groups
 map_roles super-skylab manage-users view-clients
-# super-skylab also gets view-events through a group: the step does not touch groups and names it.
+# super-skylab also gets view-events and, next to its direct one, view-clients (with query-clients,
+# which view-clients holds) through a group, and view-realm through a composite realm role: the step
+# touches neither and names them.
 group_id=$(kcadm create groups -r "$REALM" -i -s name=eski-servisler)
-kcadm add-roles -r "$REALM" --gid "$group_id" --cclientid realm-management --rolename view-events >/dev/null
+kcadm add-roles -r "$REALM" --gid "$group_id" --cclientid realm-management \
+  --rolename view-events --rolename view-clients >/dev/null
 super_account=$(kcadm get "clients/$(client_uuid super-skylab)/service-account-user" -r "$REALM" | jq -r .id)
 kcadm update "users/$super_account/groups/$group_id" -r "$REALM" -n -b '{}' >/dev/null
+kcadm create roles -r "$REALM" -s name=eski-okuyucu >/dev/null
+kcadm add-roles -r "$REALM" --rname eski-okuyucu --cclientid realm-management --rolename view-realm >/dev/null
+kcadm add-roles -r "$REALM" --uusername service-account-super-skylab --rolename eski-okuyucu >/dev/null
+SUPER_LEFT='query-clients, view-clients, view-events, view-realm'
 # Admin REST takes only a token with kc-admin-api (Keycloak 26.8.2): gateway-skylab gets it, so that
 # its status below is decided by its roles alone.
 admin_scope=$(kcadm get client-scopes -r "$REALM" | jq -r '.[] | select(.name == "kc-admin-api") | .id')
@@ -214,9 +225,16 @@ no_admin_event_since "$before" 'the refused step wrote'
 CURRENT_STAGE='kept: an enabled client, a mapper whose audience is a client'
 set_enabled gateway-skylab true
 kcadm create clients -r "$REALM" -s clientId=skylab-cms -s publicClient=false -s standardFlowEnabled=false >/dev/null
-output=$(step_expecting 0 "$REALM")
+output=$(step_expecting 3 "$REALM" -e KEYCLOAK_RECONCILE_CHECK=true)
+expect_line "$output" 'WARNING: client gateway-skylab is enabled: the realm-management roles of its service account are kept' \
+  'the dry run did not name an enabled client'
+expect_line "$output" 'Retired clients are NOT fully cleaned up: client gateway-skylab is enabled; ' 'the dry run did not end as unfinished'
+[[ -n $(direct_roles super-skylab) ]] || fail 'the dry run took roles'
+output=$(step_expecting 3 "$REALM")
 expect_line "$output" 'WARNING: client gateway-skylab is enabled: the realm-management roles of its service account are kept' \
   'an enabled client was not named'
+expect_line "$output" 'Retired clients are NOT fully cleaned up: client gateway-skylab is enabled; ' 'the step did not end as unfinished'
+reject_line "$output" 'Retired clients are reconciled.' 'the unfinished step ended as reconciled'
 expect_line "$output" 'WARNING: audience mapper cms-example/skylab-cms-audience names skylab-cms, which is a client of realm' \
   'a mapper whose audience is a client was not named'
 [[ $(direct_roles gateway-skylab) == 'manage-users query-groups view-users' ]] || fail 'the roles of an enabled client were taken'
@@ -228,7 +246,7 @@ mapper_id=$(kcadm get "clients/$cms_uuid/protocol-mappers/models" -r "$REALM" | 
 mapper=$(kcadm get "clients/$cms_uuid/protocol-mappers/models/$mapper_id" -r "$REALM")
 kcadm update "clients/$cms_uuid/protocol-mappers/models/$mapper_id" -r "$REALM" -f - >/dev/null \
   <<<"$(jq -c '.config["included.client.audience"] = "skycms"' <<<"$mapper")"
-output=$(step_expecting 0 "$REALM")
+output=$(step_expecting 3 "$REALM")
 expect_line "$output" 'WARNING: mapper cms-example/skylab-cms-audience is not the Audience mapper of skylab-cms' \
   'a mapper of another audience was not named'
 [[ $(mapper_names "$cms_uuid") == 'own-claim skylab-cms-audience' ]] || fail 'a mapper of another audience was deleted'
@@ -243,27 +261,32 @@ map_roles super-skylab manage-users view-clients
 CURRENT_STAGE='dry run'
 before=$(newest_admin_event)
 sleep 1
-output=$(step_expecting 0 "$REALM" -e KEYCLOAK_RECONCILE_CHECK=true)
+output=$(step_expecting 3 "$REALM" -e KEYCLOAK_RECONCILE_CHECK=true)
 expect_line "$output" "would kcadm delete clients/$cms_uuid/protocol-mappers/models/$mapper_id" 'the dry run does not name the mapper'
 [[ $(grep -c "would kcadm delete users/<person>/role-mappings/clients/$RM_UUID (body)" <<<"$output") == 2 ]] \
   || { printf '%s\n' "$output" >&2; fail 'the dry run does not name two role removals'; }
 expect_line "$output" 'Retired clients are checked; nothing was written (3 write(s) withheld).' 'the dry run did not end as one'
+expect_line "$output" "WARNING: the service account of super-skylab would still hold realm-management roles through a group or a composite role: $SUPER_LEFT" \
+  'the dry run did not name the roles super-skylab would keep'
+expect_line "$output" "Retired clients are NOT fully cleaned up: super-skylab would still hold $SUPER_LEFT through" 'the dry run did not end as unfinished'
+reject_line "$output" 'WARNING: the service account of gateway-skylab' 'the dry run said gateway-skylab would keep a role'
 no_admin_event_since "$before" 'the dry run wrote'
 [[ $(direct_roles gateway-skylab) == 'manage-users query-groups view-users' ]] || fail 'the dry run took roles'
 
 # ---------------------------------------------------------------------------------------------
 CURRENT_STAGE='real run'
-output=$(step_expecting 0 "$REALM")
+output=$(step_expecting 3 "$REALM")
 expect_line "$output" 'audience mapper cms-example/skylab-cms-audience: updated (deleted; skylab-cms is no client of the realm)' \
   'the mapper was not deleted'
 expect_line "$output" 'realm-management roles of gateway-skylab (disabled): updated (removed from its service account: ' \
   'gateway-skylab kept its roles'
 expect_line "$output" 'realm-management roles of super-skylab (disabled): updated (removed from its service account: ' \
   'super-skylab kept its roles'
-expect_line "$output" 'WARNING: the service account of super-skylab still holds realm-management roles through a group or a composite role: view-events' \
-  'the role super-skylab still gets through its group was not named'
+expect_line "$output" "WARNING: the service account of super-skylab still holds realm-management roles through a group or a composite role: $SUPER_LEFT" \
+  'the roles super-skylab still holds were not named'
+expect_line "$output" "Retired clients are NOT fully cleaned up: super-skylab still holds $SUPER_LEFT through" 'the step did not end as unfinished'
 reject_line "$output" 'WARNING: the service account of gateway-skylab' 'gateway-skylab was said to keep a role'
-expect_line "$output" 'Retired clients are reconciled.' 'the step did not end as reconciled'
+reject_line "$output" 'Retired clients are reconciled.' 'the unfinished step ended as reconciled'
 [[ $(mapper_names "$cms_uuid") == own-claim ]] || fail "cms-example's own mapper was not kept, or the retired one was"
 [[ -z $(direct_roles gateway-skylab) && -z $(direct_roles super-skylab) ]] || fail 'a direct realm-management role is left'
 for client in cms-example gateway-skylab super-skylab; do
@@ -282,12 +305,22 @@ set_enabled gateway-skylab false
 CURRENT_STAGE='second run'
 before=$(newest_admin_event)
 sleep 1
-output=$(step_expecting 0 "$REALM")
+output=$(step_expecting 3 "$REALM")
 reject_line "$output" 'updated' 'the second run changed something'
 expect_line "$output" 'audience mapper cms-example/skylab-cms-audience: unchanged (absent)' 'the second run did not find the mapper gone'
 expect_line "$output" 'realm-management roles of gateway-skylab (disabled): unchanged (none)' 'the second run found a role'
 no_admin_event_since "$before" 'the second run wrote'
+output=$(step_expecting 3 "$REALM" -e KEYCLOAK_RECONCILE_CHECK=true)
+expect_line "$output" "super-skylab still holds $SUPER_LEFT through" 'the dry run after the step did not name what is left'
+
+CURRENT_STAGE='nothing left'
+kcadm delete "users/$super_account/groups/$group_id" -r "$REALM" >/dev/null
+kcadm remove-roles -r "$REALM" --uusername service-account-super-skylab --rolename eski-okuyucu >/dev/null
+output=$(step_expecting 0 "$REALM")
+reject_line "$output" 'WARNING' 'the clean run warned'
+expect_line "$output" 'Retired clients are reconciled.' 'the step did not end as reconciled'
 output=$(step_expecting 0 "$REALM" -e KEYCLOAK_RECONCILE_CHECK=true)
+reject_line "$output" 'WARNING' 'the clean dry run warned'
 expect_line "$output" 'Retired clients are checked; nothing was written (0 write(s) withheld).' 'the dry run after the step withheld a write'
 
 # ---------------------------------------------------------------------------------------------

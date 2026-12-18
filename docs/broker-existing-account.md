@@ -43,9 +43,10 @@ flow override'ının başka bir akışa çevrilmesi pending B12 kanıtını geç
 
 ## Kanıt ve callback sınırı
 
-`EXISTING_USER_INFO` yalnız native aday notudur; kimlik kanıtı değildir. Gerçek
-federated linki Keycloak kendi callback transaction'ında ekler. Yeni kod execution
-sonuçlarını elle SUCCESS yapmaz ve native link ekleme işlemini yeniden uygulamaz.
+`EXISTING_USER_INFO` yalnız native aday notudur; kimlik kanıtı değildir. Soru adımı onu
+ancak bütün etkenler kanıtlandıktan sonra yazar. Gerçek federated linki Keycloak kendi
+callback transaction'ında ekler. Yeni kod execution sonuçlarını elle SUCCESS yapmaz ve
+native link ekleme işlemini yeniden uygulamaz.
 
 Link kodu altı hanelidir, yalnız hedef hesabın güncel primary adresine gider ve
 `Purpose=link` taşır. Login/sign-up kodlarından ayrı single-use namespace kullanır.

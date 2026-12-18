@@ -139,8 +139,9 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
     /**
      * Input naming another person than the one already chosen: the chosen person cannot be replaced
      * (Keycloak 26.8.3), and an error page would tell that the input belongs to someone. The flow
-     * ends with "e-mail sent", as for input naming nobody; the event keeps Keycloak's error for a
-     * different person.
+     * ends with "e-mail sent", as for input naming nobody. The event carries Keycloak's error code for
+     * a different person, {@code different_user_authenticated}; Keycloak's own step, which ends on its
+     * error page here, records {@code invalid_user_credentials}.
      */
     private static void anotherThanTheChosenPerson(AuthenticationFlowContext context, String identifier) {
         context.getAuthenticationSession().setAuthNote(AbstractUsernameFormAuthenticator.ATTEMPTED_USERNAME, identifier);

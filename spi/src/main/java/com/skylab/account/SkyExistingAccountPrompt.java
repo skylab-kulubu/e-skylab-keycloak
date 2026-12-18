@@ -212,7 +212,6 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         auth.setAuthNote(BrokerLinkState.DEADLINE, Integer.toString(Time.currentTime() + LoginCodes.TTL_SECONDS));
         if (password) {
             auth.setAuthNote(BrokerLinkState.STAGE, "password");
-            if (target != null) setCandidate(auth, target);
             password(context).authenticate(nativeContext(context, () -> firstFactor(context, "password_or_passkey")));
             return;
         }
@@ -372,7 +371,11 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         context.success();
     }
 
-    static void setCandidate(AuthenticationSessionModel auth, UserModel selected) {
+    /**
+     * Names the proven person to Keycloak's own steps. Never written before every factor is proven:
+     * Keycloak's forgotten-password page selects the person this note names.
+     */
+    private static void setCandidate(AuthenticationSessionModel auth, UserModel selected) {
         auth.setAuthNote(AbstractIdpAuthenticator.EXISTING_USER_INFO,
                 new ExistingUserInfo(selected.getId(), UserModel.USERNAME, selected.getUsername()).serialize());
     }
@@ -411,22 +414,15 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         return new IdpUsernamePasswordForm(context.getSession()) {
             @Override
             protected boolean validateForm(AuthenticationFlowContext current, MultivaluedMap<String, String> data) {
+                // Before the target is looked up: the answer does not depend on the typed address.
+                if (startedAgainBecauseSomebodyIsSelected(current)) return false;
                 AuthenticationSessionModel auth = current.getAuthenticationSession();
                 UserModel selected = passwordTarget(current);
                 if (selected == null) {
-                    if (current.getUser() != null) {
-                        // The native form would check whoever is selected (USER_SET_BEFORE below), and
-                        // only a credential may select a person here: start again, as authenticate does.
-                        BrokerLinkState.restart(current, "identifier", auth.getAuthNote(BrokerLinkState.IDENTIFIER),
-                                "try_again");
-                        return false;
-                    }
                     // Nobody to check: the native form's unknown-user answer (dummy hash, generic error).
-                    auth.removeAuthNote(AbstractIdpAuthenticator.EXISTING_USER_INFO);
                     auth.setAuthNote(USER_SET_BEFORE_USERNAME_PASSWORD_AUTH, "true");
                     return super.validateForm(current, data);
                 }
-                setCandidate(auth, selected);
                 // The native form's lookup understands the username and e-mail, not a proven
                 // personalEmail alias, and Keycloak (26.8.3) selects a person only once their
                 // password is right, never clearing them again. So the native form checks the
@@ -461,14 +457,19 @@ public final class SkyExistingAccountPrompt implements Authenticator {
 
             @Override
             public void authenticate(AuthenticationFlowContext current) {
-                // Until a credential proves the target, nobody is selected: passkey discovery stays
-                // unidentified and cannot expose the target's credential names or canonical username.
-                if (current.getUser() != null) {
-                    BrokerLinkState.restart(current, "identifier",
-                            current.getAuthenticationSession().getAuthNote(BrokerLinkState.IDENTIFIER), "try_again");
-                    return;
-                }
-                super.authenticate(current);
+                if (!startedAgainBecauseSomebodyIsSelected(current)) super.authenticate(current);
+            }
+
+            /**
+             * Until a credential proves the target, nobody is selected: passkey discovery stays
+             * unidentified and cannot expose the target's credential names or canonical username. With
+             * somebody selected without a credential the flow starts again at the identifier.
+             */
+            private boolean startedAgainBecauseSomebodyIsSelected(AuthenticationFlowContext current) {
+                if (current.getUser() == null) return false;
+                BrokerLinkState.restart(current, "identifier",
+                        current.getAuthenticationSession().getAuthNote(BrokerLinkState.IDENTIFIER), "try_again");
+                return true;
             }
 
             @Override
@@ -497,12 +498,12 @@ public final class SkyExistingAccountPrompt implements Authenticator {
      * Primary e-mail finds that other person: the target is then refused like an unknown input, as the
      * sign-in form refuses it ({@code SkyUsernamePasswordForm#usernameFindsTheSamePerson}).
      */
-    UserModel passwordTarget(AuthenticationFlowContext context) {
+    private UserModel passwordTarget(AuthenticationFlowContext context) {
         UserModel selected = target(context);
         return selected != null && usernameFindsTheSamePerson(context, selected) ? selected : null;
     }
 
-    static boolean usernameFindsTheSamePerson(AuthenticationFlowContext context, UserModel user) {
+    private static boolean usernameFindsTheSamePerson(AuthenticationFlowContext context, UserModel user) {
         UserModel found = KeycloakModelUtils.findUserByNameOrEmail(context.getSession(), context.getRealm(),
                 user.getUsername());
         return found != null && found.getId().equals(user.getId());

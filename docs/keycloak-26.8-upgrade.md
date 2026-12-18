@@ -13,7 +13,7 @@ yükleme provası ve uzlaştırıcı kimliğinin kurulumu için genel yol:
 26.8.3 (15 Aralık 2026) bir güvenlik sürümüdür. Kapattığı açıkların listesi ve ayrıntısı Keycloak'ın
 sürüm notlarındadır; bu depoyu en çok ilgilendirenler passkey girişi (CVE-2026-114461) ile dış kimlik
 sağlayıcıyla ilk giriş akışı (CVE-2026-127227) üzerinedir ve aşağıdaki SPI uyarlamasını gerektirir.
-Production 26.7.4'ten doğrudan 26.8.3'e geçer; 26.8.2 production'da hiç çalışmadı.
+Production 17 Aralık 2026'da 26.7.4'ten doğrudan 26.8.3'e geçti; 26.8.2 production'da hiç çalışmadı.
 
 Kaynaklar: Keycloak'ın
 [upgrading guide](https://www.keycloak.org/docs/latest/upgrading/#migration-changes) (26.7.5, 26.8.0,
@@ -31,11 +31,12 @@ Kaynaklar: Keycloak'ın
     kimseyi seçmez, kaba kuvvet sayımı, sahte hash ve hata metinleri Keycloak'ındır; sayfada ve
     denenen kullanıcı adında yalnız kişinin kendi yazdığı kalır. Hedefin kullanıcı adı Keycloak'ın
     aramasında başka bir kişiyi bulursa (başkasının e-postasına eşit bir kullanıcı adı) parola sayfası
-    bilinmeyen girdi gibi davranır, giriş formu gibi. Parola gönderildiğinde hedef yokken biri seçiliyse
-    akış baştan başlar. Bir etken bir kişiyi seçtikten sonra
-    "başka hesap", "yeni hesap" ya da başka bir adres seçilirse akış baştan başlar; broker bağlamı,
-    sayfanın aşaması, yazılan adres ve bir kez gösterilen hata yeniden yazılır (Keycloak'ın kendi
-    yeniden doğrulama formu da broker bağlamını böyle korur).
+    bilinmeyen girdi gibi davranır, giriş formu gibi. Parola gönderildiğinde biri seçiliyse, yazılan
+    adres ne olursa olsun akış baştan başlar. Hedef, Keycloak'ın kendi adımlarının okuduğu
+    `EXISTING_USER_INFO` notuna ancak bütün etkenler kanıtlanınca yazılır. Bir etken bir kişiyi
+    seçtikten sonra "başka hesap", "yeni hesap" ya da başka bir adres seçilirse akış baştan başlar;
+    broker bağlamı, sayfanın aşaması, yazılan adres ve bir kez gösterilen hata yeniden yazılır
+    (Keycloak'ın kendi yeniden doğrulama formu da broker bağlamını böyle korur).
   - Parola sıfırlamanın kişi seçme adımı (`SkyResetCredentialChooseUser`) kimseyi seçmediğinde akış
     sürer; seçilmiş ama posta gönderilemeyecek kişide (kapalı hesap, Birincil e-postası kulüp alanında)
     akış giriş sayfasında "e-posta gönderildi" mesajıyla biter. Keycloak'ın kendi adımı da böyle yapar.

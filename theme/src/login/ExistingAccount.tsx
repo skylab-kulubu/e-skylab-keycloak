@@ -29,6 +29,8 @@ export default function ExistingAccount({ kcContext, i18n }: Props) {
     : error === "rate_limited" ? msgStr("existingAccountRateLimited")
     : error === "malformed_code" ? msgStr("emailCodeError.malformed_code")
     : error === "resend_too_soon" ? msgStr("emailCodeError.resend_too_soon")
+    : error === "link_expired" ? msgStr("existingAccountExpired")
+    : error === "code_expired" ? msgStr("emailCodeError.code_expired")
     : error ? msgStr("existingAccountTryAgain") : undefined;
 
   return (

@@ -6,6 +6,7 @@ import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,9 @@ import org.keycloak.broker.provider.DefaultDataMarshaller;
 import org.keycloak.broker.provider.IdentityProvider;
 import org.keycloak.broker.social.SocialIdentityProvider;
 import org.keycloak.common.Profile;
+import org.keycloak.common.util.Time;
 import org.keycloak.credential.CredentialInput;
+import org.keycloak.credential.CredentialModel;
 import org.keycloak.credential.hash.PasswordHashProvider;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.forms.login.LoginFormsProvider;
@@ -70,6 +73,9 @@ class SkyExistingAccountPromptTest {
 
     @AfterAll
     static void resetProfile() { if (!profileWasSet) Profile.reset(); }
+
+    @AfterEach
+    void resetClock() { Time.setOffset(0); }
 
     @BeforeEach
     void setup() {
@@ -147,7 +153,8 @@ class SkyExistingAccountPromptTest {
     }
 
     private void action(String action, String field, String value) {
-        posted.clear(); posted.putSingle(SkyExistingAccountPrompt.ACTION, action);
+        posted.clear();
+        if (action != null) posted.putSingle(SkyExistingAccountPrompt.ACTION, action);
         if (field != null) posted.putSingle(field, value);
         attributes.clear(); step.action(context);
     }
@@ -388,6 +395,82 @@ class SkyExistingAccountPromptTest {
         assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
         assertEquals("try_again", notes.get(BrokerLinkState.ERROR));
         verify(context, never()).success();
+    }
+
+    /** The target has an authenticator app; its stored secret is {@code secret}. */
+    private void authenticatorApp(String secret) {
+        CredentialModel app = new CredentialModel();
+        app.setId("app"); app.setCredentialData("{}"); app.setSecretData(secret);
+        when(target.credentialManager().getStoredCredentialsByTypeStream("otp")).thenAnswer(c -> Stream.of(app));
+    }
+
+    private void assertStartedAgainAtTheIdentifier(String error) {
+        assertNull(current.get());
+        assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+        assertEquals("personal@example.org", notes.get(BrokerLinkState.IDENTIFIER));
+        assertNull(notes.get(BrokerLinkState.PROOF));
+        verify(context, never()).success();
+        attributes.clear();
+        step.authenticate(context);
+        assertEquals("identifier", attributes.get("skyExistingAccountStage"));
+        assertEquals(error, attributes.get("skyExistingAccountError"));
+    }
+
+    @Test
+    void theTotpPageStartsAgainWithAMessageOnceTheTenMinutesAreOver() {
+        authenticatorApp("secret");
+        for (boolean reload : new boolean[]{false, true}) {
+            clearInvocations(context, mail);
+            action("verify", "code", send());
+            assertEquals("otp", notes.get(BrokerLinkState.STAGE));
+            assertSame(target, current.get());
+            Time.setOffset(LoginCodes.TTL_SECONDS + 1);
+
+            if (reload) step.authenticate(context);
+            else action(null, "otp", "123456");
+
+            verify(context).resetFlow(any(Runnable.class));
+            assertStartedAgainAtTheIdentifier("link_expired");
+            Time.setOffset(0);
+        }
+    }
+
+    @Test
+    void theRightPasswordAfterTheTenMinutesStartsAgainWithAMessage() {
+        when(users.getUserByUsername(realm, "canonical.user")).thenReturn(target);
+        acceptsPassword(target, "right");
+        action("password", "username", "personal@example.org");
+        Time.setOffset(LoginCodes.TTL_SECONDS + 1);
+
+        postPassword("personal@example.org", "right");
+
+        assertStartedAgainAtTheIdentifier("link_expired");
+    }
+
+    @Test
+    void anAuthenticatorAppChangedMeanwhileStartsAgainInsteadOfShowingTheSameErrorOnEveryReload() {
+        authenticatorApp("secret");
+        action("verify", "code", send());
+        authenticatorApp("another-secret");
+
+        action(null, "otp", "123456");
+
+        assertStartedAgainAtTheIdentifier("try_again");
+    }
+
+    @Test
+    void aNewStartSchedulesThePersonalEmailOfferOfTheNewAccountAgain() {
+        RequiredActionProviderModel offer = new RequiredActionProviderModel();
+        offer.setEnabled(true);
+        when(realm.getRequiredActionProviderByAlias(PersonalEmailOffer.PROVIDER_ID)).thenReturn(offer);
+        notes.put(PersonalEmailOffer.SCHEDULED_NOTE, "school@std.yildiz.edu.tr");
+        current.set(target);
+        notes.put(BrokerLinkState.STAGE, "otp");
+
+        action("new-account", null, null);
+
+        assertEquals("school@std.yildiz.edu.tr", notes.get(PersonalEmailOffer.SCHEDULED_NOTE));
+        verify(auth).addRequiredAction(PersonalEmailOffer.PROVIDER_ID);
     }
 
     /** Posts the password page as the browser does: Keycloak's own form runs, down to validateForm. */

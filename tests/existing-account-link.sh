@@ -161,11 +161,12 @@ ytu_login() {
 
 # What the browser is looking at, for a failure message: no address or token, only the page's shape.
 page_summary() {
-  local title forms errors
+  local title forms errors stage
   title=$(tr '\n' ' ' <<<"$BODY" | grep -Eo '<title>[^<]*</title>' | head -n 1 | sed -e 's/<[^>]*>//g' || true)
   forms=$(grep -Eo '<form[^>]*id="[^"]*"' <<<"$BODY" | grep -Eo 'id="[^"]*"' | paste -sd, - || true)
   errors=$(grep -Eo 'id="input-error[^"]*"' <<<"$BODY" | paste -sd, - || true)
-  printf 'landed=%s HTTP %s title=%s forms=%s errors=%s' "$LANDED" "$STATUS" "${title:-?}" "${forms:-none}" "${errors:-none}"
+  stage=$(grep -Eo 'data-sky-existing-account-(stage|error)="[a-z_-]*"' <<<"$BODY" | cut -d'"' -f2 | paste -sd/ - || true)
+  printf 'landed=%s HTTP %s title=%s forms=%s errors=%s link=%s' "$LANDED" "$STATUS" "${title:-?}" "${forms:-none}" "${errors:-none}" "${stage:-none}"
 }
 
 user_by_username() {

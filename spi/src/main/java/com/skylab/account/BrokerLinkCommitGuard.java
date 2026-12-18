@@ -56,7 +56,16 @@ public final class BrokerLinkCommitGuard {
         try {
             if (!active) throw refused(); // A pending proof cannot outlive turning the protection off.
             protectSubject(session, realm, user, broker);
-            if (!marked) return; // Native/A6 callbacks share the subject guard, their semantics stay native.
+            if (!marked) {
+                // Native/A6 callbacks share the subject guard, their semantics stay native. Only one of
+                // them comes from the prompt, with its stage still set: the person reset their password
+                // on the way and the mailed link finished this login. It takes the proven name too.
+                if (auth != null && auth.getAuthNote(BrokerLinkState.STAGE) != null) {
+                    if (snapshots.locked(session, realm, user) == null) throw refused();
+                    takeProvenName(user, broker, broker.getFirstName(), broker.getLastName());
+                }
+                return;
+            }
             if (!"true".equals(auth.getAuthNote(BrokerLinkState.REQUIRED))) throw refused();
             if (!LoginIdentifiers.ytuIdpAlias(null).equals(broker.getIdpConfig().getAlias())) throw refused();
             BrokerLinkProofs.Proof proof = new BrokerLinkProofs(session.singleUseObjects())
@@ -86,9 +95,7 @@ public final class BrokerLinkCommitGuard {
             // before that wait must not extend its fixed deadline across the callback.
             if (proof.expiresAt() <= Time.currentTime()) throw refused();
 
-            // LEGACY does not sync first/last names for an existing account. Once this link makes
-            // the account a Verified YTÜ account, its locked name must be Microsoft's proven name.
-            if (proof.binding().firstName().isBlank() || proof.binding().lastName().isBlank()) throw refused();
+            takeProvenName(user, broker, proof.binding().firstName(), proof.binding().lastName());
             // The department mapper may call Graph after this hook. The same fixed deadline is
             // checked in Keycloak's prepare phase, before the JPA transaction can commit the link.
             session.getTransactionManager().enlistPrepare(new AbstractKeycloakTransaction() {
@@ -100,15 +107,24 @@ public final class BrokerLinkCommitGuard {
                 }
                 @Override protected void rollbackImpl() { }
             });
-            broker.setEmail(null); // FORCE must preserve primary and the existing verification flag.
-            user.setFirstName(proof.binding().firstName());
-            user.setLastName(proof.binding().lastName());
             auth.removeAuthNote(BrokerLinkState.REQUIRED);
             auth.removeAuthNote(BrokerLinkState.PROOF);
         } catch (RuntimeException failed) {
             session.getTransactionManager().setRollbackOnly();
             throw refused();
         }
+    }
+
+    /**
+     * LEGACY does not sync first/last names for an existing account. Once this link makes the account a
+     * Verified YTÜ account, its locked name must be Microsoft's proven name. The caller holds the
+     * target's row lock: writing a name flushes the whole row.
+     */
+    private static void takeProvenName(UserModel user, BrokeredIdentityContext broker, String first, String last) {
+        if (first == null || first.isBlank() || last == null || last.isBlank()) throw refused();
+        broker.setEmail(null); // FORCE must preserve primary and the existing verification flag.
+        user.setFirstName(first);
+        user.setLastName(last);
     }
 
     private static IdentityBrokerException refused() {

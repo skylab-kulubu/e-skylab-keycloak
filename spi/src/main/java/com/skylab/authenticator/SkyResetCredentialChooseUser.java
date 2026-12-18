@@ -4,6 +4,7 @@ import com.skylab.account.ClubPrimaryChange;
 import com.skylab.account.LoginIdentifiers;
 import org.keycloak.Config;
 import org.keycloak.authentication.AuthenticationFlowContext;
+import org.keycloak.authentication.FlowStatus;
 import org.keycloak.authentication.authenticators.browser.AbstractUsernameFormAuthenticator;
 import org.keycloak.authentication.authenticators.resetcred.ResetCredentialChooseUser;
 import org.keycloak.events.Details;
@@ -117,8 +118,8 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
      */
     private static void withholdFromTheClubMailbox(AuthenticationFlowContext context) {
         UserModel user = context.getUser();
-        if (user == null || !ClubPrimaryChange.due(user)) {
-            return;
+        if (user == null || context.getStatus() == FlowStatus.FORK || !ClubPrimaryChange.due(user)) {
+            return; // FORK: the step already ended the flow with "e-mail sent" and its own event.
         }
         context.getEvent().clone()
                 .user(user)

@@ -32,6 +32,10 @@ import org.keycloak.services.messages.Messages;
  *   <li>Input that names two different people by any route: exactly Keycloak's answer to an
  *       unknown username ({@code user_not_found}, nobody chosen), even where Keycloak's own
  *       lookup alone would pick one of them.</li>
+ *   <li>Input that names another person than the one the flow has already chosen (first-broker
+ *       login, an action token or an SSO cookie chose them, and Keycloak 26.8.3 keeps them): "e-mail
+ *       sent", as for input naming nobody. Keycloak's own step answers this with an error page,
+ *       which would tell that the typed address belongs to someone.</li>
  * </ul>
  *
  * <p>The flow always continues, so the page says "e-mail sent" whatever was typed and no answer
@@ -92,7 +96,11 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
         String identifier = typed.trim();
         LoginIdentifiers.Match match = LoginIdentifiers.resolve(
                 context.getSession(), context.getRealm(), ytuIdpAlias, identifier);
-        if (match instanceof LoginIdentifiers.Ambiguous) {
+        UserModel chosen = context.getUser();
+        if (chosen != null && match instanceof LoginIdentifiers.Person person
+                && !person.user().getId().equals(chosen.getId())) {
+            anotherThanTheChosenPerson(context, identifier);
+        } else if (match instanceof LoginIdentifiers.Ambiguous) {
             chooseNobody(context, identifier);
         } else if (match instanceof LoginIdentifiers.Person person && !person.byKeycloakLookup()) {
             choose(context, identifier, person.user());
@@ -126,6 +134,21 @@ public class SkyResetCredentialChooseUser extends ResetCredentialChooseUser {
                 .detail(Details.USERNAME, identifier)
                 .error(Errors.USER_NOT_FOUND);
         nobodyChosen(context);
+    }
+
+    /**
+     * Input naming another person than the one already chosen: the chosen person cannot be replaced
+     * (Keycloak 26.8.3), and an error page would tell that the input belongs to someone. The flow
+     * ends with "e-mail sent", as for input naming nobody. The event carries Keycloak's error code for
+     * a different person, {@code different_user_authenticated}; Keycloak's own step, which ends on its
+     * error page here, records {@code invalid_user_credentials}.
+     */
+    private static void anotherThanTheChosenPerson(AuthenticationFlowContext context, String identifier) {
+        context.getAuthenticationSession().setAuthNote(AbstractUsernameFormAuthenticator.ATTEMPTED_USERNAME, identifier);
+        context.getEvent().clone()
+                .detail(Details.USERNAME, identifier)
+                .error(Errors.DIFFERENT_USER_AUTHENTICATED);
+        context.forkWithSuccessMessage(new FormMessage(Messages.EMAIL_SENT));
     }
 
     /** What Keycloak's step does for a person it found. */

@@ -10,15 +10,10 @@ yükleme provası ve uzlaştırıcı kimliğinin kurulumu için genel yol:
 `fixURLs`) 26.8.2'de, `manage-users` taşıyan yöneticinin yönetici rolü taşıyan gruba katılarak
 `realm-admin` olması (CVE-2026-94000) 26.8.1'de düzeltildi.
 
-26.8.3 (15 Aralık 2026) bizim kullandığımız yollarda hesap ele geçirmeye varan açıkları kapatır:
-parolasız erişim anahtarı (passkey) girişinde tıklamasız hesap ele geçirme (CVE-2026-114461), dış
-kimlik sağlayıcıyla girişten sonraki akışın işaretinin girişi tamamlayan kişiye bağlı olmaması
-(CVE-2026-127227),
-yetki devri almış yöneticinin grup taşıyarak `realm-admin` olması (CVE-2026-116468, CVE-2026-94000'in
-eksik düzeltmesi), dil değiştirerek zorunlu TOTP kaydını atlama (CVE-2026-114438), `kc_action` ile
-zorunlu eylemleri atlama (CVE-2026-118959) ve sahte yetkilendirme koduyla başka istemcinin oturumunu
-koparma (CVE-2026-119605). Production 26.7.4'ten doğrudan 26.8.3'e geçer; 26.8.2 production'da hiç
-çalışmadı.
+26.8.3 (15 Aralık 2026) bir güvenlik sürümüdür. Kapattığı açıkların listesi ve ayrıntısı Keycloak'ın
+sürüm notlarındadır; bu depoyu en çok ilgilendirenler passkey girişi (CVE-2026-114461) ile dış kimlik
+sağlayıcıyla ilk giriş akışı (CVE-2026-127227) üzerinedir ve aşağıdaki SPI uyarlamasını gerektirir.
+Production 17 Aralık 2026'da 26.7.4'ten doğrudan 26.8.3'e geçti; 26.8.2 production'da hiç çalışmadı.
 
 Kaynaklar: Keycloak'ın
 [upgrading guide](https://www.keycloak.org/docs/latest/upgrading/#migration-changes) (26.7.5, 26.8.0,
@@ -34,13 +29,19 @@ Kaynaklar: Keycloak'ın
   - Var olan hesaba bağlama adımı (`SkyExistingAccountPrompt`) kimseyi bir etken kanıtlamadan seçmez.
     Parola sayfası Keycloak'ın kendi formunu çözülmüş hedefin kullanıcı adıyla koşar: yanlış parola
     kimseyi seçmez, kaba kuvvet sayımı, sahte hash ve hata metinleri Keycloak'ındır; sayfada ve
-    denenen kullanıcı adında yalnız kişinin kendi yazdığı kalır. Bir etken bir kişiyi seçtikten sonra
-    "başka hesap", "yeni hesap" ya da başka bir adres seçilirse akış baştan başlar; broker bağlamı,
-    sayfanın aşaması, yazılan adres ve bir kez gösterilen hata yeniden yazılır (Keycloak'ın kendi
-    yeniden doğrulama formu da broker bağlamını böyle korur).
+    denenen kullanıcı adında yalnız kişinin kendi yazdığı kalır. Hedefin kullanıcı adı Keycloak'ın
+    aramasında başka bir kişiyi bulursa (başkasının e-postasına eşit bir kullanıcı adı) parola sayfası
+    bilinmeyen girdi gibi davranır, giriş formu gibi. Parola gönderildiğinde biri seçiliyse, yazılan
+    adres ne olursa olsun akış baştan başlar. Hedef, Keycloak'ın kendi adımlarının okuduğu
+    `EXISTING_USER_INFO` notuna ancak bütün etkenler kanıtlanınca yazılır. Bir etken bir kişiyi
+    seçtikten sonra "başka hesap", "yeni hesap" ya da başka bir adres seçilirse akış baştan başlar;
+    broker bağlamı, sayfanın aşaması, yazılan adres ve bir kez gösterilen hata yeniden yazılır
+    (Keycloak'ın kendi yeniden doğrulama formu da broker bağlamını böyle korur).
   - Parola sıfırlamanın kişi seçme adımı (`SkyResetCredentialChooseUser`) kimseyi seçmediğinde akış
     sürer; seçilmiş ama posta gönderilemeyecek kişide (kapalı hesap, Birincil e-postası kulüp alanında)
     akış giriş sayfasında "e-posta gönderildi" mesajıyla biter. Keycloak'ın kendi adımı da böyle yapar.
+    Biri seçiliyken yazılan girdi başka bir kişiyi gösterirse de aynı mesajla biter; Keycloak'ın adımı
+    burada hata sayfası verir, bu da girdinin birine ait olduğunu belli ederdi.
   - Kullanıcı adı/parola formu (`SkyUsernamePasswordForm`) bilinmeyen girdide kimseyi temizlemez;
     26.8.3'te yanlış paroladan sonra da kimse seçilmez.
 - **Admin REST API audience (26.8.2):** Admin REST API artık yalnız `aud`'unda realm'in Admin API

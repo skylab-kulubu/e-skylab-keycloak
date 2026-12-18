@@ -340,9 +340,12 @@ Sözleşme: public, yalnız authorization code ve PKCE `S256`; implicit, parola,
 token exchange kapalı. Yönlendirme ve çıkış dönüşü yalnız `http://localhost:8080/` (tam eşleşme), web origin
 yalnız `http://localhost:8080` (Keycloak token ve yenileme isteklerinin CORS cevabını buna göre verir).
 Production'daki gibi tam kapsam ve realm'in varsayılan/isteğe bağlı kapsamları (`offline_access` dahil);
-`aud` `account-center`, core ve `skynotify` production'daki `skyapp`'in aldığı kapsamlardan
-(`skyapp-account-center-audience`, `skyapp-core-audience`, `skynotify-api-audience`). Elle eklenen adresi
-sonraki koşu geri alır. Harness: `tests/sandbox-skyapp-client.sh`.
+`aud` core ve `skynotify`, production'daki `skyapp`'in aldığı kapsamlardan (`skyapp-core-audience`,
+`skynotify-api-audience`). Sandbox'ta Hesap Merkezi (`account-center` istemcisi) olmadığı için
+`skyapp-account-center-audience` verilmez: realm'de olmayan bir istemciyi gösteren audience olmaz. Önceki
+koşuların bıraktığı bu kapsamı adım `skyapp`'ten çıkarır ve başka hiçbir istemci ya da realm varsayılanı
+kullanmıyorsa siler; kullanan varsa uyarıyla bırakır. Realm'e `account-center` istemcisi eklenirse kapsam
+yeniden verilir. Elle eklenen adresi sonraki koşu geri alır. Harness: `tests/sandbox-skyapp-client.sh`.
 
 API'nin kenarındaki CORS listesi production ve sandbox için ortaktır, bu yüzden oraya localhost eklenmez.
 Yerel web sürümünün API'ye ulaşması uygulama tarafında iki iş ister: Keycloak adresinin, realm'in, dönüş

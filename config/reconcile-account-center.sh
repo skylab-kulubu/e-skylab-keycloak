@@ -362,11 +362,11 @@ RABBITMQ_EVENTS=${KEYCLOAK_RABBITMQ_EVENTS:-keep}
 RABBITMQ_EVENT_LISTENER=keycloak-to-rabbitmq
 ACCOUNT_ROLE_ALLOWLIST=(manage-account view-profile manage-account-links)
 case $RECONCILE_ONLY in
-  '' | admin-panel-client | admin-api | login-clients | core-roles | service-roles | news-publisher | skymail | api-docs | sandbox-skyapp | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
+  '' | admin-panel-client | admin-api | retired-clients | login-clients | core-roles | service-roles | news-publisher | skymail | api-docs | sandbox-skyapp | first-broker-login | broker-flows | email-code-login | club-primary | role-groups | leader-app-roles | default-roles | app-assignments | tohum-atamalar) ;;
   # The step's name before core's service roles became a list.
   media-attach) RECONCILE_ONLY=service-roles ;;
   *)
-    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, admin-api, login-clients, core-roles, service-roles, news-publisher, skymail, api-docs, sandbox-skyapp, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
+    printf 'KEYCLOAK_RECONCILE_ONLY must be empty, admin-panel-client, admin-api, retired-clients, login-clients, core-roles, service-roles, news-publisher, skymail, api-docs, sandbox-skyapp, first-broker-login, broker-flows, email-code-login, club-primary, role-groups, leader-app-roles, default-roles, app-assignments or tohum-atamalar, not %s\n' "$RECONCILE_ONLY" >&2
     exit 2
     ;;
 esac
@@ -375,8 +375,8 @@ case $RECONCILE_CHECK in
   true)
     # The whole reconciliation (the reconciler identity) or one operator step that has a dry run.
     if [[ -n $RECONCILE_ONLY ]] \
-      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|api-docs|sandbox-skyapp|admin-api|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
-      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, api-docs, sandbox-skyapp, admin-api, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
+      && [[ ! $RECONCILE_ONLY =~ ^(service-roles|news-publisher|skymail|api-docs|sandbox-skyapp|admin-api|retired-clients|role-groups|leader-app-roles|core-roles|default-roles|broker-flows|login-clients|app-assignments|tohum-atamalar)$ || -z $OPERATOR_KCADM_CONFIG ]]; then
+      printf 'KEYCLOAK_RECONCILE_CHECK=true is a dry run of the operator step KEYCLOAK_RECONCILE_ONLY=service-roles (or news-publisher, skymail, api-docs, sandbox-skyapp, admin-api, retired-clients, core-roles, role-groups, leader-app-roles, default-roles, broker-flows, login-clients, tohum-atamalar) with KEYCLOAK_RECONCILE_KCADM_CONFIG only, or of the whole reconciliation with the reconciler identity\n' >&2
       exit 2
     fi
     ;;
@@ -427,6 +427,12 @@ fi
 if [[ $RECONCILE_ONLY == sandbox-skyapp && -z $OPERATOR_KCADM_CONFIG ]]; then
   rm -f "$KCADM_CONFIG"
   printf 'KEYCLOAK_RECONCILE_ONLY=sandbox-skyapp is an operator step: set KEYCLOAK_RECONCILE_KCADM_CONFIG (the sandbox realm has no reconciler identity)\n' >&2
+  exit 2
+fi
+if [[ $RECONCILE_ONLY == retired-clients && -z $OPERATOR_KCADM_CONFIG ]]; then
+  rm -f "$KCADM_CONFIG"
+  printf 'KEYCLOAK_RECONCILE_ONLY=retired-clients is an operator step: set KEYCLOAK_RECONCILE_KCADM_CONFIG (it removes realm-management roles from service accounts, which the reconciler identity %s may not)\n' \
+    "$CONFIG_CLIENT_ID" >&2
   exit 2
 fi
 if [[ $RECONCILE_ONLY == role-groups || $RECONCILE_ONLY == leader-app-roles ]]; then
@@ -576,7 +582,7 @@ BASE_URL=$(normalize_account_center_base_url \
 # placeholder answers an empty list (an empty object for one resource or a mapping set, nothing in
 # CSV), so that a step goes on as if the thing were made and empty. Anything else is read live.
 CHECK_WRITES=false
-if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail|api-docs|sandbox-skyapp|admin-api)$ ) ]]; then
+if [[ $RECONCILE_CHECK == true && ( -z $RECONCILE_ONLY || $RECONCILE_ONLY =~ ^(core-roles|default-roles|broker-flows|login-clients|news-publisher|skymail|api-docs|sandbox-skyapp|admin-api|retired-clients)$ ) ]]; then
   CHECK_WRITES=true
 fi
 CHECK_ID_PREFIX=checked-not-created-
@@ -754,8 +760,9 @@ id_from_csv() {
 # FIELD is WANTED; status 1 when there is none, 2 when the list cannot be read. Each kcadm call starts
 # a JVM, and a run looks the same few clients up some twenty times, so the "id,FIELD" list is kept in
 # WORK_DIR (a file, since most callers run in a command substitution) and an id found there is used
-# again: a run deletes no client and no client scope, and Keycloak never changes an id. A name not in
-# the kept list is read again, because a step of the run may have created it since.
+# again: a run deletes no client, and a client scope only as its last use of that name (the sandbox's
+# skyapp-account-center-audience, retire_skyapp_account_center_scope); Keycloak never changes an id. A
+# name not in the kept list is read again, because a step of the run may have created it since.
 cached_id_by_name() {
   local path=$1 field=$2 wanted=$3 what=$4
   local cache="$WORK_DIR/ids-$path.csv" csv
@@ -2888,19 +2895,23 @@ reconcile_account_scope_mappings() {
   fi
 }
 
-# reconcile_skyapp_audience [UUID]: UUID is skyapp's id when the caller already holds it (the
-# sandbox-skyapp step, whose dry run has only a placeholder for a client it would make).
+# reconcile_skyapp_audience [UUID [without-account-center]]: UUID is skyapp's id when the caller already
+# holds it (the sandbox-skyapp step, whose dry run has only a placeholder for a client it would make);
+# without-account-center leaves the account-center audience out (a realm without that client, the
+# sandbox's).
 reconcile_skyapp_audience() {
-  local skyapp_client_uuid=${1:-} skyapp_scope_uuid
+  local skyapp_client_uuid=${1:-} account_center=${2:-} skyapp_scope_uuid
   [[ -n $skyapp_client_uuid ]] || skyapp_client_uuid=$(optional_lookup client_id_by_client_id "$SKYAPP_CLIENT_ID")
   if [[ -z $skyapp_client_uuid ]]; then
     printf 'Required client was not found: %s\n' "$SKYAPP_CLIENT_ID" >&2
     exit 1
   fi
-  ensure_client_scope "$SKYAPP_SCOPE_NAME" \
-    "$CONFIG_DIR/skyapp-account-center-audience-mappers.json"
-  skyapp_scope_uuid=$ENSURED_SCOPE_ID
-  ensure_default_client_scope "$skyapp_client_uuid" "$skyapp_scope_uuid" "$SKYAPP_SCOPE_NAME"
+  if [[ $account_center != without-account-center ]]; then
+    ensure_client_scope "$SKYAPP_SCOPE_NAME" \
+      "$CONFIG_DIR/skyapp-account-center-audience-mappers.json"
+    skyapp_scope_uuid=$ENSURED_SCOPE_ID
+    ensure_default_client_scope "$skyapp_client_uuid" "$skyapp_scope_uuid" "$SKYAPP_SCOPE_NAME"
+  fi
   # The person's own SkyNotify endpoints (the in-app inbox, GET /v1/me/inbox) take a person's token with aud skynotify and no role. sky-app's access token gets it from the
   # same scope the SkyNotify UI's does (skynotify-api-audience: one Audience mapper, access token and
   # introspection only), kept among sky-app's default scopes. The scope is shared by skynotify and
@@ -5728,8 +5739,12 @@ JSON
 #   - http://localhost:8080/ as the only redirect URI (exact match; the web build returns to its root
 #     with ?code=) and post-logout redirect URI, http://localhost:8080 as the only web origin (Keycloak
 #     answers the token and refresh calls' CORS from it), rootUrl the origin, baseUrl its root page;
-#   - the audiences production's skyapp gets from reconcile_skyapp_audience: account-center, core and
-#     skynotify in its default scopes.
+#   - the audiences production's skyapp gets from reconcile_skyapp_audience in its default scopes: core
+#     and skynotify, and account-center only when the realm has that client. The sandbox has no Account
+#     Center (no account-center client), and an audience must not name a client the realm lacks
+#     (Keycloak 26.8 leaves it out of aud anyway): there skyapp does not get skyapp-account-center-audience,
+#     and the scope, which earlier runs of this step made, is taken off skyapp and deleted once no other
+#     client and no realm default uses it (retire_skyapp_account_center_scope).
 # The port is fixed: the developer starts the dev server on it (flutter run -d chrome --web-port 8080).
 # The sandbox realm has no reconciler identity: an operator runs the step with their own kcadm session;
 # every run puts the contract back.
@@ -5738,7 +5753,7 @@ SANDBOX_SKYAPP_CLIENT_NAME='SkyApp (yerel geliştirme)'
 SANDBOX_SKYAPP_CLIENT_DESCRIPTION="SkyApp'in web sürümü yerelde (http://localhost:8080) sandbox'a karşı geliştirilirken giriş. Yalnız sandbox realm'inde; production'daki skyapp ayrı. config/reconcile-account-center.sh yapar."
 
 reconcile_sandbox_skyapp_client() {
-  local client_id=$SKYAPP_CLIENT_ID client_uuid desired_file="$WORK_DIR/client-sandbox-$SKYAPP_CLIENT_ID.json"
+  local client_id=$SKYAPP_CLIENT_ID client_uuid account_center_uuid desired_file="$WORK_DIR/client-sandbox-$SKYAPP_CLIENT_ID.json"
   if [[ $TARGET_REALM != e-skylab-sandbox ]]; then
     printf 'reconcile_sandbox_skyapp_client runs in e-skylab-sandbox only, not %s\n' "$TARGET_REALM" >&2
     return 2
@@ -5792,7 +5807,54 @@ reconcile_sandbox_skyapp_client() {
 JSON
   apply_fields_if_changed "client $client_id ($SANDBOX_SKYAPP_ORIGIN/, local development)" "$desired_file" \
     "clients/$client_uuid" -r "$TARGET_REALM"
-  reconcile_skyapp_audience "$client_uuid"
+  if ! account_center_uuid=$(optional_lookup client_id_by_client_id "$CLIENT_ID"); then
+    return 2
+  fi
+  if [[ -n $account_center_uuid ]]; then
+    reconcile_skyapp_audience "$client_uuid"
+  else
+    reconcile_skyapp_audience "$client_uuid" without-account-center
+    retire_skyapp_account_center_scope "$client_uuid"
+  fi
+}
+
+# retire_skyapp_account_center_scope UUID: skyapp-account-center-audience out of skyapp's (UUID)
+# scopes, then the realm scope itself deleted when no other client has it among its default or
+# optional scopes and it is no realm default scope. Keycloak deletes a scope that is still in use
+# without asking (it drops the links), so the use is read first; a scope another client still uses
+# is kept with a WARNING naming it. For the sandbox realm, which has no account-center client.
+retire_skyapp_account_center_scope() {
+  local skyapp_client_uuid=$1 scope_id clients_csv id other kind linked users=''
+  detach_client_scopes "$SKYAPP_CLIENT_ID" "$skyapp_client_uuid" "$SKYAPP_SCOPE_NAME"
+  if ! scope_id=$(optional_lookup client_scope_id_by_name "$SKYAPP_SCOPE_NAME"); then
+    return 2
+  fi
+  if [[ -z $scope_id ]]; then
+    log "client scope $SKYAPP_SCOPE_NAME: unchanged (absent; the realm has no $CLIENT_ID client)"
+    return 0
+  fi
+  for kind in default optional; do
+    linked=$(kcadm get "default-$kind-client-scopes" -r "$TARGET_REALM" --fields id --format csv --noquotes | tr -d '\r')
+    if grep -Fxq "$scope_id" <<<"$linked"; then
+      users="$users realm-default-$kind"
+    fi
+  done
+  clients_csv=$(kcadm get clients -r "$TARGET_REALM" --fields id,clientId --format csv --noquotes | tr -d '\r')
+  while IFS=, read -r id other; do
+    [[ -n $id && $other != "$SKYAPP_CLIENT_ID" ]] || continue
+    for kind in default optional; do
+      linked=$(kcadm get "clients/$id/$kind-client-scopes" -r "$TARGET_REALM" --fields id --format csv --noquotes | tr -d '\r')
+      if grep -Fxq "$scope_id" <<<"$linked"; then
+        users="$users $other"
+      fi
+    done
+  done <<<"$clients_csv"
+  if [[ -n $users ]]; then
+    warn "client scope $SKYAPP_SCOPE_NAME names $CLIENT_ID, which is not in realm $TARGET_REALM, but is still used by:$users; kept"
+    return 0
+  fi
+  kcadm delete "client-scopes/$scope_id" -r "$TARGET_REALM" >/dev/null
+  log "client scope $SKYAPP_SCOPE_NAME: updated (deleted; the realm has no $CLIENT_ID client and no other client uses it)"
 }
 
 # detach_client_scopes CLIENT UUID SCOPE...: each realm scope SCOPE out of the client's default and
@@ -5871,6 +5933,182 @@ reconcile_admin_api_audience() {
   done
 }
 
+# retired-clients: an operator step that cleans up what unused clients leave behind, each record named
+# here so that nothing else is touched (KEYCLOAK_RECONCILE_ONLY=retired-clients with
+# KEYCLOAK_RECONCILE_KCADM_CONFIG: the reconciler identity may not change a service account's admin
+# roles). KEYCLOAK_RECONCILE_CHECK=true: a dry run (every kcadm write withheld); a second real run:
+# every line unchanged. Absent clients are skipped, so the step runs in either realm.
+#   - RETIRED_AUDIENCE_MAPPERS ("CLIENT MAPPER AUDIENCE"): an Audience mapper whose audience is no
+#     client of the realm; Keycloak 26.8 leaves such an audience out of aud, so it adds nothing. It is
+#     deleted only while it is that Audience mapper and the audience client is missing; otherwise it
+#     is kept with a WARNING.
+#   - RETIRED_ADMIN_CLIENTS: unused service clients. The realm-management roles mapped straight to the
+#     service account of a disabled one are removed; the client, its secret and its service account
+#     stay. An enabled one is not touched: something may use it.
+# What the step may not clean up (an enabled client; a realm-management role that reaches the service
+# account through a group or a composite role) is named in a WARNING and in the last line, and the step
+# ends with exit 3, dry run or not (RETIRED_LEFT), so that its exit status alone says it is unfinished.
+RETIRED_AUDIENCE_MAPPERS=('cms-example skylab-cms-audience skylab-cms')
+RETIRED_ADMIN_CLIENTS=(gateway-skylab super-skylab)
+RETIRED_LEFT=''
+
+# other_realm_management_roles ACCOUNT_ID REALM_MANAGEMENT_UUID: the realm-management roles the account
+# holds by anything but a direct mapping, one a line: what is left once the direct ones are removed. A
+# dry run cannot read that from the account's effective roles, where a direct role hides the same role
+# from a group. So the other sources are read: its groups (with their parents and composite roles) and
+# every composite role mapped to it outside realm-management, followed down.
+other_realm_management_roles() {
+  local account=$1 realm_management=$2
+  local mappings_file mapped owner id name rest rows group_ids queue='' next seen=' ' names=''
+  mappings_file=$(mktemp "$WORK_DIR/retired-mappings.XXXXXX") || return 1
+  kcadm_json "users/$account/role-mappings" -r "$TARGET_REALM" >"$mappings_file" || return 1
+  mapped=$(json_tool scope-mappings <"$mappings_file") || return 1
+  while IFS=$'\t' read -r owner _ id _; do
+    [[ -z $id || $owner == realm-management ]] || queue="$queue $id"
+  done <<<"$mapped"
+  while [[ -n ${queue// /} ]]; do
+    next=''
+    for id in $queue; do
+      [[ $seen != *" $id "* ]] || continue
+      seen="$seen$id "
+      # id first, containerId last: a role name holds no comma.
+      rows=$(kcadm get "roles-by-id/$id/composites" -r "$TARGET_REALM" \
+        --fields id,name,containerId --format csv --noquotes) || return 1
+      while IFS=, read -r id name rest; do
+        [[ -n $id ]] || continue
+        next="$next $id"
+        [[ $rest != "$realm_management" ]] || names="$names$name"$'\n'
+      done <<<"$(tr -d '\r' <<<"$rows")"
+    done
+    queue=$next
+  done
+  group_ids=$(kcadm get "users/$account/groups" -r "$TARGET_REALM" --fields id --format csv --noquotes) || return 1
+  for id in $(tr -d '\r' <<<"$group_ids"); do
+    rows=$(kcadm get "groups/$id/role-mappings/clients/$realm_management/composite" -r "$TARGET_REALM" \
+      --fields name --format csv --noquotes) || return 1
+    names="$names$(tr -d '\r' <<<"$rows")"$'\n'
+  done
+  printf '%s' "$names"
+}
+
+retire_audience_mappers() {
+  local entry client mapper audience client_uuid audience_uuid mappers_csv mapper_id id name mapper_file type same
+  for entry in "${RETIRED_AUDIENCE_MAPPERS[@]}"; do
+    read -r client mapper audience <<<"$entry"
+    if ! client_uuid=$(optional_lookup client_id_by_client_id "$client"); then
+      return 2
+    fi
+    if [[ -z $client_uuid ]]; then
+      log "audience mapper $client/$mapper: unchanged (absent; no client $client)"
+      continue
+    fi
+    mappers_csv=$(kcadm get "clients/$client_uuid/protocol-mappers/models" -r "$TARGET_REALM" \
+      --fields id,name --format csv --noquotes | tr -d '\r')
+    mapper_id=''
+    while IFS=, read -r id name; do
+      if [[ $name == "$mapper" ]]; then
+        mapper_id=$id
+      fi
+    done <<<"$mappers_csv"
+    if [[ -z $mapper_id ]]; then
+      log "audience mapper $client/$mapper: unchanged (absent)"
+      continue
+    fi
+    mapper_file=$(mktemp "$WORK_DIR/retired-mapper.XXXXXX")
+    kcadm_json "clients/$client_uuid/protocol-mappers/models/$mapper_id" -r "$TARGET_REALM" >"$mapper_file"
+    type=$(json_tool field protocolMapper <"$mapper_file")
+    same=no
+    if json_tool config-value included.client.audience "$audience" <"$mapper_file" >/dev/null; then
+      same=yes
+    fi
+    if [[ $type != oidc-audience-mapper || $same != yes ]]; then
+      warn "mapper $client/$mapper is not the Audience mapper of $audience ($type); kept"
+      continue
+    fi
+    if ! audience_uuid=$(optional_lookup client_id_by_client_id "$audience"); then
+      return 2
+    fi
+    if [[ -n $audience_uuid ]]; then
+      warn "audience mapper $client/$mapper names $audience, which is a client of realm $TARGET_REALM; kept"
+      continue
+    fi
+    kcadm delete "clients/$client_uuid/protocol-mappers/models/$mapper_id" -r "$TARGET_REALM" >/dev/null
+    log "audience mapper $client/$mapper: updated (deleted; $audience is no client of the realm)"
+  done
+}
+
+retire_admin_roles_of_disabled_clients() {
+  local client client_uuid realm_management_uuid client_file enabled service_accounts account_file account_id
+  local roles_csv id name body names left verb
+  if ! realm_management_uuid=$(optional_lookup client_id_by_client_id realm-management); then
+    return 2
+  fi
+  if [[ -z $realm_management_uuid ]]; then
+    printf 'Required client was not found: realm-management\n' >&2
+    return 1
+  fi
+  for client in "${RETIRED_ADMIN_CLIENTS[@]}"; do
+    if ! client_uuid=$(optional_lookup client_id_by_client_id "$client"); then
+      return 2
+    fi
+    if [[ -z $client_uuid ]]; then
+      log "realm-management roles of $client: unchanged (absent)"
+      continue
+    fi
+    client_file=$(mktemp "$WORK_DIR/retired-client.XXXXXX")
+    kcadm_json "clients/$client_uuid" -r "$TARGET_REALM" --fields enabled,serviceAccountsEnabled >"$client_file"
+    enabled=$(json_tool field enabled <"$client_file")
+    service_accounts=$(json_tool field serviceAccountsEnabled <"$client_file")
+    if [[ $enabled != false ]]; then
+      warn "client $client is enabled: the realm-management roles of its service account are kept (disable it first if nothing uses it)"
+      RETIRED_LEFT="$RETIRED_LEFT; client $client is enabled"
+      continue
+    fi
+    if [[ $service_accounts != true ]]; then
+      log "realm-management roles of $client: unchanged (disabled, no service account)"
+      continue
+    fi
+    account_file=$(mktemp "$WORK_DIR/retired-account.XXXXXX")
+    kcadm_json "clients/$client_uuid/service-account-user" -r "$TARGET_REALM" --fields id >"$account_file"
+    account_id=$(json_tool field id <"$account_file")
+    if [[ -z $account_id ]]; then
+      printf 'The service account of %s could not be read\n' "$client" >&2
+      return 1
+    fi
+    roles_csv=$(kcadm get "users/$account_id/role-mappings/clients/$realm_management_uuid" -r "$TARGET_REALM" \
+      --fields id,name --format csv --noquotes | tr -d '\r')
+    body='' names=''
+    while IFS=, read -r id name; do
+      [[ -n $id && -n $name ]] || continue
+      body="$body,{\"id\":\"$id\",\"name\":\"$name\"}"
+      names="$names, $name"
+    done <<<"$roles_csv"
+    if [[ -n $body ]]; then
+      kcadm delete "users/$account_id/role-mappings/clients/$realm_management_uuid" -r "$TARGET_REALM" \
+        -b "[${body#,}]" >/dev/null
+      log "realm-management roles of $client (disabled): updated (removed from its service account: ${names#, })"
+    else
+      log "realm-management roles of $client (disabled): unchanged (none)"
+    fi
+    if [[ $CHECK_WRITES == true && -n $body ]]; then
+      verb='would still hold'
+      if ! left=$(other_realm_management_roles "$account_id" "$realm_management_uuid"); then
+        printf 'The roles of the service account of %s could not be read\n' "$client" >&2
+        return 1
+      fi
+    else
+      verb='still holds'
+      left=$(kcadm get "users/$account_id/role-mappings/clients/$realm_management_uuid/composite" -r "$TARGET_REALM" \
+        --fields name --format csv --noquotes | tr -d '\r')
+    fi
+    left=$(sed '/^$/d' <<<"$left" | LC_ALL=C sort -u | paste -sd, - | sed 's/,/, /g')
+    if [[ -n $left ]]; then
+      warn "the service account of $client $verb realm-management roles through a group or a composite role: $left"
+      RETIRED_LEFT="$RETIRED_LEFT; $client $verb $left through a group or a composite role"
+    fi
+  done
+}
+
 if [[ -z $OPERATOR_KCADM_CONFIG ]]; then
   authenticate
 fi
@@ -5902,6 +6140,22 @@ if [[ $RECONCILE_ONLY == admin-api ]]; then
     printf 'Admin API audience is checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
   else
     printf 'Admin API audience is reconciled.\n'
+  fi
+  exit 0
+fi
+# Leftovers on retired clients (retire_audience_mappers, retire_admin_roles_of_disabled_clients): an
+# operator step, once per realm; a second run is unchanged. Exit 3: something is left (RETIRED_LEFT).
+if [[ $RECONCILE_ONLY == retired-clients ]]; then
+  retire_audience_mappers
+  retire_admin_roles_of_disabled_clients
+  if [[ $CHECK_WRITES == true ]]; then
+    printf 'Retired clients are checked; nothing was written (%s write(s) withheld).\n' "$(check_writes_withheld)"
+  elif [[ -z $RETIRED_LEFT ]]; then
+    printf 'Retired clients are reconciled.\n'
+  fi
+  if [[ -n $RETIRED_LEFT ]]; then
+    printf 'Retired clients are NOT fully cleaned up: %s. Fix that and run the step again.\n' "${RETIRED_LEFT#; }" >&2
+    exit 3
   fi
   exit 0
 fi

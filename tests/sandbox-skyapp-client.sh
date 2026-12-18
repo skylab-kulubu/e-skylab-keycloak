@@ -16,16 +16,22 @@
 #   - its real run makes skyapp public with the authorization code flow alone and PKCE S256
 #     required (no front-channel logout), http://localhost:8080/ as the only redirect URI and post-logout redirect URI,
 #     http://localhost:8080 as the only web origin, full scope (as production's skyapp), and the
-#     default scopes skyapp-account-center-audience, skynotify-api-audience and skyapp-core-audience;
-#     the realm's offline_access stays among its optional scopes;
+#     default scopes skynotify-api-audience and skyapp-core-audience; the realm's offline_access stays
+#     among its optional scopes. The sandbox has no account-center client, so skyapp-account-center-audience
+#     is neither made nor given;
 #   - a real login (authorization code, PKCE, no secret, scope with offline_access) returning to
-#     http://localhost:8080/ gives azp skyapp, aud account-center, core and skynotify, and an offline
+#     http://localhost:8080/ gives azp skyapp, aud core and skynotify (no account-center), and an offline
 #     refresh token that refreshes; the token response carries Access-Control-Allow-Origin for
 #     http://localhost:8080 and none for another origin;
 #   - Keycloak refuses another redirect URI (production's web address among them), a request without
 #     PKCE and the password grant;
 #   - a second run changes nothing (no admin event); an address added by hand is taken out by the
-#     next run.
+#     next run;
+#   - skyapp-account-center-audience as earlier runs left it (on skyapp, its mapper naming the missing
+#     account-center): while another client still uses it, the run takes it off skyapp and keeps it
+#     (WARNING naming that client); once no other client does, the dry run names its removal and writes
+#     nothing, the run deletes it, and the next run is unchanged;
+#   - a sandbox with an account-center client: skyapp gets the scope again and aud account-center.
 # Environment: SANDBOX_SKYAPP_TEST_PORT (default 18098), SANDBOX_SKYAPP_TEST_MEMORY (default 1536m).
 # The jq programs name jq variables, not shell ones:
 # shellcheck disable=SC2016
@@ -117,6 +123,9 @@ json_assert() {
 client_uuid() { # client_uuid CLIENT [REALM]
   kcadm get clients -r "${2:-$REALM}" -q "clientId=$1" | jq -r --arg id "$1" '.[] | select(.clientId == $id) | .id'
 }
+account_center_scope() {
+  kcadm get client-scopes -r "$REALM" | jq -r '.[] | select(.name == "skyapp-account-center-audience") | .id'
+}
 newest_admin_event() {
   kcadm get admin-events -r "$REALM" -q max=1 | jq -r '.[0].time // 0'
 }
@@ -195,8 +204,10 @@ assert_client() {
      and .attributes["standard.token.exchange.enabled"] == "false"' \
     "the client $CLIENT is not the public PKCE client of $CALLBACK" --arg o "$ORIGIN" --arg r "$CALLBACK"
   json_assert "$(kcadm get "clients/$uuid/default-client-scopes" -r "$REALM" -c)" \
-    '[.[].name] as $n | all(["skyapp-account-center-audience", "skynotify-api-audience", "skyapp-core-audience"][]; . as $w | $n | index($w) != null)' \
-    "the default scopes of $CLIENT lack an audience scope"
+    '[.[].name] as $n | all(["skynotify-api-audience", "skyapp-core-audience"][]; . as $w | $n | index($w) != null)
+     and ($n | index("skyapp-account-center-audience") == null)' \
+    "the default scopes of $CLIENT lack an audience scope or name account-center"
+  [[ -z $(account_center_scope) ]] || fail 'the realm has the client scope skyapp-account-center-audience'
   json_assert "$(kcadm get "clients/$uuid/optional-client-scopes" -r "$REALM" -c)" \
     '[.[].name] | index("offline_access") != null' "offline_access is not among the optional scopes of $CLIENT"
 }
@@ -225,8 +236,9 @@ CURRENT_STAGE='fixture realms'
 for realm in "$REALM" "$PRODUCTION_REALM"; do
   kcadm create realms -s realm="$realm" -s enabled=true -s adminEventsEnabled=true >/dev/null
 done
-# The APIs whose audience skyapp's token names (resource clients, no login).
-for api in core skynotify account-center; do
+# The APIs whose audience skyapp's token names (resource clients, no login); the sandbox has no
+# account-center (the last stage adds it).
+for api in core skynotify; do
   kcadm create clients -r "$REALM" -s "clientId=$api" -s publicClient=false -s standardFlowEnabled=false >/dev/null
 done
 person_uuid=$(kcadm create users -r "$REALM" -i -s "username=$PERSON" -s enabled=true \
@@ -271,8 +283,8 @@ LOGIN_HEADERS=$(mktemp "${TMPDIR:-/tmp}/sandbox-skyapp-headers.XXXXXX")
 response=$(login)
 access=$(jwt_payload "$(jq -r .access_token <<<"$response")")
 json_assert "$access" '.azp == "skyapp" and ((.aud // []) | if type == "array" then . else [.] end
-    | (index("core") != null and index("skynotify") != null and index("account-center") != null))' \
-  'the access token lacks azp skyapp or aud core, skynotify and account-center'
+    | (index("core") != null and index("skynotify") != null and index("account-center") == null))' \
+  'the access token lacks azp skyapp or aud core and skynotify, or names account-center'
 json_assert "$(jwt_payload "$(jq -r .refresh_token <<<"$response")")" '.typ == "Offline"' \
   'the app asked for offline_access but got no offline refresh token'
 acao=$(tr -d '\r' <"$LOGIN_HEADERS" | sed -n 's/^[Aa]ccess-[Cc]ontrol-[Aa]llow-[Oo]rigin: //p')
@@ -320,5 +332,55 @@ kcadm update "clients/$uuid" -r "$REALM" -s 'redirectUris=["http://localhost:808
 output=$(step_expecting 0 "$REALM")
 expect_line "$output" "client $CLIENT ($ORIGIN/, local development): updated" 'the step did not put the addresses back'
 assert_client
+
+# ---------------------------------------------------------------------------------------------
+CURRENT_STAGE='account-center audience left by earlier runs'
+# As earlier runs of the step left the sandbox: the scope with its mapper to account-center, a default
+# scope of skyapp; another client (core, optional) uses it too.
+scope_id=$(kcadm create client-scopes -r "$REALM" -i -s name=skyapp-account-center-audience -s protocol=openid-connect)
+kcadm create "client-scopes/$scope_id/protocol-mappers/models" -r "$REALM" -f - >/dev/null \
+  <<<"$(jq -c '.[0]' "$REPOSITORY_ROOT/config/skyapp-account-center-audience-mappers.json")"
+kcadm update "clients/$uuid/default-client-scopes/$scope_id" -r "$REALM" -n -b '{}' >/dev/null
+core_uuid=$(client_uuid core)
+kcadm update "clients/$core_uuid/optional-client-scopes/$scope_id" -r "$REALM" -n -b '{}' >/dev/null
+output=$(step_expecting 0 "$REALM")
+expect_line "$output" 'client scopes of skyapp without skyapp-account-center-audience: updated (-default:skyapp-account-center-audience)' \
+  'the step did not take the scope off skyapp'
+expect_line "$output" "WARNING: client scope skyapp-account-center-audience names account-center, which is not in realm $REALM, but is still used by: core; kept" \
+  'the step did not name the other client that uses the scope'
+[[ $(account_center_scope) == "$scope_id" ]] || fail 'the step deleted a scope another client uses'
+kcadm delete "clients/$core_uuid/optional-client-scopes/$scope_id" -r "$REALM" >/dev/null
+kcadm update "clients/$uuid/default-client-scopes/$scope_id" -r "$REALM" -n -b '{}' >/dev/null
+before=$(newest_admin_event)
+sleep 1
+output=$(step_expecting 0 "$REALM" -e KEYCLOAK_RECONCILE_CHECK=true)
+expect_line "$output" "would kcadm delete clients/$uuid/default-client-scopes/$scope_id" 'the dry run does not name the scope taken off skyapp'
+expect_line "$output" "would kcadm delete client-scopes/$scope_id" 'the dry run does not name the scope it would delete'
+expect_line "$output" 'nothing was written (2 write(s) withheld)' 'the dry run withheld other writes than the two'
+json_assert "$(kcadm get admin-events -r "$REALM" -q max=1000)" '[.[] | select(.time > $t)] | length == 0' \
+  'the dry run wrote' --argjson t "$before"
+output=$(step_expecting 0 "$REALM")
+expect_line "$output" 'client scope skyapp-account-center-audience: updated (deleted; the realm has no account-center client and no other client uses it)' \
+  'the step did not delete the unused scope'
+reject_line "$output" 'WARNING' 'the clean-up warned'
+assert_client
+output=$(step_expecting 0 "$REALM")
+reject_line "$output" 'updated' 'the run after the clean-up changed something'
+expect_line "$output" 'client scope skyapp-account-center-audience: unchanged (absent; the realm has no account-center client)' \
+  'the run after the clean-up did not find the scope gone'
+
+# ---------------------------------------------------------------------------------------------
+CURRENT_STAGE='a sandbox with an Account Center'
+kcadm create clients -r "$REALM" -s clientId=account-center -s publicClient=false -s standardFlowEnabled=false >/dev/null
+output=$(step_expecting 0 "$REALM")
+expect_line "$output" 'client scope skyapp-account-center-audience: created' 'the step did not make the scope for an account-center client'
+json_assert "$(kcadm get "clients/$uuid/default-client-scopes" -r "$REALM" -c)" \
+  '[.[].name] | index("skyapp-account-center-audience") != null' 'skyapp did not get the account-center audience scope'
+LOGIN_HEADERS=$(mktemp "${TMPDIR:-/tmp}/sandbox-skyapp-headers.XXXXXX")
+response=$(login)
+rm -f "$LOGIN_HEADERS"
+json_assert "$(jwt_payload "$(jq -r .access_token <<<"$response")")" \
+  '(.aud // []) | if type == "array" then . else [.] end | index("account-center") != null' \
+  'the access token lacks aud account-center once the realm has that client'
 
 printf 'sandbox-skyapp: all checks passed\n'

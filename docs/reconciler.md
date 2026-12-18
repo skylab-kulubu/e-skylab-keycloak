@@ -77,3 +77,22 @@ yüzden adım önce bir kez operatör oturumuyla tek başına koşar (`KEYCLOAK_
 kimliği kurulamazsa ilk okumada bunu söyleyen satırla durur. `config/bootstrap-reconciler.sh`
 kapsamı `account-center-config`'e kendisi de verir. Sandbox realm'inde uzlaştırıcı kimliği
 olmadığından adım her seferinde operatör oturumuyla koşar.
+
+## Kullanılmayan istemcilerden kalan kayıtlar
+
+`KEYCLOAK_RECONCILE_ONLY=retired-clients`, kullanılmayan istemcilerden kalan kayıtları temizleyen operatör
+adımıdır. Yalnız betikte adıyla listelenen kayıtlara dokunur (`RETIRED_AUDIENCE_MAPPERS`: hedefi realm'de
+olmayan audience eşleyicisi; `RETIRED_ADMIN_CLIENTS`: kapalı servis istemcisinin hesabına doğrudan verilmiş
+`realm-management` rolleri). İstemcileri silmez, realm'de olmayan istemciyi atlar; iki realm'de de koşabilir.
+
+1. Kuru koşu: `KEYCLOAK_RECONCILE_KCADM_CONFIG` ve `KEYCLOAK_RECONCILE_CHECK=true`. Her yazımı adlandırır,
+   hiçbir şey yazmaz.
+2. Gerçek koşu: `KEYCLOAK_RECONCILE_CHECK` olmadan. İkinci koşu hiçbir şey değiştirmez.
+
+Adım açık bir istemciye dokunmaz ve gruptan ya da bileşik rolden gelen rolü kaldırmaz. Bunlardan biri varsa
+onu uyarıda ve son satırda adlandırır, öteki kayıtları yine işler ve 3 ile çıkar; kuru koşu da aynı sonucu
+verir. Audience eşleyicisinin hedefi realm'de artık varsa ya da eşleyici değiştirilmişse kayıt kullanımda
+sayılır: uyarıyla bırakılır, çıkış kodunu değiştirmez.
+
+Uzlaştırıcının kimliği bir servis hesabının yönetici rollerini değiştiremediği için adım yalnız operatör
+oturumuyla koşar. Harness: `tests/retired-clients.sh`.

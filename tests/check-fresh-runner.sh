@@ -298,6 +298,10 @@ def assert_release_boundary(workflow)
   unless finder_run.include?('git merge-base --is-ancestor "$head_sha" origin/main')
     abort "#{workflow} must tag the tested commit's sha-<7> only when that commit is in main's history"
   end
+  # A full run on a pull request branch (squash merged): main's commit with the same tree is tagged.
+  unless finder_run.include?("git log --first-parent") && finder_run.include?("$2 == tree")
+    abort "#{workflow} must tag main's commit of the same tree when the tested commit is not in main's history"
+  end
   if publication.include?('$PUBLISH_IMAGE:main')
     abort "#{workflow} must not publish production bytes through a main alias"
   end

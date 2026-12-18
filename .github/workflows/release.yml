@@ -349,29 +349,41 @@ jobs:
             "$commit_image"
             "$PUBLISH_IMAGE:sha-${GITHUB_SHA::7}"
           )
+          main_image=''
           if [[ $TESTED_SHA != "$GITHUB_SHA" ]]; then
-            published_images+=("$PUBLISH_IMAGE:sha-${TESTED_SHA::7}")
+            main_image="$PUBLISH_IMAGE:sha-${TESTED_SHA::7}"
+            published_images+=("$main_image")
           fi
 
           # sha-<7> never moves (ADR 0103): one that exists (a re-run) must already name these bytes,
-          # whose digest the immutable sha-<40> push (first in the list) gives.
+          # whose digest the immutable sha-<40> push (first in the list) gives. The production commit's
+          # own stops the job otherwise. Main's is only left out: an older tree of main that is released
+          # again may have been built again, and its first image keeps the name.
+          aliases=()
           for image in "${published_images[@]}"; do
             if [[ $image == "$PUBLISH_IMAGE:sha-"???????  ]] && docker buildx imagetools inspect --raw "$image" >/dev/null 2>&1; then
               existing="sha256:$(docker buildx imagetools inspect --raw "$image" | sha256sum | cut -d' ' -f1)"
               pushed="sha256:$(docker buildx imagetools inspect --raw "$commit_image" | sha256sum | cut -d' ' -f1)"
               if [[ $existing != "$pushed" ]]; then
+                if [[ $image == "$main_image" ]]; then
+                  echo "::warning::$image already names an earlier build of this tree ($existing), not these bytes ($pushed); it is not moved. A GitHub Release of that main commit would tag the earlier image."
+                  main_image=''
+                  continue
+                fi
                 echo "$image already names $existing, not these bytes ($pushed); it is not moved." >&2
                 exit 1
               fi
+              aliases+=("$image")
               continue
             fi
             docker tag "$KEYCLOAK_TEST_IMAGE" "$image"
             test "$(docker image inspect --format '{{.Id}}' "$image")" = "$candidate_id"
             docker push "$image"
+            aliases+=("$image")
           done
 
           commit_digest="sha256:$(docker buildx imagetools inspect --raw "$commit_image" | sha256sum | cut -d' ' -f1)"
-          for image in "${published_images[@]:1}"; do
+          for image in "${aliases[@]}"; do
             alias_digest="sha256:$(docker buildx imagetools inspect --raw "$image" | sha256sum | cut -d' ' -f1)"
             test "$commit_digest" = "$alias_digest"
           done
@@ -383,7 +395,7 @@ jobs:
             echo "\`$commit_image@$commit_digest\`"
             echo
             echo "Alias: \`sha-${GITHUB_SHA::7}\`"
-            if [[ $TESTED_SHA != "$GITHUB_SHA" ]]; then
+            if [[ -n $main_image ]]; then
               echo
               echo "Main commit of the same tree: \`sha-${TESTED_SHA::7}\`"
             fi
@@ -404,16 +416,24 @@ jobs:
           create-storage-record: false
 
       # Last, just before the deployment that pulls it: a run that stopped above (an sha-<7> that names
-      # other bytes, a digest that differs, no attestation) leaves production on the previous image.
+      # other bytes, a digest that differs, no attestation) leaves production on the previous image. The
+      # tag is made in the registry from the attested digest, not pushed again, so it cannot name
+      # anything else. --prefer-index=false copies the single-platform manifest as it is (the default
+      # wraps it in an index with another digest); the dry run proves that before the tag moves.
       - name: Move the production tag to the attested image
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
         run: |
           [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
           production_image="$PUBLISH_IMAGE:production"
-          docker tag "$KEYCLOAK_TEST_IMAGE" "$production_image"
-          test "$(docker image inspect --format '{{.Id}}' "$production_image")" = "$IMAGE_ID"
-          docker push "$production_image"
+          move=(docker buildx imagetools create --prefer-index=false --tag "$production_image")
+          planned=$("${move[@]}" --dry-run "$PUBLISH_IMAGE@$DIGEST")
+          planned_digest="sha256:$(printf '%s' "$planned" | sha256sum | cut -d' ' -f1)"
+          if [[ $planned_digest != "$DIGEST" ]]; then
+            echo "The production tag would name $planned_digest, not the attested $DIGEST; it is not moved." >&2
+            exit 1
+          fi
+          "${move[@]}" "$PUBLISH_IMAGE@$DIGEST"
           production_digest="sha256:$(docker buildx imagetools inspect --raw "$production_image" | sha256sum | cut -d' ' -f1)"
           test "$production_digest" = "$DIGEST"
           echo "\`production\` now names \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"

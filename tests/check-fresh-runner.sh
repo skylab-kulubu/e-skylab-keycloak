@@ -290,9 +290,12 @@ def assert_release_boundary(workflow)
   end
   production_move = publish_steps.fetch(production_index)
   unless production_move.fetch("env", {})["DIGEST"] == "${{ steps.publish.outputs.digest }}" &&
-      production_move.fetch("run").include?('= "$IMAGE_ID"') &&
-      production_move.fetch("run").include?('test "$production_digest" = "$DIGEST"')
-    abort "#{workflow} the production tag must be bound to the tested image ID and the attested digest"
+      production_move.fetch("run").include?('imagetools create --prefer-index=false --tag "$production_image"') &&
+      production_move.fetch("run").include?('--dry-run "$PUBLISH_IMAGE@$DIGEST"') &&
+      production_move.fetch("run").include?('if [[ $planned_digest != "$DIGEST" ]]') &&
+      production_move.fetch("run").include?('test "$production_digest" = "$DIGEST"') &&
+      !production_move.fetch("run").include?("docker push")
+    abort "#{workflow} the production tag must be made from the attested digest, unchanged, not pushed again"
   end
   # latest and the version tags move only with a release vX.Y.Z (surum.yml, ADR 0103), never here.
   if publication.include?(%($PUBLISH_IMAGE:latest)) || publication.include?(%($PUBLISH_IMAGE:$VERSION))
@@ -306,8 +309,10 @@ def assert_release_boundary(workflow)
     end
   end
   # An existing sha-<7> is never moved, and the tested commit's counts only from main's history.
-  unless publication.include?("it is not moved")
-    abort "#{workflow} must not move an existing sha-<7> tag"
+  # One of other bytes stops the job; only main's, whose tree may have been built before, is left out.
+  unless publication.scan("it is not moved").size == 2 && publication.include?('if [[ $image == "$main_image" ]]') &&
+      publication.include?("exit 1")
+    abort "#{workflow} must not move an existing sha-<7> tag, and may go on without main's only"
   end
   finder_run = build_steps.find { |step| step["id"] == "ci_run" }&.fetch("run", "").to_s
   unless finder_run.include?('git merge-base --is-ancestor "$head_sha" origin/main')

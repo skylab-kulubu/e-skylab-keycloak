@@ -107,8 +107,11 @@ aynı tarball'ı o koşudan indirir, fiziksel WebAuthn kapısını (`keycloak-pr
 değişkenleri, exact production commit'i) koşar ve tarball'ın kendisini paketler;
 `keycloak-publish` önceki gibi onu `keycloak-build`'in çıktılarına karşı doğrulayıp yayımlar: önce
 `sha-<40>`, production commit'inin ve CI'ın test ettiği main commit'inin `sha-<7>`'si. Var olan bir
-`sha-<7>` taşınmaz; başka baytları gösteriyorsa iş durur. `production` etiketi en son, özetler
-karşılaştırılıp imaj imzalandıktan sonra taşınır; daha önce duran bir iş onu önceki imajda bırakır.
+`sha-<7>` taşınmaz: başka baytları gösteriyorsa production commit'ininkinde iş durur, main
+commit'ininkinde uyarı verilir ve o etiket atlanır (eski bir `main` ağacı yeniden derlenip
+yayımlanabilir; ad ilk derlemede kalır). `production` etiketi en son, özetler karşılaştırılıp imaj
+imzalandıktan sonra, yeniden itilmeden imzalı özetin kendisinden oluşturulur; daha önce duran bir iş
+onu önceki imajda bırakır.
 Tam koşu bir PR dalında (`full-ci` etiketi) ya da `production` push'unda koştuysa test edilen commit
 `main`'in geçmişinde yoktur; o zaman `main`'de aynı ağaca sahip commit'in `sha-<7>`'si basılır: imaj o
 ağaçtan derlendi ve o ağaçta test edildi (aynı ağacın başka bir derlemesi bayt olarak aynı çıkmaz).

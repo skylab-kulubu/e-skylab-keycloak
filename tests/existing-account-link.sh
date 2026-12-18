@@ -572,6 +572,7 @@ to_password_page() {
   [[ $BODY == *'id="kc-form-login"'* ]] || fail "the password page did not open ($(page_summary))"
 }
 # forgot_password USERNAME: the password page's forgotten-password link, then the username typed there.
+# Keycloak then starts a new login, and this harness's YTÜ hint leads that one to its own question page.
 forgot_password() {
   local path
   path=$(grep -Eo 'href="[^"]*/login-actions/reset-credentials[^"]*"' <<<"$BODY" | head -n 1 \
@@ -579,7 +580,7 @@ forgot_password() {
   [[ $path == /* ]] || fail 'the password page has no forgotten-password link'
   follow "$JAR" "$BASE_URL$path"
   follow "$JAR" "$(form_action kc-reset-password-form)" --data-urlencode "username=$1"
-  [[ $BODY == *'id="kc-form-login"'* ]] || fail "the forgotten-password page did not end on the login page ($(page_summary))"
+  on_link_stage question || fail "the forgotten-password page did not end on a new login ($(page_summary))"
 }
 other_mails=0
 for typed in known nobody; do

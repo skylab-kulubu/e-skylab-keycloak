@@ -120,19 +120,9 @@ public class SkyExistingAccountPromptFactory implements AuthenticatorFactory {
         if (!"new-account".equals(context.getHttpRequest().getDecodedFormParameters()
                 .getFirst(SkyExistingAccountPrompt.ACTION))) return false;
         // Only the person's explicit escape clears a failed link and restarts creation.
-        // resetFlow clears *all* auth notes before its listener runs. Restore/clean the old state
-        // now, and capture the broker context before that reset, like native Confirm Link does.
-        BrokerLinkState.clear(context);
-        SerializedBrokeredIdentityContext broker = SkyExistingAccountPrompt.broker(context);
-        if (broker == null) {
-            context.failureChallenge(AuthenticationFlowError.IDENTITY_PROVIDER_ERROR, context.form()
-                    .setAttribute("skyExistingAccountStage", "unavailable").createForm(SkyExistingAccountPrompt.TEMPLATE));
-            return true;
-        }
-        context.resetFlow(() -> {
-            broker.saveToAuthenticationSession(context.getAuthenticationSession(), AbstractIdpAuthenticator.BROKERED_CONTEXT_NOTE);
-            context.getAuthenticationSession().setAuthNote(BrokerLinkState.STAGE, "new-account");
-        });
+        // resetFlow clears *all* auth notes before its listener runs. restart cleans the old state
+        // now and captures the broker context before that reset, like native Confirm Link does.
+        BrokerLinkState.restart(context, "new-account", null, null);
         return true;
     }
 }

@@ -49,10 +49,12 @@ public final class PersonalEmailVerification {
     /**
      * Whether the address is on the university's domain or one of its subdomains: such an address may
      * close after graduation, so it is never a Personal e-mail. The domain is compared in its ASCII
-     * form ({@link #asciiDomain}), because Keycloak's validator accepts Unicode look-alikes (a
-     * fullwidth letter, an ideographic full stop, a zero-width space, a soft hyphen) that the SMTP
-     * sender turns back into {@code yildiz.edu.tr} on the way out. A domain without an ASCII form
-     * is not one; {@link #isValidAddress} refuses it anyway.
+     * form ({@link #asciiDomain}): a Unicode look-alike (a fullwidth letter, an ideographic full stop,
+     * a zero-width space, a soft hyphen) is what a mail server turns back into {@code yildiz.edu.tr}.
+     * Keycloak 26.8.3 refuses a domain that is not ASCII where the realm sends mail over SMTP without
+     * "Allow UTF-8", as ours does ({@link #isValidAddress}), so such a look-alike is never stored or
+     * mailed; {@link #isValidOnceAscii} lets it still get the answer its domain gets. A domain without
+     * an ASCII form is not one.
      */
     static boolean isSchoolDomain(String address) {
         return MailDomains.isOnDomain(address, UNIVERSITY_DOMAIN);
@@ -131,6 +133,19 @@ public final class PersonalEmailVerification {
                 .validate(address, "address", new ValidationContext(session))
                 .isValid()
                 && asciiDomain(address) != null;
+    }
+
+    /**
+     * Whether the address is valid once its domain is written as a mail server sees it
+     * ({@link #asciiDomain}). Keycloak 26.8.3 refuses an address whose domain is not ASCII (realm SMTP
+     * without "Allow UTF-8"); this tells
+     * a Unicode look-alike of a domain (valid in its ASCII form) from an address that is wrong in
+     * itself, so the look-alike of the university's or the club's domain keeps that domain's answer.
+     */
+    static boolean isValidOnceAscii(KeycloakSession session, String address) {
+        String domain = asciiDomain(address);
+        int at = address == null ? -1 : address.lastIndexOf('@');
+        return domain != null && at > 0 && isValidAddress(session, address.substring(0, at) + "@" + domain);
     }
 
     /**

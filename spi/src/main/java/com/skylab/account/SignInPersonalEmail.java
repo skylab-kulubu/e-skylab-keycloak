@@ -136,7 +136,7 @@ final class SignInPersonalEmail {
         String address = PersonalEmailProof.normalise(typed);
         if (address.length() > PersonalEmailVerification.MAX_ADDRESS_LENGTH
                 || !PersonalEmailVerification.isValidAddress(session, address)) {
-            return Next.page(Stage.ADDRESS, address, Problem.INVALID_ADDRESS, null);
+            return Next.page(Stage.ADDRESS, address, refusedAddress(session, address), null);
         }
         if (address.equalsIgnoreCase(user.getEmail())) {
             return Next.page(Stage.ADDRESS, address, Problem.OWN_ADDRESS, null);
@@ -217,6 +217,20 @@ final class SignInPersonalEmail {
                 return Next.page(Stage.ADDRESS, waiting.address(), Problem.CODE_EXPIRED, null);
             }
         }
+    }
+
+    /**
+     * The answer to an address Keycloak's validator refuses: a Unicode look-alike of the university's
+     * or the club's domain (Keycloak 26.8.3 refuses a domain that is not ASCII) keeps that domain's
+     * answer; anything else is an invalid address.
+     */
+    private static Problem refusedAddress(KeycloakSession session, String address) {
+        if (address.length() <= PersonalEmailVerification.MAX_ADDRESS_LENGTH
+                && PersonalEmailVerification.isValidOnceAscii(session, address)) {
+            if (PersonalEmailVerification.isSchoolDomain(address)) return Problem.SCHOOL_DOMAIN;
+            if (ClubEmail.isClubDomain(address)) return Problem.CLUB_DOMAIN;
+        }
+        return Problem.INVALID_ADDRESS;
     }
 
     private Next confirmed(RequiredActionContext context, String address) {

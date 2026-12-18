@@ -5,15 +5,22 @@ import com.skylab.broker.SkyMicrosoftIdentityProviderFactory;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.keycloak.authentication.AuthenticationFlowContext;
+import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.AuthenticationProcessor;
 import org.keycloak.authentication.authenticators.broker.AbstractIdpAuthenticator;
+import org.keycloak.authentication.authenticators.broker.util.ExistingUserInfo;
 import org.keycloak.authentication.authenticators.broker.util.SerializedBrokeredIdentityContext;
 import org.keycloak.broker.provider.DefaultDataMarshaller;
 import org.keycloak.broker.provider.IdentityProvider;
 import org.keycloak.broker.social.SocialIdentityProvider;
+import org.keycloak.common.Profile;
+import org.keycloak.credential.CredentialInput;
+import org.keycloak.credential.hash.PasswordHashProvider;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.http.HttpRequest;
@@ -23,7 +30,9 @@ import org.keycloak.sessions.RootAuthenticationSessionModel;
 import org.mockito.ArgumentCaptor;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -50,6 +59,18 @@ class SkyExistingAccountPromptTest {
     private final SkyExistingAccountPrompt step = new SkyExistingAccountPrompt(
             new EmailCodeSettings("OBS", 500, null, 10), mail, failures);
 
+    private static boolean profileWasSet;
+
+    @BeforeAll
+    static void keycloakProfile() {
+        // Keycloak's password form reads the feature profile (passkeys).
+        profileWasSet = Profile.getInstance() != null;
+        if (!profileWasSet) Profile.defaults();
+    }
+
+    @AfterAll
+    static void resetProfile() { if (!profileWasSet) Profile.reset(); }
+
     @BeforeEach
     void setup() {
         when(failures.lock(session, realm, "target")).thenReturn(persistent);
@@ -57,7 +78,13 @@ class SkyExistingAccountPromptTest {
         when(context.getAuthenticationSession()).thenReturn(auth); when(auth.getRealm()).thenReturn(realm);
         when(context.getUser()).thenAnswer(c -> current.get());
         doAnswer(c -> { current.set(c.getArgument(0)); return null; }).when(context).setUser(any());
-        doAnswer(c -> { current.set(null); return null; }).when(context).clearUser();
+        // Since Keycloak 26.8.3 clearUser() restarts the whole flow and drops every auth note.
+        doThrow(new AssertionError("clearUser restarts the whole flow")).when(context).clearUser();
+        doAnswer(c -> {
+            notes.clear(); current.set(null); // AuthenticationProcessor.resetFlow, before its listener.
+            c.<Runnable>getArgument(0).run();
+            return null;
+        }).when(context).resetFlow(any(Runnable.class));
         when(context.form()).thenReturn(form);
         when(form.createForm(anyString())).thenReturn(mock(Response.class));
         when(form.createLoginTotp()).thenReturn(mock(Response.class));
@@ -66,13 +93,17 @@ class SkyExistingAccountPromptTest {
             attributes.put(c.getArgument(0), c.getArgument(1)); return form;
         });
         when(context.getEvent()).thenReturn(mock(EventBuilder.class, RETURNS_SELF));
+        when(context.getExecution()).thenReturn(mock(AuthenticationExecutionModel.class));
+        when(session.getProvider(PasswordHashProvider.class)).thenReturn(mock(PasswordHashProvider.class));
         HttpRequest request = mock(HttpRequest.class);
         when(context.getHttpRequest()).thenReturn(request); when(request.getDecodedFormParameters()).thenReturn(posted);
         when(auth.getAuthNote(anyString())).thenAnswer(c -> notes.get(c.getArgument(0)));
         doAnswer(c -> notes.put(c.getArgument(0), c.getArgument(1))).when(auth).setAuthNote(anyString(), anyString());
         doAnswer(c -> notes.remove(c.getArgument(0))).when(auth).removeAuthNote(anyString());
         when(realm.getId()).thenReturn("realm"); when(realm.isLoginWithEmailAllowed()).thenReturn(true);
-        when(session.getContext()).thenReturn(mock(KeycloakContext.class));
+        KeycloakContext keycloak = mock(KeycloakContext.class);
+        when(session.getContext()).thenReturn(keycloak); when(keycloak.getRealm()).thenReturn(realm);
+        when(realm.getWebAuthnPolicyPasswordless()).thenReturn(new WebAuthnPolicy());
         when(session.users()).thenReturn(users);
         when(users.searchForUserStream(eq(realm), anyMap(), anyInt(), anyInt())).thenAnswer(c -> Stream.empty());
         when(users.getUserByEmail(realm, "personal@example.org")).thenReturn(target);
@@ -286,6 +317,172 @@ class SkyExistingAccountPromptTest {
         nativeContext.success("password");
         assertNull(notes.get(AuthenticationProcessor.AUTHN_CREDENTIALS));
         verify(context, never()).success(); // The adapter holds completion for the next factor.
+    }
+
+    @Test
+    void aChangeAfterAFactorSelectedThePersonStartsAgainAtTheIdentifierInsteadOfClearingThem() {
+        send();
+        String codeHandle = notes.get(BrokerLinkState.CODE);
+        // As at the TOTP step: a first factor selected the person.
+        current.set(target);
+        notes.put(BrokerLinkState.STAGE, "otp");
+
+        action("change", null, null);
+
+        verify(context).resetFlow(any(Runnable.class));
+        assertNull(current.get());
+        assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+        assertEquals("school@std.yildiz.edu.tr", SkyExistingAccountPrompt.broker(context).getEmail());
+        assertNull(notes.get(BrokerLinkState.TARGET));
+        assertNull(new BrokerLinkProofs(session.singleUseObjects()).waiting(codeHandle));
+        verify(context, never()).success();
+    }
+
+    @Test
+    void aNewAccountChoiceAfterAFactorSelectedThePersonStartsAgainAtAccountCreation() {
+        current.set(target);
+        notes.put(BrokerLinkState.STAGE, "otp");
+
+        action("new-account", null, null);
+
+        verify(context).resetFlow(any(Runnable.class));
+        assertNull(current.get());
+        assertEquals("new-account", notes.get(BrokerLinkState.STAGE));
+        assertNotNull(SkyExistingAccountPrompt.broker(context));
+        verify(context, never()).success();
+        step.authenticate(context);
+        verify(context).success();
+    }
+
+    @Test
+    void anotherIdentifierAfterAFactorSelectedThePersonStartsAgainWithTryAgain() {
+        current.set(target);
+        notes.put(BrokerLinkState.STAGE, "otp");
+
+        action("send", "username", "personal@example.org");
+
+        verify(context).resetFlow(any(Runnable.class));
+        verifyNoInteractions(mail);
+        assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+        assertEquals("personal@example.org", notes.get(BrokerLinkState.IDENTIFIER));
+        attributes.clear();
+        step.authenticate(context);
+        assertEquals("identifier", attributes.get("skyExistingAccountStage"));
+        assertEquals("try_again", attributes.get("skyExistingAccountError"));
+        assertNull(notes.get(BrokerLinkState.ERROR), "the error is shown once");
+        attributes.clear();
+        step.authenticate(context);
+        assertNull(attributes.get("skyExistingAccountError"));
+    }
+
+    @Test
+    void aCounterBlockedBetweenTheCodeAndTheLinkStartsAgainAtTheIdentifier() {
+        String code = send();
+        when(persistent.blocked()).thenReturn(false, true);
+
+        action("verify", "code", code);
+
+        verify(context).resetFlow(any(Runnable.class));
+        assertNull(current.get());
+        assertNull(notes.get(BrokerLinkState.PROOF));
+        assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+        assertEquals("try_again", notes.get(BrokerLinkState.ERROR));
+        verify(context, never()).success();
+    }
+
+    /** Posts the password page as the browser does: Keycloak's own form runs, down to validateForm. */
+    private void postPassword(String username, String password) {
+        posted.clear(); posted.putSingle("username", username); posted.putSingle("password", password);
+        attributes.clear(); step.action(context);
+    }
+
+    private UserModel person(String id, String rightPassword) {
+        UserModel person = mock(UserModel.class);
+        when(person.getId()).thenReturn(id); when(person.isEnabled()).thenReturn(true);
+        acceptsPassword(person, rightPassword);
+        return person;
+    }
+
+    private static void acceptsPassword(UserModel person, String rightPassword) {
+        SubjectCredentialManager credentials = mock(SubjectCredentialManager.class);
+        when(person.credentialManager()).thenReturn(credentials);
+        when(credentials.getStoredCredentialsByTypeStream("otp")).thenAnswer(c -> Stream.empty());
+        when(credentials.isValid(any(CredentialInput[].class))).thenAnswer(c ->
+                rightPassword.equals(c.<CredentialInput>getArgument(0).getChallengeResponse()));
+    }
+
+    @Test
+    void theRightPasswordProvesTheTargetAndOnlyThenNamesThemToKeycloaksOwnSteps() {
+        when(users.getUserByUsername(realm, "canonical.user")).thenReturn(target);
+        acceptsPassword(target, "right");
+
+        action("password", "username", "personal@example.org");
+        assertEquals("password", notes.get(BrokerLinkState.STAGE));
+        // Keycloak's other flows (the forgotten-password page) read this note.
+        assertNull(notes.get(AbstractIdpAuthenticator.EXISTING_USER_INFO));
+
+        postPassword("personal@example.org", "wrong");
+        assertNull(notes.get(AbstractIdpAuthenticator.EXISTING_USER_INFO));
+        assertNull(current.get());
+        verify(context).failureChallenge(eq(AuthenticationFlowError.INVALID_CREDENTIALS), any());
+        verify(context, never()).success();
+
+        postPassword("personal@example.org", "right");
+        verify(context).success();
+        assertSame(target, current.get());
+        assertEquals("target", ExistingUserInfo.deserialize(notes.get(AbstractIdpAuthenticator.EXISTING_USER_INFO))
+                .getExistingUserId());
+        assertNotNull(BrokerLinkState.proof(session, auth));
+    }
+
+    @Test
+    void thePasswordPageNeverChecksAnotherPersonWhoseEmailIsTheTargetsUsername() {
+        // Keycloak looks a username with '@' up as an e-mail first: it would check the other person.
+        UserModel other = person("other", "others-password");
+        when(target.getUsername()).thenReturn("shared@example.org");
+        when(users.getUserByEmail(realm, "shared@example.org")).thenReturn(other);
+        when(users.getUserByUsername(realm, "shared@example.org")).thenReturn(target);
+        acceptsPassword(target, "right");
+        action("password", "username", "personal@example.org");
+
+        for (String password : new String[]{"others-password", "right"}) {
+            postPassword("personal@example.org", password);
+        }
+
+        verify(other, never()).credentialManager();
+        assertNull(current.get());
+        // Answered like an address that names nobody.
+        verify(context, times(2)).failureChallenge(eq(AuthenticationFlowError.INVALID_USER), any());
+        verify(context, never()).resetFlow(any(Runnable.class));
+        verify(context, never()).success();
+    }
+
+    @Test
+    void aPasswordPostedWhileSomebodyIsSelectedStartsAgainWhateverTheAddressNames() {
+        when(users.getUserByUsername(realm, "canonical.user")).thenReturn(target);
+        acceptsPassword(target, "right");
+        UserModel other = person("other", "right");
+        Set<Map<String, String>> answers = new HashSet<>();
+        for (String address : new String[]{"personal@example.org", "nobody@example.org"}) {
+            for (UserModel selected : new UserModel[]{target, other}) {
+                current.set(null);
+                action("password", "username", address);
+                // Selected without a credential, as Keycloak's passkey step selects a username.
+                current.set(selected);
+
+                postPassword(address, "right");
+
+                assertNull(current.get());
+                assertEquals("identifier", notes.get(BrokerLinkState.STAGE));
+                assertEquals("try_again", notes.get(BrokerLinkState.ERROR));
+                assertEquals(address, notes.remove(BrokerLinkState.IDENTIFIER));
+                answers.add(Map.copyOf(notes));
+            }
+        }
+        assertEquals(1, answers.size(), "the answer does not depend on the address");
+        verify(context, times(4)).resetFlow(any(Runnable.class));
+        verify(context, never()).failureChallenge(any(), any());
+        verify(context, never()).success();
     }
 
     @Test

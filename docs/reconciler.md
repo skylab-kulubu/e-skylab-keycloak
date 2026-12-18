@@ -68,11 +68,31 @@ realm'in Admin API adresini, `scope` `kc-admin-api`'yi taşımalıdır (yerleşi
 kapsamı; RFC 9700). Keycloak'ın göçü bu kapsamı yalnız `admin-cli` ve `security-admin-console`'a
 verir. Admin REST API'yi kendi istemci kimliğiyle (client credentials) çağıran istemcilere
 uzlaştırıcı onu varsayılan istemci kapsamı olarak verir (`reconcile_admin_api_audience`,
-`ADMIN_API_CALLER_CLIENTS`): `account-center-config`, `core`, `skynotify-backend` ve OpenBao
-döndürücüsünün `secret-rotator`'ı (realm'de yoksa atlanır). Listede olmayan bir istemci Admin REST
+`ADMIN_API_CALLER_CLIENTS`): `account-center-config`, `core`, `skynotify-backend`, OpenBao
+döndürücüsünün `secret-rotator`'ı ve gece sapma alarmının salt okur istemcisi `sapma-okuyucu`
+(`config/app-assignments-alarm.sh` onunla okur; realm'de yoksa atlanır). Listede olmayan bir istemci Admin REST
 API'den 401 alır. Yükseltmeden sonraki ilk koşuda uzlaştırıcının kendi token'ı da reddedilir; bu
 yüzden adım önce bir kez operatör oturumuyla tek başına koşar (`KEYCLOAK_RECONCILE_ONLY=admin-api`,
 `KEYCLOAK_RECONCILE_KCADM_CONFIG`; `KEYCLOAK_RECONCILE_CHECK=true` ile kuru koşu). Uzlaştırıcı
 kimliği kurulamazsa ilk okumada bunu söyleyen satırla durur. `config/bootstrap-reconciler.sh`
 kapsamı `account-center-config`'e kendisi de verir. Sandbox realm'inde uzlaştırıcı kimliği
 olmadığından adım her seferinde operatör oturumuyla koşar.
+
+## Kullanılmayan istemcilerden kalan kayıtlar
+
+`KEYCLOAK_RECONCILE_ONLY=retired-clients`, kullanılmayan istemcilerden kalan kayıtları temizleyen operatör
+adımıdır. Yalnız betikte adıyla listelenen kayıtlara dokunur (`RETIRED_AUDIENCE_MAPPERS`: hedefi realm'de
+olmayan audience eşleyicisi; `RETIRED_ADMIN_CLIENTS`: kapalı servis istemcisinin hesabına doğrudan verilmiş
+`realm-management` rolleri). İstemcileri silmez, realm'de olmayan istemciyi atlar; iki realm'de de koşabilir.
+
+1. Kuru koşu: `KEYCLOAK_RECONCILE_KCADM_CONFIG` ve `KEYCLOAK_RECONCILE_CHECK=true`. Her yazımı adlandırır,
+   hiçbir şey yazmaz.
+2. Gerçek koşu: `KEYCLOAK_RECONCILE_CHECK` olmadan. İkinci koşu hiçbir şey değiştirmez.
+
+Adım açık bir istemciye dokunmaz ve gruptan ya da bileşik rolden gelen rolü kaldırmaz. Bunlardan biri varsa
+onu uyarıda ve son satırda adlandırır, öteki kayıtları yine işler ve 3 ile çıkar; kuru koşu da aynı sonucu
+verir. Audience eşleyicisinin hedefi realm'de artık varsa ya da eşleyici değiştirilmişse kayıt kullanımda
+sayılır: uyarıyla bırakılır, çıkış kodunu değiştirmez.
+
+Uzlaştırıcının kimliği bir servis hesabının yönetici rollerini değiştiremediği için adım yalnız operatör
+oturumuyla koşar. Harness: `tests/retired-clients.sh`.

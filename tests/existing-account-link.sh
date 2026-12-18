@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Real PostgreSQL 17 + Keycloak 26.8.2 first-broker link and callback-transaction contract.
+# Real PostgreSQL 17 + Keycloak 26.8.3 first-broker link and callback-transaction contract.
 # Test-only Microsoft transport and transaction barriers live in a separate fixture jar.
 # No fixture enters the production SPI or image. Default-off, native/A6 and code proof paths
 # share this harness; all containers are disposable and images are pulled only by the operator.
@@ -394,16 +394,35 @@ link_action password --data-urlencode username=password.alias.b12@example.invali
 follow "$JAR" "$(form_action kc-form-login)" --data-urlencode username=password.alias.b12@example.invalid \
   --data-urlencode password=wrong-fixture-password --data-urlencode credentialId=
 [[ $BODY == *'id="kc-form-login"'* && $(links "$password_id") == 0 ]] || fail 'wrong alias password authenticated'
-counted=''
-for _ in $(seq 1 6); do
-  if kcadm get "attack-detection/brute-force/users/$password_id" -r "$REALM" | jq -e '.numFailures>=1' >/dev/null; then counted=1; break; fi
-  sleep 0.2
-done
-[[ $counted == 1 ]] || fail 'native wrong-password brute-force accounting lost the alias target'
+# bf_failures USER_ID WANTED: the brute-force count reaches WANTED and stays there (a second count
+# for the same wrong password would show up after the first).
+bf_failures() {
+  local count=''
+  for _ in $(seq 1 10); do
+    count=$(kcadm get "attack-detection/brute-force/users/$1" -r "$REALM" | jq -r '.numFailures // 0')
+    ((count >= $2)) && break
+    sleep 0.2
+  done
+  sleep 1
+  count=$(kcadm get "attack-detection/brute-force/users/$1" -r "$REALM" | jq -r '.numFailures // 0')
+  [[ $count == "$2" ]] || fail "brute-force count of the target is $count, not $2"
+}
+# A personalEmail alias names nobody in Keycloak's lookup: the SPI counts the wrong password, once.
+bf_failures "$password_id" 1
+# The canonical username names the target in Keycloak's lookup: Keycloak counts it, the SPI does not.
+link_action change
+on_link_stage identifier || fail "change from the password page did not reach the identifier ($(page_summary))"
+link_action password --data-urlencode username=proof-password
+follow "$JAR" "$(form_action kc-form-login)" --data-urlencode username=proof-password \
+  --data-urlencode password=wrong-fixture-password --data-urlencode credentialId=
+[[ $BODY == *'id="kc-form-login"'* && $(links "$password_id") == 0 ]] || fail 'wrong username password authenticated'
+bf_failures "$password_id" 2
+link_action change
+link_action password --data-urlencode username=password.alias.b12@example.invalid
 follow "$JAR" "$(form_action kc-form-login)" --data-urlencode username=password.alias.b12@example.invalid --data-urlencode "password=$LOCAL_PASSWORD" --data-urlencode credentialId=
 [[ $LANDED == app && $(links "$password_id") == 1 ]] || fail 'native password proof failed'
 kcadm update "realms/$REALM" -s bruteForceProtected=false >/dev/null
-printf '  native password via personalEmail alias: hidden canonical username, wrong-password BF count, correct proof passed\n'
+printf '  native password via personalEmail alias: hidden canonical username, wrong-password BF count exactly once (alias and username), correct proof passed\n'
 
 stage 'school address held as a personal alias is suggested without proving the account'
 candidate_id=$(local_person school-candidate candidate.primary.b12@example.invalid \
@@ -459,6 +478,53 @@ for method in code password; do
 done
 printf '  code/password followed by native TOTP, wrong password/OTP refusals passed\n'
 
+stage 'a new start from the TOTP page: another account, a new account, another address'
+# The password selected restart-first and its TOTP page is open. Keycloak 26.8.3 keeps a selected
+# person until the flow starts again, so each of these choices starts the first broker login again.
+restart_first=$(local_person restart-first restart.first.b12@example.invalid)
+curl -fsS -X POST "$PROBE/restart-first/factor?user=restart-first" >/dev/null
+restart_second=$(local_person restart-second restart.second.b12@example.invalid)
+to_totp() {
+  link_action existing
+  link_action password --data-urlencode username=restart-first
+  follow "$JAR" "$(form_action kc-form-login)" --data-urlencode username=restart-first \
+    --data-urlencode "password=$LOCAL_PASSWORD" --data-urlencode credentialId=
+  [[ $BODY == *'id="kc-otp-login-form"'* && $(links "$restart_first") == 0 ]] || fail "the TOTP page did not open ($(page_summary))"
+}
+mock_person link-restart@std.yildiz.edu.tr 'Fizik'
+ytu_login restart "$MOCK_USERNAME"
+# Another address typed on the TOTP page: a new start at the identifier with the try-again error, no mail.
+to_totp
+follow "$JAR" "$(form_action kc-otp-login-form)" --data-urlencode sky-existing-account-action=send \
+  --data-urlencode username=restart.second.b12@example.invalid
+on_link_stage identifier && [[ $BODY == *'role="alert"'* ]] || fail "another address did not start again with an error ($(page_summary))"
+sleep 1
+[[ $(mail_count restart.second.b12@example.invalid) == 0 ]] || fail 'another address typed on the TOTP page was mailed'
+[[ $(links "$restart_first") == 0 && $(links "$restart_second") == 0 ]] || fail 'another address linked an account'
+# "Another account" on the TOTP page: the identifier page, nobody linked; another account then links.
+to_totp
+follow "$JAR" "$(form_action kc-otp-login-form)" --data-urlencode sky-existing-account-action=change
+on_link_stage identifier || fail "another account did not start again at the identifier ($(page_summary))"
+[[ $(links "$restart_first") == 0 ]] || fail 'another account linked the first one'
+link_action send --data-urlencode username=restart-second
+on_link_stage code || fail "the code stage did not open after a new start ($(page_summary))"
+code=$(mail_code restart.second.b12@example.invalid)
+link_action verify --data-urlencode "code=$code"
+[[ $LANDED == app && $(links "$restart_second") == 1 && $(links "$restart_first") == 0 ]] \
+  || fail "another account did not link after a new start ($(page_summary))"
+# Mail goes out in the background: one sent for the address typed on the TOTP page would be here by now.
+[[ $(mail_count restart.second.b12@example.invalid) == 1 ]] || fail 'the other account got more mail than its one code'
+# "New account" on the TOTP page: a new start that creates the account, the first one stays unlinked.
+mock_person link-restart-new@std.yildiz.edu.tr 'Fizik'
+ytu_login restart-new "$MOCK_USERNAME"
+to_totp
+follow "$JAR" "$(form_action kc-otp-login-form)" --data-urlencode sky-existing-account-action=new-account
+[[ $LANDED == app ]] || fail "a new account from the TOTP page did not reach the app ($(page_summary))"
+user_by_username "$MOCK_USERNAME" | jq -e '.email=="link-restart-new@std.yildiz.edu.tr"' >/dev/null \
+  || fail 'a new account from the TOTP page was not created with the school address'
+[[ $(links "$restart_first") == 0 ]] || fail 'a new account from the TOTP page linked the existing one'
+printf '  a new start from the TOTP page: another address (no mail), another account, a new account passed\n'
+
 stage 'A6 native link with feature on'
 a6=$(local_person b12-a6 a6.b12@example.invalid)
 mock_person link-a6@std.yildiz.edu.tr 'Biyoloji'
@@ -496,6 +562,62 @@ chmod 600 "$STATE_DIR/passkey.json"
 )
 [[ $(links "$passkey_id") == 1 && $(links "$other_passkey_id") == 0 ]] || fail 'native passkey proof switched the chosen account'
 printf '  native resident passkey: wrong target refused, selected target linked passed\n'
+
+stage 'the password page and the forgotten-password page do not depend on the typed address'
+kcadm update "realms/$REALM" -s resetPasswordAllowed=true >/dev/null
+same_known=$(local_person same-known same.known.b12@example.invalid)
+local_person same-other same.other.b12@example.invalid >/dev/null
+to_password_page() {
+  link_action password --data-urlencode "username=$1"
+  [[ $BODY == *'id="kc-form-login"'* ]] || fail "the password page did not open ($(page_summary))"
+}
+# forgot_password USERNAME: the password page's forgotten-password link, then the username typed there.
+# Keycloak then starts a new login, and this harness's YTÜ hint leads that one to its own question page.
+forgot_password() {
+  local path
+  path=$(grep -Eo 'href="[^"]*/login-actions/reset-credentials[^"]*"' <<<"$BODY" | head -n 1 \
+    | sed -e 's/^href="//' -e 's/"$//' -e 's/&amp;/\&/g' || true)
+  [[ $path == /* ]] || fail 'the password page has no forgotten-password link'
+  follow "$JAR" "$BASE_URL$path"
+  follow "$JAR" "$(form_action kc-reset-password-form)" --data-urlencode "username=$1"
+  on_link_stage question || fail "the forgotten-password page did not end on a new login ($(page_summary))"
+}
+other_mails=0
+for typed in known nobody; do
+  mock_person "link-same-$typed@std.yildiz.edu.tr" 'Fizik'
+  ytu_login "same-$typed" "$MOCK_USERNAME"
+  link_action existing
+  # Somebody selected by the passkey step without a credential: the password starts the flow again.
+  to_password_page "same.$typed.b12@example.invalid"
+  follow "$JAR" "$(form_action kc-form-login)" --data-urlencode username=b12-passkey --data-urlencode authenticatorData=
+  follow "$JAR" "$(form_action kc-form-login)" --data-urlencode "username=same.$typed.b12@example.invalid" \
+    --data-urlencode "password=$LOCAL_PASSWORD" --data-urlencode credentialId=
+  on_link_stage identifier && [[ $BODY == *'role="alert"'* ]] \
+    || fail "$typed address: the password did not start again with an error ($(page_summary))"
+  # The forgotten-password page has nobody selected yet: whoever is named there gets the mail.
+  to_password_page "same.$typed.b12@example.invalid"
+  forgot_password same-other
+  other_mails=$((other_mails + 1))
+  [[ $(mail_count same.other.b12@example.invalid) == "$other_mails" ]] \
+    || fail "$typed address: the forgotten-password page did not mail the person named there"
+done
+# A member who resets the password on the way: the mailed link continues this login and links them.
+mock_person link-same-reset@std.yildiz.edu.tr 'Fizik'
+ytu_login same-reset "$MOCK_USERNAME"
+link_action existing
+to_password_page same.known.b12@example.invalid
+forgot_password same.known.b12@example.invalid
+[[ $(links "$same_known") == 0 ]] || fail 'asking for the reset mail linked the account'
+reset_mail=$(curl -fsS "$MAIL_URL/api/v1/messages?limit=200" \
+  | jq -r 'first(.messages[]? | select(any(.To[]?; .Address == "same.known.b12@example.invalid")) | .ID) // empty')
+reset_link=$(curl -fsS "$MAIL_URL/api/v1/message/$reset_mail" | jq -r '.Text // ""' \
+  | grep -Eo 'https?://[^[:space:]]*/login-actions/action-token[^[:space:]]*' | head -n 1 || true)
+[[ -n $reset_link ]] || fail 'the reset mail carries no link'
+follow "$JAR" "$reset_link"
+follow "$JAR" "$(form_action kc-passwd-update-form)" --data-urlencode password-new=harness-reset-password \
+  --data-urlencode password-confirm=harness-reset-password
+[[ $LANDED == app && $(links "$same_known") == 1 ]] || fail "the reset link did not finish the link ($(page_summary))"
+printf '  known and unknown address: same restart, same forgotten-password answer; a reset on the way links passed\n'
 fi
 
 prepare() { local label=$1 user=$2 subject=$3; shift 3; curl -fsS -X POST "$PROBE/$label/prepare?user=$user&subject=$subject$*" >/dev/null; }

@@ -23,6 +23,7 @@ import org.keycloak.models.UserModel;
 import org.keycloak.models.UserProvider;
 import org.keycloak.models.utils.FormMessage;
 import org.keycloak.services.managers.AuthenticationManager;
+import org.keycloak.services.messages.Messages;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import org.mockito.MockedStatic;
 
@@ -40,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -49,9 +51,11 @@ import static org.mockito.Mockito.when;
 
 /**
  * The reset-password "choose user" step with the K4 lookup, run against Keycloak's own step and
- * the real {@code LoginIdentifiers} over a mocked user store. Every outcome ends in
- * {@code context.success()}: the next step (reset-credential-email) answers "e-mail sent" either
- * way and mails only a chosen, enabled person, at that person's Primary e-mail.
+ * the real {@code LoginIdentifiers} over a mocked user store. Every outcome says "e-mail sent":
+ * either the flow continues ({@code context.success()}) and the next step (reset-credential-email)
+ * mails only a chosen, enabled person, at that person's Primary e-mail, or, where a chosen person
+ * may not be mailed and cannot be cleared (Keycloak 26.8.3), the flow ends on the login page with
+ * that message ({@code forkWithSuccessMessage}), as Keycloak's own steps do.
  */
 class SkyResetCredentialChooseUserTest {
 
@@ -116,9 +120,7 @@ class SkyResetCredentialChooseUserTest {
         submit("ada");
 
         verify(context).setUser(ada);
-        verify(context).clearUser();
-        verify(authSession).removeAuthNote(CHOSEN);
-        verify(context).success();
+        assertEmailSentWithoutMail();
         assertEquals(1, events.size());
         verify(events.get(0).builder).detail(Details.REASON, SkyResetCredentialChooseUser.CLUB_DOMAIN_PRIMARY);
         verify(events.get(0).builder).error(Errors.INVALID_EMAIL);
@@ -135,8 +137,7 @@ class SkyResetCredentialChooseUserTest {
         submit("ada.kaya@std.yildiz.edu.tr");
 
         verify(context).setUser(ada);
-        verify(context).clearUser();
-        verify(context).success();
+        assertEmailSentWithoutMail();
     }
 
     // A reset link followed back into the flow (Keycloak's action token path) names the person
@@ -152,9 +153,7 @@ class SkyResetCredentialChooseUserTest {
         step.authenticate(context);
 
         verify(context).setUser(ada);
-        verify(context).clearUser();
-        verify(authSession).removeAuthNote(CHOSEN);
-        verify(context).success();
+        assertEmailSentWithoutMail();
         verify(events.get(0).builder).detail(Details.REASON, SkyResetCredentialChooseUser.CLUB_DOMAIN_PRIMARY);
     }
 
@@ -173,9 +172,7 @@ class SkyResetCredentialChooseUserTest {
         }
 
         verify(context).setUser(ada);
-        verify(context).clearUser();
-        verify(authSession).removeAuthNote(CHOSEN);
-        verify(context).success();
+        assertEmailSentWithoutMail();
         assertEquals(1, events.size());
         verify(events.get(0).builder).detail(Details.REASON, SkyResetCredentialChooseUser.CLUB_DOMAIN_PRIMARY);
     }
@@ -342,6 +339,65 @@ class SkyResetCredentialChooseUserTest {
         assertNobody("twice@example.com", Errors.USER_NOT_FOUND, null);
     }
 
+    // Keycloak 26.8.3 keeps a chosen person until the flow restarts: input naming nobody, typed while a
+    // person is already chosen, ends the flow with "e-mail sent" (Keycloak's own step does the same).
+    @Test
+    void inputNamingNobodyWhileAPersonIsChosenEndsWithEmailSentInsteadOfClearing() {
+        UserModel ada = person("ada");
+        when(context.getUser()).thenReturn(ada);
+        UserModel one = person("one");
+        school(one, "shared@example.com");
+        ytuLinked(one);
+        UserModel two = person("two");
+        personal(two, "shared@example.com", STAMP);
+
+        submit("shared@example.com");
+
+        verify(authSession).setAuthNote(ATTEMPTED, "shared@example.com");
+        verify(context, never()).setUser(any());
+        verify(context).forkWithSuccessMessage(argThat(m -> Messages.EMAIL_SENT.equals(m.getMessage())));
+        verify(context, never()).clearUser();
+        verify(context, never()).success();
+    }
+
+    // A person is already chosen (first-broker login, an action token, an SSO cookie) and the input
+    // names another one: "e-mail sent", never an error page that would tell the input is someone's.
+    @Test
+    void anAddressOfAnotherPersonWhileOneIsChosenEndsWithEmailSent() {
+        UserModel ada = person("ada");
+        when(context.getUser()).thenReturn(ada);
+        UserModel bob = person("bob");
+        personal(bob, "bob@gmail.com", STAMP);
+
+        submit("bob@gmail.com");
+
+        assertAnotherThanTheChosenPerson("bob@gmail.com");
+    }
+
+    @Test
+    void aUsernameOfAnotherPersonWhileOneIsChosenEndsWithEmailSent() {
+        UserModel ada = person("ada");
+        when(context.getUser()).thenReturn(ada);
+        UserModel bob = person("bob");
+        when(users.getUserByUsername(realm, "bob")).thenReturn(bob);
+
+        submit("bob");
+
+        assertAnotherThanTheChosenPerson("bob");
+    }
+
+    private void assertAnotherThanTheChosenPerson(String attempted) {
+        verify(authSession).setAuthNote(ATTEMPTED, attempted);
+        verify(authSession, never()).setAuthNote(eq(CHOSEN), anyString());
+        verify(context, never()).setUser(any());
+        verify(context).forkWithSuccessMessage(argThat(m -> Messages.EMAIL_SENT.equals(m.getMessage())));
+        verify(context, never()).clearUser();
+        verify(context, never()).success();
+        assertEquals(1, events.size(), "exactly one event is logged");
+        verify(events.get(0).builder).detail(Details.USERNAME, attempted);
+        verify(events.get(0).builder).error(Errors.DIFFERENT_USER_AUTHENTICATED);
+    }
+
     @Test
     void aDisabledPersonFoundByAddressIsTreatedAsKeycloakTreatsADisabledUsername() {
         UserModel ada = person("ada");
@@ -430,15 +486,23 @@ class SkyResetCredentialChooseUserTest {
         verify(authSession).setAuthNote(CHOSEN, "true");
         verify(context).setUser(user);
         verify(context, never()).clearUser();
+        verify(context, never()).forkWithSuccessMessage(any());
         verify(context).success();
     }
 
-    /** Keycloak's answer when nobody may be mailed: the user is cleared, the flow still succeeds. */
+    /** A chosen person who may not be mailed: the flow ends with "e-mail sent", nobody is cleared. */
+    private void assertEmailSentWithoutMail() {
+        verify(context).forkWithSuccessMessage(argThat(m -> Messages.EMAIL_SENT.equals(m.getMessage())));
+        verify(context, never()).clearUser();
+    }
+
+    /** Keycloak's answer when nobody may be mailed: nobody is chosen, the flow still succeeds. */
     private void assertNobody(String attempted, String error, UserModel eventUser) {
         verify(authSession).setAuthNote(ATTEMPTED, attempted);
         verify(authSession, never()).setAuthNote(eq(CHOSEN), anyString());
         verify(context, never()).setUser(any());
-        verify(context).clearUser();
+        verify(context, never()).clearUser();
+        verify(context, never()).forkWithSuccessMessage(any());
         verify(context).success();
         assertEquals(1, events.size(), "exactly one event is logged");
         RecordedEvent recorded = events.get(0);

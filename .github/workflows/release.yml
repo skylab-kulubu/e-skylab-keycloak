@@ -59,16 +59,27 @@ jobs:
           run_id=$(bash tests/find-green-full-ci-run.sh "$tree")
           [[ $run_id =~ ^[0-9]+$ ]]
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
-          # The commit that run tested: for a release squash a main commit, whose sha-<7> then names
-          # the image too (a release vX.Y.Z points at it). Only a commit in main's history counts (a
-          # manual full run of another branch with the same tree does not); otherwise only this
-          # production commit's sha-<7> is published.
+          # The main commit of this tree, whose sha-<7> then names the image too (a release vX.Y.Z
+          # points at it). Usually the commit that run tested. A full run started on a pull request
+          # branch (the full-ci label) tested the branch head, which a squash merge leaves out of
+          # main's history, and production's own full run tested this production commit; main's own
+          # commit with the same tree is then tagged instead: the image was built from that tree and
+          # tested on it. (Another build of the same tree is not byte for byte the same image.)
+          # Without such a commit only this production commit's sha-<7> is published.
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .head_sha)
           [[ $head_sha =~ ^[0-9a-f]{40}$ ]]
           git fetch --no-tags origin main
-          if [[ $head_sha != "$GITHUB_SHA" ]] && ! git merge-base --is-ancestor "$head_sha" origin/main; then
-            echo "::warning::CI run $run_id tested $head_sha, which is not in main's history; only sha-${GITHUB_SHA::7} is published."
-            head_sha=$GITHUB_SHA
+          if ! git merge-base --is-ancestor "$head_sha" origin/main; then
+            # Newest first; awk reads the whole list so git never gets a broken pipe.
+            main_sha=$(git log --first-parent --max-count=500 --format='%H %T' origin/main \
+              | awk -v tree="$tree" '$2 == tree && found == "" { found = $1 } END { print found }')
+            if [[ $main_sha =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::notice::CI run $run_id tested $head_sha (not in main's history); main's commit $main_sha has the same tree, so sha-${main_sha::7} is published too."
+              head_sha=$main_sha
+            else
+              echo "::warning::CI run $run_id tested $head_sha, which is not in main's history, and no main commit has tree $tree; only sha-${GITHUB_SHA::7} is published."
+              head_sha=$GITHUB_SHA
+            fi
           fi
           echo "head-sha=$head_sha" >> "$GITHUB_OUTPUT"
 
@@ -98,7 +109,7 @@ jobs:
           echo "VERSION=$approved_version" >> "$GITHUB_OUTPUT"
 
       - name: Download the tested candidate of that run
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: keycloak-ci-candidate
           path: ${{ runner.temp }}/keycloak-ci-candidate
@@ -128,7 +139,7 @@ jobs:
           exit 1
 
       - name: Download the integration groups' receipts of that run
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: keycloak-ci-tested-*
           merge-multiple: true
@@ -191,7 +202,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download the tested candidate
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: keycloak-ci-candidate
           path: ${{ runner.temp }}/keycloak-ci-candidate
@@ -244,7 +255,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Upload the commit-bound tested candidate
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: keycloak-candidate-${{ github.sha }}
           path: ${{ runner.temp }}/keycloak-candidate
@@ -272,7 +283,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download the tested candidate
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: keycloak-candidate-${{ github.sha }}
           path: ${{ runner.temp }}/keycloak-candidate
@@ -323,45 +334,56 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # sha-<40> and production as before; sha-<7> of the production commit and of the main commit CI
-      # tested (the commit a release vX.Y.Z points at, ADR 0103), which surum.yml looks the image up by.
+      # The commit's own names only: sha-<40>, and sha-<7> of the production commit and of main's commit
+      # of the same tree (the one a release vX.Y.Z points at, ADR 0103), which surum.yml looks the image
+      # up by. production moves further down, once these bytes are published, checked and attested.
       # The version tags (vX.Y.Z, vX.Y, vX, latest) are added only by surum.yml, never here.
       - name: Publish the tested image bytes
         id: publish
         run: |
           [[ $TESTED_SHA =~ ^[0-9a-f]{40}$ ]]
           commit_image="$PUBLISH_IMAGE:sha-$GITHUB_SHA"
-          production_image="$PUBLISH_IMAGE:production"
           candidate_id=$(docker image inspect --format '{{.Id}}' "$KEYCLOAK_TEST_IMAGE")
 
           published_images=(
             "$commit_image"
-            "$production_image"
             "$PUBLISH_IMAGE:sha-${GITHUB_SHA::7}"
           )
+          main_image=''
           if [[ $TESTED_SHA != "$GITHUB_SHA" ]]; then
-            published_images+=("$PUBLISH_IMAGE:sha-${TESTED_SHA::7}")
+            main_image="$PUBLISH_IMAGE:sha-${TESTED_SHA::7}"
+            published_images+=("$main_image")
           fi
 
           # sha-<7> never moves (ADR 0103): one that exists (a re-run) must already name these bytes,
-          # whose digest the immutable sha-<40> push (first in the list) gives.
+          # whose digest the immutable sha-<40> push (first in the list) gives. The production commit's
+          # own stops the job otherwise. Main's is only left out: an older tree of main that is released
+          # again may have been built again, and its first image keeps the name.
+          aliases=()
           for image in "${published_images[@]}"; do
             if [[ $image == "$PUBLISH_IMAGE:sha-"???????  ]] && docker buildx imagetools inspect --raw "$image" >/dev/null 2>&1; then
               existing="sha256:$(docker buildx imagetools inspect --raw "$image" | sha256sum | cut -d' ' -f1)"
               pushed="sha256:$(docker buildx imagetools inspect --raw "$commit_image" | sha256sum | cut -d' ' -f1)"
               if [[ $existing != "$pushed" ]]; then
+                if [[ $image == "$main_image" ]]; then
+                  echo "::warning::$image already names an earlier build of this tree ($existing), not these bytes ($pushed); it is not moved. A GitHub Release of that main commit would tag the earlier image."
+                  main_image=''
+                  continue
+                fi
                 echo "$image already names $existing, not these bytes ($pushed); it is not moved." >&2
                 exit 1
               fi
+              aliases+=("$image")
               continue
             fi
             docker tag "$KEYCLOAK_TEST_IMAGE" "$image"
             test "$(docker image inspect --format '{{.Id}}' "$image")" = "$candidate_id"
             docker push "$image"
+            aliases+=("$image")
           done
 
           commit_digest="sha256:$(docker buildx imagetools inspect --raw "$commit_image" | sha256sum | cut -d' ' -f1)"
-          for image in "${published_images[@]:1}"; do
+          for image in "${aliases[@]}"; do
             alias_digest="sha256:$(docker buildx imagetools inspect --raw "$image" | sha256sum | cut -d' ' -f1)"
             test "$commit_digest" = "$alias_digest"
           done
@@ -372,18 +394,19 @@ jobs:
             echo
             echo "\`$commit_image@$commit_digest\`"
             echo
-            echo "Aliases: \`production\`, \`sha-${GITHUB_SHA::7}\`"
-            if [[ $TESTED_SHA != "$GITHUB_SHA" ]]; then
+            echo "Alias: \`sha-${GITHUB_SHA::7}\`"
+            if [[ -n $main_image ]]; then
               echo
-              echo "Tested main commit: \`sha-${TESTED_SHA::7}\`"
+              echo "Main commit of the same tree: \`sha-${TESTED_SHA::7}\`"
             fi
             echo
             echo "Candidate commit: \`$GITHUB_SHA\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # The published digest gets its own attestation (pushed to the registry too), so the image can
-      # be verified like every other product image (gh attestation verify oci://…). If it fails, the tags
-      # are already pushed but nothing is deployed: re-run the failed job (gh run rerun --failed).
+      # be verified like every other product image (gh attestation verify oci://…). If it fails, only the
+      # sha- tags are pushed; production still names the previous image and nothing is deployed: re-run
+      # the failed job (gh run rerun --failed).
       - name: Attest the published image (GitHub artifact attestation)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -391,6 +414,29 @@ jobs:
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
+
+      # Last, just before the deployment that pulls it: a run that stopped above (an sha-<7> that names
+      # other bytes, a digest that differs, no attestation) leaves production on the previous image. The
+      # tag is made in the registry from the attested digest, not pushed again, so it cannot name
+      # anything else. --prefer-index=false copies the single-platform manifest as it is (the default
+      # wraps it in an index with another digest); the dry run proves that before the tag moves.
+      - name: Move the production tag to the attested image
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          production_image="$PUBLISH_IMAGE:production"
+          move=(docker buildx imagetools create --prefer-index=false --tag "$production_image")
+          planned=$("${move[@]}" --dry-run "$PUBLISH_IMAGE@$DIGEST")
+          planned_digest="sha256:$(printf '%s' "$planned" | sha256sum | cut -d' ' -f1)"
+          if [[ $planned_digest != "$DIGEST" ]]; then
+            echo "The production tag would name $planned_digest, not the attested $DIGEST; it is not moved." >&2
+            exit 1
+          fi
+          "${move[@]}" "$PUBLISH_IMAGE@$DIGEST"
+          production_digest="sha256:$(docker buildx imagetools inspect --raw "$production_image" | sha256sum | cut -d' ' -f1)"
+          test "$production_digest" = "$DIGEST"
+          echo "\`production\` now names \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Trigger the production Dokploy deployment
         if: github.ref == 'refs/heads/production'

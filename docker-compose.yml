@@ -31,6 +31,9 @@ services:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9000:9000"
     environment:
+      # The image keeps the management interface on the container's loopback; this file publishes it on
+      # the host's loopback above, so it listens on every container interface here.
+      KC_HTTP_MANAGEMENT_HOST: "0.0.0.0"
       KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:?set KEYCLOAK_HOSTNAME}
       KC_HOSTNAME_STRICT: "true"
       KC_PROXY_HEADERS: xforwarded

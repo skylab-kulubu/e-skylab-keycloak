@@ -229,8 +229,16 @@ def assert_release_boundary(workflow)
       download_index < verify_index && verify_index < login_index && login_index < publish_index
     abort "#{workflow} keycloak-publish must verify the transferred bytes before registry login and publication"
   end
-  unless webhook_index && publish_index < webhook_index
-    abort "#{workflow} must trigger Dokploy only after the tested image bytes are published"
+  # production moves last: after the sha- tags (an sha-<7> of other bytes stops the job), the digest
+  # comparison and the attestation, right before the deployment that pulls it.
+  attest_index = publish_steps.index { |step| step.fetch("uses", "").start_with?("actions/attest-build-provenance@") }
+  production_index = publish_steps.index { |step| step.fetch("name", "") == "Move the production tag to the attested image" }
+  unless attest_index && production_index && webhook_index &&
+      publish_index < attest_index && attest_index < production_index && production_index < webhook_index
+    abort "#{workflow} must publish the tested bytes, attest them, move the production tag and only then trigger Dokploy"
+  end
+  if [publish_steps[attest_index], publish_steps[production_index]].any? { |step| step["if"] || step["continue-on-error"] }
+    abort "#{workflow} must not skip the attestation or the production tag, nor go on when one fails"
   end
 
   webhook = publish_steps.fetch(webhook_index)
@@ -276,8 +284,18 @@ def assert_release_boundary(workflow)
   end
 
   publication = publish_steps.fetch(publish_index).fetch("run", "")
-  unless publication.include?(%($PUBLISH_IMAGE:production))
-    abort "#{workflow} tested Keycloak release must publish the production alias"
+  movers = publish_steps.each_index.select { |i| publish_steps[i].fetch("run", "").include?(%($PUBLISH_IMAGE:production)) }
+  unless movers == [production_index]
+    abort "#{workflow} the production tag must move in its own step only"
+  end
+  production_move = publish_steps.fetch(production_index)
+  unless production_move.fetch("env", {})["DIGEST"] == "${{ steps.publish.outputs.digest }}" &&
+      production_move.fetch("run").include?('imagetools create --prefer-index=false --tag "$production_image"') &&
+      production_move.fetch("run").include?('--dry-run "$PUBLISH_IMAGE@$DIGEST"') &&
+      production_move.fetch("run").include?('if [[ $planned_digest != "$DIGEST" ]]') &&
+      production_move.fetch("run").include?('test "$production_digest" = "$DIGEST"') &&
+      !production_move.fetch("run").include?("docker push")
+    abort "#{workflow} the production tag must be made from the attested digest, unchanged, not pushed again"
   end
   # latest and the version tags move only with a release vX.Y.Z (surum.yml, ADR 0103), never here.
   if publication.include?(%($PUBLISH_IMAGE:latest)) || publication.include?(%($PUBLISH_IMAGE:$VERSION))
@@ -291,14 +309,17 @@ def assert_release_boundary(workflow)
     end
   end
   # An existing sha-<7> is never moved, and the tested commit's counts only from main's history.
-  unless publication.include?("it is not moved")
-    abort "#{workflow} must not move an existing sha-<7> tag"
+  # One of other bytes stops the job; only main's, whose tree may have been built before, is left out.
+  unless publication.scan("it is not moved").size == 2 && publication.include?('if [[ $image == "$main_image" ]]') &&
+      publication.include?("exit 1")
+    abort "#{workflow} must not move an existing sha-<7> tag, and may go on without main's only"
   end
   finder_run = build_steps.find { |step| step["id"] == "ci_run" }&.fetch("run", "").to_s
   unless finder_run.include?('git merge-base --is-ancestor "$head_sha" origin/main')
     abort "#{workflow} must tag the tested commit's sha-<7> only when that commit is in main's history"
   end
-  # A full run on a pull request branch (squash merged): main's commit with the same tree is tagged.
+  # A full run on a pull request branch (squash merged) or of production itself: main's commit with the
+  # same tree is tagged.
   unless finder_run.include?("git log --first-parent") && finder_run.include?("$2 == tree")
     abort "#{workflow} must tag main's commit of the same tree when the tested commit is not in main's history"
   end

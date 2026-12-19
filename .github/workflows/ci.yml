@@ -217,7 +217,7 @@ jobs:
       # Consumer-driven (ADR-0071, 2026-12-04 addendum; Pact's can-i-deploy): this tree's
       # asyncapi.json against its consumers' receive schemas on their main, both ways.
       - name: Check the event contract against its consumers (e-skylab event-contract)
-        uses: skylab-kulubu/e-skylab/.github/actions/event-contract@875bb8f1fd73082d9b343d197bbf484d257d4bca
+        uses: skylab-kulubu/e-skylab/.github/actions/event-contract@efde4c0681713d0b75ce7026d72aba6f7249b12d
         with:
           producer: keycloak
           document: rabbitmq-provider/asyncapi.json
@@ -658,7 +658,8 @@ jobs:
   # config/inscribed-cms-roles.sh; config/sandbox-admin-local-client.sh (the admin panel's
   # local-development client admin-local, sandbox realm only) with real authorization code flows
   # (PKCE) through admin-local and the panel's client; the reconciler's sandbox-skyapp step (SkyApp's
-  # local-development client, sandbox realm only) with a real login from http://localhost:8080.
+  # local-development client, sandbox realm only) with a real login from http://localhost:8080; the
+  # reconciler's retired-clients step (the records unused clients leave behind).
   client-scripts:
     needs: [mode, scope]
     if: needs.mode.outputs.full == 'true' || contains(format(' {0} ', needs.scope.outputs.affected), ' client-scripts ')
@@ -679,6 +680,9 @@ jobs:
 
       - name: sandbox SkyApp local development client against a throwaway Keycloak
         run: bash tests/sandbox-skyapp-client.sh
+
+      - name: retired clients' leftovers against a throwaway Keycloak
+        run: bash tests/retired-clients.sh
 
   # The master realm's console (rol-temizligi 03): config/master-console.sh (console groups, brute
   # force, events, the passkey flow of the console) with people's own Admin REST tokens and the real

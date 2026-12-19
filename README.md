@@ -136,7 +136,7 @@ flowchart LR
 | Uzantılar | SKY LAB SPI (`spi/`) | 1.31.0, Java 21 (`spi/pom.xml`) |
 | Olay yayını | `keycloak-to-rabbitmq` (`rabbitmq-provider/`) | 3.6.1, Java 21 (`rabbitmq-provider/pom.xml`) |
 | Giriş teması | Keycloakify + React, `@skylab-kulubu/skylcn-ui` token'ları | tema 2.0.1, Keycloakify 11.16.0, React 19.2.3 (`theme/package.json`) |
-| Derleme | Maven (Temurin 21), Node.js | 3.9.11, 22.22.1 (`Dockerfile`) |
+| Derleme | Maven (Temurin 21), Node.js | 3.9.16, 22.22.1 (`Dockerfile`) |
 | Veritabanı | PostgreSQL | production: ortak PostgreSQL 18; CI: 17.6 |
 | Mesajlaşma | RabbitMQ | CI: 4.2 |
 | Test | JUnit 5 + Mockito, Vitest, Playwright, bash harness | `spi/pom.xml`, `theme/package.json`, `tests/` |

@@ -119,11 +119,14 @@ final class BrokerLinkState {
      * {@code stage}. Since Keycloak 26.8.3 the person a flow has selected cannot be cleared or
      * replaced; only a reset of the flow drops them, and the reset removes every auth note. The
      * broker context, and the stage, identifier and error of this page, are written back after the
-     * reset, as Keycloak's own re-authentication form keeps the broker context. Clears the link
-     * state first. The caller returns at once.
+     * reset, as Keycloak's own re-authentication form keeps the broker context. The Personal e-mail
+     * offer is scheduled again as well: the flow's first step scheduled it when it wrote the School
+     * e-mail, and leaves a broker context that already has the address alone. Clears the link state
+     * first. The caller returns at once.
      */
     static void restart(AuthenticationFlowContext context, String stage, String identifier, String error) {
         clear(context);
+        String offer = context.getAuthenticationSession().getAuthNote(PersonalEmailOffer.SCHEDULED_NOTE);
         SerializedBrokeredIdentityContext broker = SkyExistingAccountPrompt.broker(context);
         if (broker == null) {
             context.failureChallenge(AuthenticationFlowError.IDENTITY_PROVIDER_ERROR, context.form()
@@ -136,6 +139,7 @@ final class BrokerLinkState {
             auth.setAuthNote(STAGE, stage);
             if (identifier != null && !identifier.isEmpty()) auth.setAuthNote(IDENTIFIER, identifier);
             if (error != null) auth.setAuthNote(ERROR, error);
+            PersonalEmailOffer.schedule(context.getRealm(), auth, offer);
         });
     }
 

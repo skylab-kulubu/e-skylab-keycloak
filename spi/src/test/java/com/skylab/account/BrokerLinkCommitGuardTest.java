@@ -222,6 +222,31 @@ class BrokerLinkCommitGuardTest {
     }
 
     @Test
+    void aLinkFinishedByAPasswordResetOnTheWayTakesTheProvenNameUnderTheRowLock() {
+        notes.put(BrokerLinkState.STAGE, "password");
+        broker.setEmail("school@std.yildiz.edu.tr");
+        var locked = new java.util.concurrent.atomic.AtomicBoolean();
+        doAnswer(c -> { assertTrue(locked.get(), "the row is locked before the name is written"); return null; })
+                .when(user).setFirstName(any());
+        check((s, r, u) -> { locked.set(true); return snapshot(); });
+        verify(user).setFirstName("Microsoft"); verify(user).setLastName("Name");
+        assertNull(broker.getEmail(), "no sync mode may copy the School e-mail over the Primary e-mail");
+        verify(user, never()).setEmail(any());
+        verifyNoInteractions(store);
+        verify(tx, never()).setRollbackOnly();
+    }
+
+    @Test
+    void aBusyTargetRowRollsBackALinkFinishedByAPasswordReset() {
+        notes.put(BrokerLinkState.STAGE, "password");
+        assertThrows(IdentityBrokerException.class, () -> check((s, r, u) -> {
+            throw new IllegalStateException("fixture");
+        }));
+        verify(tx).setRollbackOnly();
+        verify(user, never()).setFirstName(any());
+    }
+
+    @Test
     void subjectBusyOrTwoSubjectOwnersRollBackTheLinkInsteadOfWaiting() {
         when(subjectClaim.getSingleResult()).thenReturn(false);
         assertThrows(IdentityBrokerException.class,

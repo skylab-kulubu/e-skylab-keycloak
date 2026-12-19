@@ -44,6 +44,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     existingAccountTryAgain: "Hesap bağlanamadı. Bilgilerini kontrol edip yeniden dene ya da yeni hesap aç.",
     existingAccountWrongCode: "Kod yanlış. Yeniden dene; beş yanlış denemeden sonra yeni kod istemen gerekir.",
     existingAccountRateLimited: "Çok sık denedin. Biraz bekleyip yeniden dene.",
+    existingAccountExpired: "10 dakikalık süre doldu. Hesabını bağlamak için yeniden giriş yap.",
     // Login page and shared chrome
     skylabTitle: "SKY LAB'e Hoş Geldin!",
     skylabDesc: "YTÜ hesabınla ya da e-posta adresinle devam et.",
@@ -473,6 +474,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     existingAccountTryAgain: "The account could not be linked. Check your details and try again, or create a new account.",
     existingAccountWrongCode: "The code is incorrect. Try again; after five wrong attempts, request a new code.",
     existingAccountRateLimited: "Too many attempts. Wait a little and try again.",
+    existingAccountExpired: "The 10 minutes are up. Sign in again to link your account.",
     // Login page and shared chrome
     skylabTitle: "Welcome to SKY LAB!",
     skylabDesc: "Continue with your YTÜ account or email address.",

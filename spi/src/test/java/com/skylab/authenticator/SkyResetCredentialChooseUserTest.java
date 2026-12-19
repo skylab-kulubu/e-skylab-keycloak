@@ -6,6 +6,7 @@ import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.keycloak.authentication.AuthenticationFlowContext;
+import org.keycloak.authentication.FlowStatus;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.authenticators.browser.AbstractUsernameFormAuthenticator;
 import org.keycloak.authentication.authenticators.resetcred.ResetCredentialChooseUser;
@@ -43,6 +44,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -358,6 +360,28 @@ class SkyResetCredentialChooseUserTest {
         verify(context).forkWithSuccessMessage(argThat(m -> Messages.EMAIL_SENT.equals(m.getMessage())));
         verify(context, never()).clearUser();
         verify(context, never()).success();
+    }
+
+    // The same, with a chosen person whose Primary e-mail is the club's mailbox: the step has already ended
+    // the flow, so it writes no second answer and no second event.
+    @Test
+    void inputNamingNobodyWhileAClubDomainPrimaryIsChosenIsAnsweredOnce() {
+        UserModel ada = person("ada");
+        when(ada.getEmail()).thenReturn("ortak@yildizskylab.com");
+        when(context.getUser()).thenReturn(ada);
+        doAnswer(c -> { when(context.getStatus()).thenReturn(FlowStatus.FORK); return null; })
+                .when(context).forkWithSuccessMessage(any());
+        UserModel one = person("one");
+        school(one, "shared@example.com");
+        ytuLinked(one);
+        UserModel two = person("two");
+        personal(two, "shared@example.com", STAMP);
+
+        submit("shared@example.com");
+
+        assertEmailSentWithoutMail();
+        assertEquals(1, events.size(), "exactly one event is logged");
+        verify(events.get(0).builder).error(Errors.USER_NOT_FOUND);
     }
 
     // A person is already chosen (first-broker login, an action token, an SSO cookie) and the input

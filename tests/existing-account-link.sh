@@ -161,11 +161,12 @@ ytu_login() {
 
 # What the browser is looking at, for a failure message: no address or token, only the page's shape.
 page_summary() {
-  local title forms errors
+  local title forms errors stage
   title=$(tr '\n' ' ' <<<"$BODY" | grep -Eo '<title>[^<]*</title>' | head -n 1 | sed -e 's/<[^>]*>//g' || true)
   forms=$(grep -Eo '<form[^>]*id="[^"]*"' <<<"$BODY" | grep -Eo 'id="[^"]*"' | paste -sd, - || true)
   errors=$(grep -Eo 'id="input-error[^"]*"' <<<"$BODY" | paste -sd, - || true)
-  printf 'landed=%s HTTP %s title=%s forms=%s errors=%s' "$LANDED" "$STATUS" "${title:-?}" "${forms:-none}" "${errors:-none}"
+  stage=$(grep -Eo 'data-sky-existing-account-(stage|error)="[a-z_-]*"' <<<"$BODY" | cut -d'"' -f2 | paste -sd/ - || true)
+  printf 'landed=%s HTTP %s title=%s forms=%s errors=%s link=%s' "$LANDED" "$STATUS" "${title:-?}" "${forms:-none}" "${errors:-none}" "${stage:-none}"
 }
 
 user_by_username() {
@@ -335,6 +336,13 @@ link_action() {
   follow "$JAR" "$(form_action '')" --data-urlencode "sky-existing-account-action=$action" "$@"
 }
 on_link_stage() { [[ $LANDED == page && $BODY == *"data-sky-existing-account-stage=\"$1\""* ]]; }
+# shows_error CODE MESSAGE_KEY: the page names the error and says its message (the SPI's own fallback
+# template, in English: no SKY LAB theme and no internationalization here).
+shows_error() {
+  local text
+  text=$(sed -n "s/^$2=//p" "$REPOSITORY_ROOT/spi/src/main/resources/theme-resources/messages/messages_en.properties")
+  [[ -n $text && $BODY == *"data-sky-existing-account-error=\"$1\""* && $BODY == *"$text"* ]]
+}
 links() { kcadm get "users/$1/federated-identity" -r "$REALM" | jq 'length'; }
 
 PROBE="$BASE_URL/realms/$REALM/broker-link-probe"
@@ -377,10 +385,12 @@ link_action existing
 link_action send --data-urlencode username=nobody.b12@example.invalid
 on_link_stage code || fail 'unknown identifier page differs'
 [[ $(mail_count nobody.b12@example.invalid) == 0 ]] || fail 'an unknown account was mailed'
+for _ in 1 2 3 4 5 6; do link_action verify --data-urlencode code=000000; done
+on_link_stage code && shows_error code_expired emailCodeError.code_expired || fail "a spent code did not say so ($(page_summary))"
 link_action new-account
 [[ $LANDED == app ]] || fail "explicit new account failed ($(page_summary))"
 user_by_username "$MOCK_USERNAME" | jq -e '.email=="link-unknown@std.yildiz.edu.tr" and .emailVerified==true' >/dev/null || fail 'new account school primary is wrong'
-printf '  unknown identifier: same page, no mail, explicit new-account escape passed\n'
+printf '  unknown identifier: same page, no mail, a spent code says so, explicit new-account escape passed\n'
 
 stage 'native password proof'
 kcadm update "realms/$REALM" -s bruteForceProtected=true -s failureFactor=20 >/dev/null
@@ -478,6 +488,41 @@ for method in code password; do
 done
 printf '  code/password followed by native TOTP, wrong password/OTP refusals passed\n'
 
+stage 'a link that outlives its ten minutes starts again with a message'
+late_id=$(local_person late-link late.link.b12@example.invalid)
+curl -fsS -X POST "$PROBE/late-link/factor?user=late-link" >/dev/null
+late_totp() {
+  link_action password --data-urlencode username=late-link
+  follow "$JAR" "$(form_action kc-form-login)" --data-urlencode username=late-link \
+    --data-urlencode "password=$LOCAL_PASSWORD" --data-urlencode credentialId=
+  [[ $BODY == *'id="kc-otp-login-form"'* && $(links "$late_id") == 0 ]] || fail "the TOTP page did not open ($(page_summary))"
+}
+age_link() {
+  curl -fsS --cookie "$JAR" -X POST "$PROBE/late-link/age-link" | jq -e '.aged == true' >/dev/null \
+    || fail 'the fixture did not age the link of this browser'
+}
+late_start_again() { # late_start_again WHAT: the identifier page with the message and the typed input
+  on_link_stage identifier && shows_error link_expired existingAccountExpired && [[ $BODY == *'value="late-link"'* ]] \
+    || fail "$1 after the ten minutes did not start again with the message ($(page_summary))"
+  [[ $(links "$late_id") == 0 ]] || fail "$1 after the ten minutes linked the account"
+}
+mock_person link-late@std.yildiz.edu.tr 'Fizik'
+ytu_login late "$MOCK_USERNAME"
+link_action existing
+late_totp
+age_link
+follow "$JAR" "$(form_action kc-otp-login-form)" --data-urlencode "otp=$(otp_code)"
+late_start_again 'the right code'
+late_totp
+age_link
+# A reload: the address of the page, which is the form's without its session code.
+follow "$JAR" "$(form_action kc-otp-login-form | sed -E 's/session_code=[^&]*&//')"
+late_start_again 'a reload'
+late_totp
+follow "$JAR" "$(form_action kc-otp-login-form)" --data-urlencode "otp=$(otp_code)"
+[[ $LANDED == app && $(links "$late_id") == 1 ]] || fail "the link did not finish after a new start ($(page_summary))"
+printf '  after the ten minutes: the right code and a reload start again with a message, then the link finishes passed\n'
+
 stage 'a new start from the TOTP page: another account, a new account, another address'
 # The password selected restart-first and its TOTP page is open. Keycloak 26.8.3 keeps a selected
 # person until the flow starts again, so each of these choices starts the first broker login again.
@@ -515,15 +560,21 @@ link_action verify --data-urlencode "code=$code"
 # Mail goes out in the background: one sent for the address typed on the TOTP page would be here by now.
 [[ $(mail_count restart.second.b12@example.invalid) == 1 ]] || fail 'the other account got more mail than its one code'
 # "New account" on the TOTP page: a new start that creates the account, the first one stays unlinked.
+# The new account still gets the one-time Personal e-mail offer the flow's first step scheduled.
+reconcile "$ADMIN_CONFIG" 0 KEYCLOAK_PERSONAL_EMAIL_OFFER=on >/dev/null
 mock_person link-restart-new@std.yildiz.edu.tr 'Fizik'
 ytu_login restart-new "$MOCK_USERNAME"
 to_totp
 follow "$JAR" "$(form_action kc-otp-login-form)" --data-urlencode sky-existing-account-action=new-account
+[[ $BODY == *'id="kc-personal-email-offer-form"'* ]] \
+  || fail "a new account from the TOTP page was not offered a personal e-mail ($(page_summary))"
+follow "$JAR" "$(form_action kc-personal-email-offer-form)" --data-urlencode sky-offer-action=skip
 [[ $LANDED == app ]] || fail "a new account from the TOTP page did not reach the app ($(page_summary))"
 user_by_username "$MOCK_USERNAME" | jq -e '.email=="link-restart-new@std.yildiz.edu.tr"' >/dev/null \
   || fail 'a new account from the TOTP page was not created with the school address'
 [[ $(links "$restart_first") == 0 ]] || fail 'a new account from the TOTP page linked the existing one'
-printf '  a new start from the TOTP page: another address (no mail), another account, a new account passed\n'
+reconcile "$ADMIN_CONFIG" 0 KEYCLOAK_PERSONAL_EMAIL_OFFER=off >/dev/null
+printf '  a new start from the TOTP page: another address (no mail), another account, a new account (with its offer) passed\n'
 
 stage 'A6 native link with feature on'
 a6=$(local_person b12-a6 a6.b12@example.invalid)
@@ -617,7 +668,10 @@ follow "$JAR" "$reset_link"
 follow "$JAR" "$(form_action kc-passwd-update-form)" --data-urlencode password-new=harness-reset-password \
   --data-urlencode password-confirm=harness-reset-password
 [[ $LANDED == app && $(links "$same_known") == 1 ]] || fail "the reset link did not finish the link ($(page_summary))"
-printf '  known and unknown address: same restart, same forgotten-password answer; a reset on the way links passed\n'
+kcadm get "users/$same_known" -r "$REALM" \
+  | jq -e '.firstName=="Yeni" and .lastName=="Öğrenci" and .email=="same.known.b12@example.invalid" and .emailVerified==true' >/dev/null \
+  || fail 'a link finished by a password reset did not take the Microsoft name, or changed the primary'
+printf '  known and unknown address: same restart, same forgotten-password answer; a reset on the way links with the Microsoft name passed\n'
 fi
 
 prepare() { local label=$1 user=$2 subject=$3; shift 3; curl -fsS -X POST "$PROBE/$label/prepare?user=$user&subject=$subject$*" >/dev/null; }

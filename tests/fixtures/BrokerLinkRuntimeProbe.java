@@ -17,6 +17,7 @@ import org.keycloak.models.credential.OTPCredentialModel;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
 import org.keycloak.models.jpa.entities.UserEntity;
 import org.keycloak.models.*;
+import org.keycloak.services.managers.AuthenticationSessionManager;
 import org.keycloak.services.resource.RealmResourceProvider;
 import org.keycloak.services.resource.RealmResourceProviderFactory;
 import org.keycloak.services.resources.IdentityBrokerService;
@@ -125,6 +126,21 @@ public final class BrokerLinkRuntimeProbe implements RealmResourceProviderFactor
             if (user == null) throw new IllegalArgumentException("missing counter fixture account");
             LoginCodeFailureCounter.Guard guard = new PersistentLoginCodeFailures().lock(session, realm, user.getId());
             return Map.of("blocked", guard != null && guard.blocked());
+        }
+
+        /** The ten minutes since the calling browser chose an account to link are over. */
+        @POST @Path("{label}/age-link")
+        public Map<String, Boolean> ageLink(@PathParam("label") String label) {
+            run(label);
+            var root = new AuthenticationSessionManager(session)
+                    .getCurrentRootAuthenticationSession(session.getContext().getRealm());
+            boolean aged = false;
+            if (root != null) for (AuthenticationSessionModel auth : root.getAuthenticationSessions().values()) {
+                if (auth.getAuthNote(BrokerLinkState.DEADLINE) == null) continue;
+                auth.setAuthNote(BrokerLinkState.DEADLINE, Integer.toString(Time.currentTime() - 1));
+                aged = true;
+            }
+            return Map.of("aged", aged);
         }
 
         @POST @Path("{label}/factor")

@@ -105,8 +105,18 @@ satırındaki her grubun makbuzunun bu ağacı, bu imaj kimliğini ve tarball SH
 söylediğini, tarball'ın SHA-256'sını ve yüklenen imajın kimliğini doğrular. `keycloak-package`
 aynı tarball'ı o koşudan indirir, fiziksel WebAuthn kapısını (`keycloak-production` ortamının
 değişkenleri, exact production commit'i) koşar ve tarball'ın kendisini paketler;
-`keycloak-publish` önceki gibi onu `keycloak-build`'in çıktılarına karşı doğrulayıp yayımlar:
-`sha-<40>`, `production`, production commit'inin ve CI'ın test ettiği main commit'inin `sha-<7>`'si.
+`keycloak-publish` önceki gibi onu `keycloak-build`'in çıktılarına karşı doğrulayıp yayımlar: önce
+`sha-<40>`, production commit'inin ve CI'ın test ettiği main commit'inin `sha-<7>`'si. Var olan bir
+`sha-<7>` taşınmaz: başka baytları gösteriyorsa production commit'ininkinde iş durur, main
+commit'ininkinde uyarı verilir ve o etiket atlanır (eski bir `main` ağacı yeniden derlenip
+yayımlanabilir; ad ilk derlemede kalır). Etiketin var olup olmadığı üç denemede okunamazsa (ağ ya da
+kayıt defteri hatası) "yok" sayılmaz, iş durur. `production` etiketi en son, özetler karşılaştırılıp imaj
+imzalandıktan sonra, yeniden itilmeden imzalı özetin kendisinden oluşturulur; daha önce duran bir iş
+onu önceki imajda bırakır.
+Tam koşu bir PR dalında (`full-ci` etiketi) ya da `production` push'unda koştuysa test edilen commit
+`main`'in geçmişinde yoktur; o zaman `main`'de aynı ağaca sahip commit'in `sha-<7>`'si basılır: imaj o
+ağaçtan derlendi ve o ağaçta test edildi (aynı ağacın başka bir derlemesi bayt olarak aynı çıkmaz).
+Böyle bir commit yoksa yalnız production commit'inin `sha-<7>`'si basılır.
 `latest` ve sürüm etiketlerini (`vX.Y.Z`, `vX.Y`, `vX`) yalnız `surum.yml` ekler ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)):
 yayın sihirbazı production'da koşan özeti doğruladıktan sonra `vX.Y.Z` GitHub Release'ini açar,
 `surum.yml` e-skylab'ın ortak `surum-etiketi` iş akışıyla aynı imaja etiketleri ekler, derlemez.

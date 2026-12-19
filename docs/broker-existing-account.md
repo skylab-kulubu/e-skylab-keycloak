@@ -31,7 +31,8 @@ yerleşik sağlayıcısını geri koyar. Pending B12 kanıtları da callback'te 
 Tek başına B12 `off`, YTÜ akış bağlamasını geri almaz; bunun ayrı bayrağı
 `KEYCLOAK_YTU_FIRST_LOGIN`'dır.
 
-Bu özellik PostgreSQL gerektirir; üretim hedefi PostgreSQL 17 ve Keycloak 26.7.4'tür.
+Bu özellik PostgreSQL gerektirir; PostgreSQL 17 ve `Dockerfile`'daki Keycloak sürümüyle (26.8.3)
+sınanır.
 Kapalıyken H2 dahil mevcut native davranış değişmez. Açıkken PostgreSQL'in dar
 transaction kilidi kullanılamıyorsa bağlantı güvenli biçimde reddedilir; kilitsiz
 fallback yoktur. Sandbox yürüyüşü ve yayın onayı tamamlanmadan kayıt özelliği
@@ -43,9 +44,10 @@ flow override'ının başka bir akışa çevrilmesi pending B12 kanıtını geç
 
 ## Kanıt ve callback sınırı
 
-`EXISTING_USER_INFO` yalnız native aday notudur; kimlik kanıtı değildir. Gerçek
-federated linki Keycloak kendi callback transaction'ında ekler. Yeni kod execution
-sonuçlarını elle SUCCESS yapmaz ve native link ekleme işlemini yeniden uygulamaz.
+`EXISTING_USER_INFO` yalnız native aday notudur; kimlik kanıtı değildir. Soru adımı onu
+ancak bütün etkenler kanıtlandıktan sonra yazar. Gerçek federated linki Keycloak kendi
+callback transaction'ında ekler. Yeni kod execution sonuçlarını elle SUCCESS yapmaz ve
+native link ekleme işlemini yeniden uygulamaz.
 
 Link kodu altı hanelidir, yalnız hedef hesabın güncel primary adresine gider ve
 `Purpose=link` taşır. Login/sign-up kodlarından ayrı single-use namespace kullanır.
@@ -59,8 +61,17 @@ Kod ve son kanıt realm, root authentication session, tab, client, IdP alias,
 Microsoft subject, okul adresi, hedef user ID, primary ve Microsoft ad/soyadına
 bağlıdır. Tüm faktörlerden sonra verilen son kanıt tek kullanımlıdır; sabit ömrü en
 fazla 120 saniye ve ilk faktörün on dakikalık son tarihi kadardır. Yeniden render,
-OTP veya callback bekleyişi bu süreyi uzatmaz. Reset/kaçış önce code/proof'u siler,
-orijinal broker e-postasını geri koyar ve native reset sonrası broker bağlamını korur.
+OTP veya callback bekleyişi bu süreyi uzatmaz. On dakika dolduktan sonra doğru parola ya da TOTP
+kodu hesabı bağlamaz: akış, kişinin hesabını yazdığı sayfadan yeniden başlar, sürenin dolduğunu
+söyler ve yazılan tanımlayıcıyı alanda tutar (TOTP sayfası yenilenince de). Hedef hesap ya da ikinci
+etkeni bu arada değiştiyse de akış oradan yeniden başlar.
+
+Reset/kaçış önce code/proof'u siler, orijinal broker e-postasını geri koyar, native reset sonrası
+broker bağlamını korur ve yeni hesabın kişisel e-posta önerisini yeniden planlar.
+
+Bağlama sırasında parolasını sıfırlayan kişiyi postadaki bağlantı aynı tarayıcıda Keycloak'ın kendi
+yolundan bağlar; kanıt notu yoktur, ama hedef satırı aynı biçimde kilitlenir ve ad/soyad orada da
+Microsoft'un kanıtladığı değerlerden alınır.
 
 Native callback ayrı HTTP isteğidir. `SkyMicrosoftIdentityProvider.updateBrokeredUser`
 hook'u, native JPA link insertinden sonra aynı transaction'da kanıtı atomik tüketir;
@@ -71,7 +82,7 @@ ve Keycloak transaction prepare aşamasında tekrar denetlenir. Hata native link
 inserti dahil transaction'ı rollback eder. Burada global realm/ownership kilidi
 alınmaz ve data-marshaller getter'ına yan etki eklenmez.
 
-Keycloak 26.7.4'ün federated identity PK'si `(provider, local user)`'dır; external
+Keycloak 26.8.3'ün federated identity PK'si `(provider, local user)`'dır; external
 subject indeksi unique değildir. Bu yüzden özellik açıkken mevcut native/A6 dahil
 bütün SKY Microsoft callback'leri `(realm, alias, external subject)` için PostgreSQL
 transaction advisory **try**-lock ve güncel owner sorgusuna katılır. Kilit doluysa
@@ -85,7 +96,7 @@ aldığı FK kilidinden sonra başka callback'i bekleyen bir kilit döngüsü ku
   factor bookkeeping, bozuk marker, fixed TTL, callback rollback ve strict akış planı.
 - `theme/`: `npm test`, `npm run build-keycloak-theme`, `npm run test:browser`;
   soru, tanımlayıcı, kod ve native kanıt ekranlarının kaçışı.
-- `tests/existing-account-link.sh`: gerçek PostgreSQL 17 + Keycloak 26.7.4,
+- `tests/existing-account-link.sh`: gerçek PostgreSQL 17 + `Dockerfile`'daki Keycloak,
   üretim User Profile, ayrı test-only Microsoft transport ve transaction barrier
   fixture JAR'ı. `B12_SPI_JAR` önceden derlenmiş SPI JAR'ın mutlak yoludur.
   İmajlar Dockerfile ve harness'te pinlidir; test `--pull=never` kullanır.

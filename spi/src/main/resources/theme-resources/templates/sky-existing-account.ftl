@@ -6,7 +6,8 @@
     <#elseif section = "form">
         <p>${msg("existingAccountDescription")}</p>
         <#assign stage = skyExistingAccountStage!"unavailable">
-        <#if skyExistingAccountError??><p role="alert">${msg("existingAccountTryAgain")}</p></#if>
+        <#assign errorMessages = {"link_expired": "existingAccountExpired", "code_expired": "emailCodeError.code_expired"}>
+        <#if skyExistingAccountError??><p role="alert" data-sky-existing-account-error="${skyExistingAccountError}">${msg(errorMessages[skyExistingAccountError]!"existingAccountTryAgain")}</p></#if>
         <form action="${url.loginAction}" method="post" data-sky-existing-account-stage="${stage}">
             <#if stage == "question">
                 <#if skyExistingAccountSchoolCandidate!false><p data-sky-existing-account-candidate="true">${msg("existingAccountSchoolCandidate")}</p></#if>

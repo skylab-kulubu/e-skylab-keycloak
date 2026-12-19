@@ -32,28 +32,41 @@ export default function ExistingAccount({ kcContext, i18n }: Props) {
     : error === "link_expired" ? msgStr("existingAccountExpired")
     : error === "code_expired" ? msgStr("emailCodeError.code_expired")
     : error ? msgStr("existingAccountTryAgain") : undefined;
+  // Below the field and above the buttons, as on the email code page (EmailCode.tsx).
+  const describedBy = errorText ? "sky-existing-account-error" : undefined;
+  const fieldError = errorText && <p id="sky-existing-account-error" role="alert"
+    className="sl-legacy-field-error sl-legacy-field-error--after-field">{errorText}</p>;
+  const newAccount = <button type="submit" className="sl-legacy-choice" name="sky-existing-account-action"
+    value="new-account" formNoValidate>{msgStr(stage === "question" ? "existingAccountNo" : "existingAccountEscape")}</button>;
 
   return (
     <LegacyFrame {...getLegacyChromeProps(i18n)} teams mainId="sl-existing-account-main"
       titleId="sl-existing-account-title" title={title} description={msgStr("existingAccountDescription")}>
       <form action={kcContext.url.loginAction} method="post" className="sl-email-code"
         data-sky-existing-account-stage={stage}>
-        {errorText && <p role="alert" className="sl-legacy-field-error">{errorText}</p>}
         {stage === "question" && <>
           {kcContext.skyExistingAccountSchoolCandidate === true && <p data-sky-existing-account-candidate="true">{msgStr("existingAccountSchoolCandidate")}</p>}
-          <button type="submit" className="sl-legacy-choice sl-legacy-choice--primary"
-            name="sky-existing-account-action" value="existing">{msgStr("existingAccountYes")}</button>
+          <div className="sl-email-code__actions">
+            <button type="submit" className="sl-legacy-choice sl-legacy-choice--primary"
+              name="sky-existing-account-action" value="existing">{msgStr("existingAccountYes")}</button>
+            {newAccount}
+          </div>
         </>}
         {stage === "identifier" && <>
           <div className="sl-legacy-field">
             <label htmlFor="sky-existing-identifier">{msgStr("existingAccountIdentifier")}</label>
             <input id="sky-existing-identifier" className="sl-legacy-input" name="username" type="text"
-              autoComplete="username" maxLength={255} defaultValue={kcContext.skyExistingAccountIdentifier ?? ""} autoFocus />
+              autoComplete="username" maxLength={255} defaultValue={kcContext.skyExistingAccountIdentifier ?? ""}
+              aria-describedby={describedBy} autoFocus />
           </div>
-          <button type="submit" className="sl-legacy-choice sl-legacy-choice--primary"
-            name="sky-existing-account-action" value="send">{msgStr("emailCodeSend")}</button>
-          <button type="submit" className="sl-legacy-choice" name="sky-existing-account-action"
-            value="password">{msgStr("existingAccountPassword")}</button>
+          {fieldError}
+          <div className="sl-email-code__actions">
+            <button type="submit" className="sl-legacy-choice sl-legacy-choice--primary"
+              name="sky-existing-account-action" value="send">{msgStr("emailCodeSend")}</button>
+            <button type="submit" className="sl-legacy-choice" name="sky-existing-account-action"
+              value="password">{msgStr("existingAccountPassword")}</button>
+            {newAccount}
+          </div>
         </>}
         {stage === "code" && <>
           <p>{msgStr("existingAccountCodeSent")}</p>
@@ -61,20 +74,26 @@ export default function ExistingAccount({ kcContext, i18n }: Props) {
           <div className="sl-legacy-field">
             <label htmlFor="sky-existing-code">{msgStr("emailCodeCodeLabel")}</label>
             <input id="sky-existing-code" className="sl-legacy-input" name="code" type="text"
-              inputMode="numeric" autoComplete="one-time-code" maxLength={20} autoFocus />
+              inputMode="numeric" autoComplete="one-time-code" maxLength={20}
+              aria-describedby={describedBy} autoFocus />
           </div>
-          <button type="submit" className="sl-legacy-choice sl-legacy-choice--primary"
-            name="sky-existing-account-action" value="verify">{msgStr("existingAccountVerify")}</button>
-          <button type="submit" className="sl-legacy-choice" name="sky-existing-account-action" value="resend"
-            formNoValidate disabled={seconds > 0}>
-            {seconds > 0 ? msgStr("emailCodeResendIn", String(seconds)) : msgStr("emailCodeResend")}
-          </button>
-          <button type="submit" className="sl-text-button" name="sky-existing-account-action"
-            value="change" formNoValidate>{msgStr("emailCodeChange")}</button>
+          {fieldError}
+          <div className="sl-email-code__actions">
+            <button type="submit" className="sl-legacy-choice sl-legacy-choice--primary"
+              name="sky-existing-account-action" value="verify">{msgStr("existingAccountVerify")}</button>
+            <button type="submit" className="sl-legacy-choice" name="sky-existing-account-action" value="resend"
+              formNoValidate disabled={seconds > 0}>
+              {seconds > 0 ? msgStr("emailCodeResendIn", String(seconds)) : msgStr("emailCodeResend")}
+            </button>
+            <button type="submit" className="sl-text-button" name="sky-existing-account-action"
+              value="change" formNoValidate>{msgStr("emailCodeChange")}</button>
+            {newAccount}
+          </div>
         </>}
-        {stage === "unavailable" && <p>{msgStr("existingAccountTryAgain")}</p>}
-        <button type="submit" className="sl-legacy-choice" name="sky-existing-account-action" value="new-account"
-          formNoValidate>{msgStr(stage === "question" ? "existingAccountNo" : "existingAccountEscape")}</button>
+        {stage === "unavailable" && <>
+          <p role={errorText ? "alert" : undefined}>{msgStr("existingAccountTryAgain")}</p>
+          <div className="sl-email-code__actions">{newAccount}</div>
+        </>}
       </form>
     </LegacyFrame>
   );

@@ -57,9 +57,11 @@ public final class BrokerLinkCommitGuard {
             if (!active) throw refused(); // A pending proof cannot outlive turning the protection off.
             protectSubject(session, realm, user, broker);
             if (!marked) {
-                // Native/A6 callbacks share the subject guard, their semantics stay native. Only one of
-                // them comes from the prompt, with its stage still set: the person reset their password
-                // on the way and the mailed link finished this login. It takes the proven name too.
+                // Native/A6 callbacks share the subject guard, their semantics stay native. The prompt's
+                // stage is still set when the person reset their password on the way and the mailed link
+                // finished this login: it takes the proven name too. A link left unfinished in the same
+                // tab can leave the stage on another callback as well; the name is then still that of the
+                // person's own Microsoft identity, whose only owner protectSubject has just checked.
                 if (auth != null && auth.getAuthNote(BrokerLinkState.STAGE) != null) {
                     if (snapshots.locked(session, realm, user) == null) throw refused();
                     takeProvenName(user, broker, broker.getFirstName(), broker.getLastName());

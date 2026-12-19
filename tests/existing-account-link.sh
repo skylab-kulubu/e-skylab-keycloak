@@ -336,6 +336,13 @@ link_action() {
   follow "$JAR" "$(form_action '')" --data-urlencode "sky-existing-account-action=$action" "$@"
 }
 on_link_stage() { [[ $LANDED == page && $BODY == *"data-sky-existing-account-stage=\"$1\""* ]]; }
+# shows_error CODE MESSAGE_KEY: the page names the error and says its message (the SPI's own fallback
+# template, in English: no SKY LAB theme and no internationalization here).
+shows_error() {
+  local text
+  text=$(sed -n "s/^$2=//p" "$REPOSITORY_ROOT/spi/src/main/resources/theme-resources/messages/messages_en.properties")
+  [[ -n $text && $BODY == *"data-sky-existing-account-error=\"$1\""* && $BODY == *"$text"* ]]
+}
 links() { kcadm get "users/$1/federated-identity" -r "$REALM" | jq 'length'; }
 
 PROBE="$BASE_URL/realms/$REALM/broker-link-probe"
@@ -378,10 +385,12 @@ link_action existing
 link_action send --data-urlencode username=nobody.b12@example.invalid
 on_link_stage code || fail 'unknown identifier page differs'
 [[ $(mail_count nobody.b12@example.invalid) == 0 ]] || fail 'an unknown account was mailed'
+for _ in 1 2 3 4 5 6; do link_action verify --data-urlencode code=000000; done
+on_link_stage code && shows_error code_expired emailCodeError.code_expired || fail "a spent code did not say so ($(page_summary))"
 link_action new-account
 [[ $LANDED == app ]] || fail "explicit new account failed ($(page_summary))"
 user_by_username "$MOCK_USERNAME" | jq -e '.email=="link-unknown@std.yildiz.edu.tr" and .emailVerified==true' >/dev/null || fail 'new account school primary is wrong'
-printf '  unknown identifier: same page, no mail, explicit new-account escape passed\n'
+printf '  unknown identifier: same page, no mail, a spent code says so, explicit new-account escape passed\n'
 
 stage 'native password proof'
 kcadm update "realms/$REALM" -s bruteForceProtected=true -s failureFactor=20 >/dev/null
@@ -493,7 +502,7 @@ age_link() {
     || fail 'the fixture did not age the link of this browser'
 }
 late_start_again() { # late_start_again WHAT: the identifier page with the message and the typed input
-  on_link_stage identifier && [[ $BODY == *'data-sky-existing-account-error="link_expired"'* && $BODY == *'value="late-link"'* ]] \
+  on_link_stage identifier && shows_error link_expired existingAccountExpired && [[ $BODY == *'value="late-link"'* ]] \
     || fail "$1 after the ten minutes did not start again with the message ($(page_summary))"
   [[ $(links "$late_id") == 0 ]] || fail "$1 after the ten minutes linked the account"
 }

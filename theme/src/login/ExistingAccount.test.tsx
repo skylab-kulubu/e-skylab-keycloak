@@ -58,6 +58,21 @@ describe("first Microsoft login existing-account protection", () => {
     expect(container.querySelector('[role="alert"]')).toHaveTextContent(text);
   });
 
+  it.each(["question", "identifier", "code", "unavailable"])("spaces the %s stage like the email code page", async stage => {
+    const { container } = await page({ skyExistingAccountStage: stage, skyExistingAccountError: "try_again" });
+    const actions = container.querySelector(".sl-email-code__actions")!;
+    const buttons = [...container.querySelectorAll('button[name="sky-existing-account-action"]')];
+    expect(buttons.filter(button => button.parentElement !== actions)).toEqual([]);
+    expect(buttons.at(-1)).toHaveAttribute("value", "new-account");
+    if (stage === "identifier" || stage === "code") {
+      const alert = container.querySelector('[role="alert"]')!;
+      expect(alert).toHaveClass("sl-legacy-field-error--after-field");
+      expect(alert.previousElementSibling).toHaveClass("sl-legacy-field");
+      expect(alert.nextElementSibling).toBe(actions);
+      expect(container.querySelector("input")).toHaveAttribute("aria-describedby", alert.id);
+    }
+  });
+
   it("never renders an arbitrary server error as HTML and keeps the escape on a failed proof", async () => {
     const { container } = await page({ skyExistingAccountStage: "invalid", skyExistingAccountError: "<script>bad</script>" });
     expect(container.querySelector('[data-sky-existing-account-stage]')).toHaveAttribute("data-sky-existing-account-stage", "unavailable");

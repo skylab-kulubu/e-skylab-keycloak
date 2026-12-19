@@ -109,7 +109,8 @@ değişkenleri, exact production commit'i) koşar ve tarball'ın kendisini paket
 `sha-<40>`, production commit'inin ve CI'ın test ettiği main commit'inin `sha-<7>`'si. Var olan bir
 `sha-<7>` taşınmaz: başka baytları gösteriyorsa production commit'ininkinde iş durur, main
 commit'ininkinde uyarı verilir ve o etiket atlanır (eski bir `main` ağacı yeniden derlenip
-yayımlanabilir; ad ilk derlemede kalır). `production` etiketi en son, özetler karşılaştırılıp imaj
+yayımlanabilir; ad ilk derlemede kalır). Etiketin var olup olmadığı üç denemede okunamazsa (ağ ya da
+kayıt defteri hatası) "yok" sayılmaz, iş durur. `production` etiketi en son, özetler karşılaştırılıp imaj
 imzalandıktan sonra, yeniden itilmeden imzalı özetin kendisinden oluşturulur; daha önce duran bir iş
 onu önceki imajda bırakır.
 Tam koşu bir PR dalında (`full-ci` etiketi) ya da `production` push'unda koştuysa test edilen commit

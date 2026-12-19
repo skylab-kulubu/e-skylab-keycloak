@@ -314,6 +314,14 @@ def assert_release_boundary(workflow)
       publication.include?("exit 1")
     abort "#{workflow} must not move an existing sha-<7> tag, and may go on without main's only"
   end
+  # A tag the registry did not answer about is not a missing one: the registry is read in one function,
+  # which tells the two apart and otherwise fails, outside a condition, so the step stops.
+  unless publication.scan("imagetools inspect").size == 1 &&
+      publication.include?('[[ $error == *"$image: not found" ]]') &&
+      publication.match?(/^  echo "Whether \$image exists is unknown.*\n  return 1\n\}$/) &&
+      publication.include?('then existing=$(registry_digest "$image"); fi')
+    abort "#{workflow} must stop when it cannot read whether an sha-<7> tag exists, not push over it"
+  end
   finder_run = build_steps.find { |step| step["id"] == "ci_run" }&.fetch("run", "").to_s
   unless finder_run.include?('git merge-base --is-ancestor "$head_sha" origin/main')
     abort "#{workflow} must tag the tested commit's sha-<7> only when that commit is in main's history"

@@ -43,11 +43,14 @@ updates:
           - "major"
     commit-message:
       prefix: "ci"
-  # The Maven base image in the Dockerfile, weekly; major updates in their own grouped pull request.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
+    # Keep Maven on 3.9.x. The 3.10.0 update also switched the build JDK from 21 to 27.
+    ignore:
+      - dependency-name: "maven"
+        versions: [">= 3.10.0"]
     groups:
       docker-images:
         patterns:

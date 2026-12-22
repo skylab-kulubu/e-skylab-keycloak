@@ -1942,8 +1942,14 @@ rol hiçbir kararı değiştirmez; `both` ve `roles` kiplerinde ADMIN ve YK'nın
 - Operatörün `core-roles` kuru koşusu `client roles of core (<n> resource roles): unchanged` ile başlar ve
   dört yazma tutar: `/ADMIN` ve `/UYELER/YK`'ya birer eşleme (iki rol tek yazmada) ve iki işaret. Her rol
   için `core role <rol>: seeded once to /ADMIN,/UYELER/YK (granted to: /ADMIN, /UYELER/YK)`; son satır
-  `Core resource roles are checked; nothing was written (4 write(s) withheld).` Tam uzlaştırmanın koşmadığı
-  sandbox'ta adım rolleri de oluşturur: altı yazma.
+  `Core resource roles are checked; nothing was written (4 write(s) withheld).` Sayı şöyle kurulur:
+  oluşturulan rol + var olan `ADMIN` ve `YK` kökü başına bir eşleme (rol sayısından bağımsız) + rol başına
+  bir işaret; production'da 0 + 2 + 2.
+- Sandbox'ta tam uzlaştırma koşmaz, `core-roles` rolleri de oluşturur; orada `/UYELER/ADMIN` de var:
+  2 rol + 3 eşleme + 2 işaret = yedi yazma. Satırlar `client roles of core (<n> resource roles): created
+  (subject-request:manage, workspace:manage)` ve rol başına `core role <rol>: seeded once to
+  /ADMIN,/UYELER/ADMIN,/UYELER/YK (granted to: /ADMIN, /UYELER/ADMIN, /UYELER/YK)`. Gruplar değişmişse
+  sayı aynı kuralla yeniden hesaplanır.
 - İkinci koşu `group mappings of the core resource roles: unchanged (each seeded once; the SKY LAB admin
   panel owns them)` der ve 0 yazar.
 

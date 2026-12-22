@@ -4,9 +4,10 @@
 # seeded Privileged role changed in its seed set (/<NAME>, /UYELER/<NAME>, a sub-group) is BILGI
 # (S2-tohum); outside its seed set, or a write role of config/dk-read-only.sh on DK even when DK is in
 # its seed set, it is drift; a prefix sibling (/UYELER/YKX) is no seed root; DK's temporary Forms roles
-# missing are BILGI (S2-geçici). core's roles and their seed sets are the reconciler's own lists, so a role
-# missing there, seeded to other groups or left out of dk-read-only.sh's write roles fails here. Needs bash 4
-# or later, no Keycloak.
+# missing are BILGI (S2-geçici). core's roles and their seed sets are the reconciler's own lists: it fails when
+# one of the four roles named below is not seeded to ADMIN and YK there, or when a role of that list other
+# than DK's three is no write role of dk-read-only.sh. It does not see DK added to a write role's seed set
+# or any other role gone from the list: tests/core-roles.sh does. Needs bash 4 or later, no Keycloak.
 set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SCRIPT="$SCRIPT_DIR/../config/app-assignments.sh"

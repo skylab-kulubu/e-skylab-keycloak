@@ -14,8 +14,8 @@
 #
 # For each DK root (/DK and /UYELER/DK, whichever exist: core's AUTHZ_PRIVILEGED_READER_ROOTS) it reads
 # the root's direct role mappings and sorts each one:
-#   write  taken away by --apply (WRITE_ROLES): core's 13 roles of the contract table but global:read
-#          and url:access (the 12 write roles and url:moderator; core-backend docs/authz-roles.md;
+#   write  taken away by --apply (WRITE_ROLES): core's 16 roles of the contract table but global:read
+#          and url:access (the 15 write roles and url:moderator; core-backend docs/authz-roles.md;
 #          media:private:read and github:activity:read only read, but DK reads them through its root in
 #          the groups mode and through global:read in the both and roles modes), any client's
 #          cms:access, content:write and client:admin (a Site client's editor and tenant roles: where the
@@ -117,6 +117,7 @@ WRITE_ROLES=(
   'core|competitor:manage' 'core|competition:manage' 'core|media:manage' 'core|media:private:read'
   'core|certificate:manage' 'core|users:manage' 'core|groups:manage' 'core|github:activity:read'
   'core|url:moderator' 'core|news:approve' 'core|news:manage'
+  'core|workspace:manage'
   '*|cms:access' '*|content:write' '*|client:admin'
   'skynotify|skynotify:announcements:send' 'skynotify|skynotify:templates:write' 'skynotify|skynotify:lists:write'
   'skynotify|skynotify:mails:write' 'skynotify|skynotify:mails:send' 'skynotify|skynotify:mails:approve'

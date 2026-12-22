@@ -3357,6 +3357,9 @@ reconcile_role_scope() {
 # YK, never to DK, which reads everything and writes nothing (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md; config/dk-read-only.sh
 # counts them as write roles) and never to a Leader
 # group (a Leader's News rights come from core's leadership answer, not from a role).
+# workspace:manage (every Team's workspace: meetings, attendance, tasks, as the Team's own Leaders manage
+# theirs; https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md) is a write role in the same way:
+# ADMIN and YK, never DK (it reads through global:read) and never a Leader group.
 # DK reads and does not write (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md; core-backend #244): the write roles go
 # to ADMIN and YK only, DK gets global:read (Entra's Global Reader), audit:read (Reports Reader, with
 # ADMIN and YK) and keeps url:access (its own short links, with ADMIN and YK). The write roles DK got before this change are marked as seeded, so no run takes
@@ -3382,6 +3385,7 @@ CORE_ROLE_DEFINITIONS=(
   'github:activity:read|Kulübün GitHub etkinliğini (özel depolar dahil) görür (ADR-0059)'
   'news:approve|Haber onayı: her ekibin ve kulübün haberini onaylar, geri gönderir, reddeder; yüzeyini daraltır, öne çıkarır (YK; ADR 0099)'
   'news:manage|Her ekibin ve kulübün haberini yazar, arşivler, arşivden geri getirir (YK; ADR 0099)'
+  'workspace:manage|Her ekibin çalışma alanını yönetir: toplantı, yoklama, görev ve değerlendirme (ADMIN ve YK)'
   'url:moderator|Her kısa linki ve form bağlantısını görür ve yönetir'
   'url:access|Kısa link oluşturur, kendi linklerini görür ve yönetir'
   'global:read|Privileged okumaların hepsini yapar, hiçbir şeyi değiştirmez (DK; Entra Global Reader, grup-yonetimi 08)'

@@ -30,6 +30,8 @@ seed skynotify skynotify:mails:approve 'YK'
 # The News roles (icerik-platformu ticket 06): ADMIN and YK, write roles.
 seed core news:approve 'ADMIN YK'
 seed core news:manage 'ADMIN YK'
+# Every Team's workspace: ADMIN and YK, a write role.
+seed core workspace:manage 'ADMIN YK'
 seed skynotify skynotify:mails:write 'ADMIN YK'
 seed admin content:read 'ADMIN YK DK'
 # Not the code's set (content:write is ADMIN and YK): DK in the seed set of a write role, so that the
@@ -52,6 +54,7 @@ while IFS= read -r entry; do
 done <<<"$dk_write_roles"
 [[ -n ${dk_write["*|content:write"]:-} && -n ${dk_write["skynotify|skynotify:mails:approve"]:-} && -z ${dk_write["skynotify|skynotify:audit:read"]:-} \
   && -n ${dk_write["core|news:approve"]:-} && -n ${dk_write["core|news:manage"]:-} \
+  && -n ${dk_write["core|workspace:manage"]:-} \
   && -n ${dk_write["skymail|skymail:use"]:-} && -n ${dk_write["skymail|skymail:manage"]:-} && -z ${dk_write["skymail|skymail:read"]:-} \
   && -n ${dk_write["skymail|skymail:addresses"]:-} \
   && -z ${dk_write["skynotify|skynotify:mails:read"]:-} && -z ${dk_write["skynotify|skynotify:access"]:-} ]] \
@@ -103,6 +106,13 @@ fazla drift /UYELER/DK skynotify skynotify:mails:write
 fazla BILGI /UYELER/YK core news:approve
 fazla drift /UYELER/DK core news:approve
 fazla drift /DK/ALT core news:manage
+# workspace:manage: on ADMIN and YK the panel's after the seed; on DK always drift (a write role), as on a
+# Team outside its seed set.
+fazla BILGI /ADMIN core workspace:manage
+fazla BILGI /UYELER/YK core workspace:manage
+fazla drift /UYELER/DK core workspace:manage
+fazla drift /UYELER/ARGE core workspace:manage
+eksik S2-tohum /UYELER/YK core workspace:manage evet
 # The audit role: DK's own (a read role on DK and its sub-groups is the panel's after the seed); on
 # ADMIN or YK, who may open the content it records, drift (S2-fazla).
 fazla BILGI /UYELER/DK skynotify skynotify:audit:read
@@ -142,6 +152,6 @@ eksik S2-eksik /UYELER/YK forms skyforms:access evet
 eksik S2-eksik /ADMIN skynotify skynotify:mails:approve evet
 
 if [[ $status == 0 ]]; then
-  printf 'app-assignments drift decision: 48 cases as expected\n'
+  printf 'app-assignments drift decision: 53 cases as expected\n'
 fi
 exit "$status"

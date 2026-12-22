@@ -16,6 +16,8 @@ import org.keycloak.util.JsonSerialization;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -132,7 +134,7 @@ class RabbitMqEventListenerProviderTest {
     void everyCatalogUserEventIsPublished() {
         RabbitMqEventListenerProvider provider = provider();
         for (EventType type : List.of(EventType.REGISTER, EventType.UPDATE_EMAIL, EventType.UPDATE_PROFILE,
-                EventType.DELETE_ACCOUNT)) {
+                EventType.DELETE_ACCOUNT, EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL)) {
             provider.onEvent(userEvent(type));
         }
 
@@ -142,8 +144,102 @@ class RabbitMqEventListenerProviderTest {
                 "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.REGISTER",
                 "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.UPDATE_EMAIL",
                 "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.UPDATE_PROFILE",
-                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.DELETE_ACCOUNT"), routingKeys());
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.DELETE_ACCOUNT",
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.UPDATE_CREDENTIAL",
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.REMOVE_CREDENTIAL"), routingKeys());
         published.forEach(message -> assertNoPersonalData(message.body()));
+    }
+
+    @Test
+    void aCredentialEventSaysOnlyWhichKindOfCredentialChanged() throws Exception {
+        for (EventType type : List.of(EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL)) {
+            for (String credentialType : List.of("password", "otp", "webauthn-passwordless", "webauthn")) {
+                published.clear();
+                RabbitMqEventListenerProvider provider = provider();
+                provider.onEvent(credentialEvent(type, credentialType));
+                commit();
+
+                assertEquals(1, published.size());
+                Published message = published.get(0);
+                Map<?, ?> body = JsonSerialization.readValue(message.body(), Map.class);
+                assertEquals(List.of("id", "type", "realmId", "clientId", "userId", "time", "credentialType"),
+                        List.copyOf(body.keySet()));
+                assertEquals(type.name(), body.get("type"));
+                assertEquals(credentialType, body.get("credentialType"));
+                assertNoCredentialData(message);
+            }
+        }
+    }
+
+    @Test
+    void aCredentialTypeOutsideTheListIsOtherAndItsTextIsNotSent() throws Exception {
+        for (String credentialType : Arrays.asList("recovery-authn-codes", "Password", "otp 0555 000 00 00", "", null)) {
+            published.clear();
+            RabbitMqEventListenerProvider provider = provider();
+            provider.onEvent(credentialEvent(EventType.UPDATE_CREDENTIAL, credentialType));
+            commit();
+
+            Published message = published.get(0);
+            assertEquals("other", JsonSerialization.readValue(message.body(), Map.class).get("credentialType"));
+            assertNoCredentialData(message);
+            assertFalse(message.body().contains("recovery") || message.body().contains("0555"), message.body());
+        }
+
+        published.clear();
+        RabbitMqEventListenerProvider provider = provider();
+        Event withoutDetails = userEvent(EventType.REMOVE_CREDENTIAL);
+        withoutDetails.setDetails(null);
+        provider.onEvent(withoutDetails);
+        commit();
+        assertEquals("other", JsonSerialization.readValue(published.get(0).body(), Map.class).get("credentialType"));
+    }
+
+    /** Keycloak sends UPDATE_CREDENTIAL with UPDATE_PASSWORD or UPDATE_TOTP, REMOVE_CREDENTIAL with REMOVE_TOTP. */
+    @Test
+    void oneCredentialChangeIsOneEventAndARefusedOneIsNone() {
+        RabbitMqEventListenerProvider provider = provider();
+        provider.onEvent(credentialEvent(EventType.UPDATE_PASSWORD, "password"));
+        provider.onEvent(credentialEvent(EventType.UPDATE_CREDENTIAL, "password"));
+        provider.onEvent(credentialEvent(EventType.UPDATE_CREDENTIAL, "otp"));
+        provider.onEvent(credentialEvent(EventType.UPDATE_TOTP, "otp"));
+        provider.onEvent(credentialEvent(EventType.REMOVE_TOTP, "otp"));
+        provider.onEvent(credentialEvent(EventType.REMOVE_CREDENTIAL, "otp"));
+        for (EventType refused : List.of(EventType.UPDATE_CREDENTIAL_ERROR, EventType.REMOVE_CREDENTIAL_ERROR,
+                EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL)) {
+            Event event = credentialEvent(refused, "password");
+            event.setError("password_rejected");
+            provider.onEvent(event);
+        }
+
+        commit();
+
+        assertEquals(List.of(
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.UPDATE_CREDENTIAL",
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.UPDATE_CREDENTIAL",
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.REMOVE_CREDENTIAL"), routingKeys());
+    }
+
+    /** What Keycloak and the account SPI put on a credential event, the personal parts included. */
+    private static Event credentialEvent(EventType type, String credentialType) {
+        Event event = userEvent(type);
+        Map<String, String> details = new HashMap<>(event.getDetails());
+        details.put("credential_type", credentialType);
+        details.put("credential_id", "credential-uuid");
+        details.put("selected_credential_id", "credential-uuid");
+        details.put("credential_user_label", "Telefonum");
+        details.put("public_key_credential_id", "passkey-id");
+        details.put("public_key_credential_label", "Telefonum");
+        details.put("public_key_credential_aaguid", "aaguid-value");
+        event.setDetails(details);
+        return event;
+    }
+
+    private static void assertNoCredentialData(Published message) {
+        String sent = message.body() + message.properties().getHeaders();
+        assertNoPersonalData(sent);
+        for (String value : List.of("credential-uuid", "Telefonum", "passkey-id", "aaguid-value")) {
+            assertFalse(sent.contains(value), value);
+        }
     }
 
     @Test

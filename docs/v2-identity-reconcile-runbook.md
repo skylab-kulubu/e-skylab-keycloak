@@ -30,7 +30,7 @@ entegrasyon testi bunu doğrular.
 | `skyapp`'te `skynotify-api-audience` kapsamı (`config/skynotify-api-audience-mappers.json`) | SkyNotify arayüzünün (`skynotify`) kendi audience kapsamı `skyapp`'in de varsayılan kapsamıdır (`reconcile_skyapp_audience`; opsiyonel kapsamlardaysa oradan çıkarılır): sky-app'in access token'ı `aud ∋ skynotify` taşır, kişinin uygulama içi kutusu (`GET /v1/me/inbox`) rol istemez. Tek mapper `skynotify-audience`; ID token'da yok |
 | `skyapp-core-audience` kapsamı (`config/skyapp-core-audience-mappers.json`) | `skyapp`'in varsayılan kapsamı (`reconcile_skyapp_audience`; opsiyonel kapsamlardaysa oradan çıkarılır); tek mapper `core-audience` (`included.client.audience=core`; access token ve introspection, ID token'da yok). sky-app core'u kişinin kendi token'ıyla çağırır (`/v1/users/me`, biletler, SkyPass, yoklama, ekip sayfaları) ve core her Bearer'da `aud ∋ core` ister. `skyapp` tam kapsamlıdır; bu kapsamdan önce kodda `aud: core` yalnız bir core rolü taşıyana (Privileged gruplar) audience-resolve'dan geliyordu; rolsüz üyede ancak elle eklenmiş bir mapper verebilirdi. Aynı adlı elle kurulmuş kapsam varsa adıyla devralınır. |
 | Giriş istemcilerinin dar token'ı (`frontend-main`, `frontend-arge`, `skynotify`; [ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md), [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md); §21) | Elle kurulmuş istemciler yerinde daraltılır: audience'lar varsayılan kapsamlardaki sabit mapper'lardan (sitelerde kendi `core` kapsamı ve ortak `skycms-audience`, SkyNotify'da `skynotify-api-audience` ve `skynotify-core-audience`), rol kapsamında realm rolü ve başka istemcinin rolü yok, `fullScopeAllowed=false`. Siteler tam yollu `groups`'u tutar; `groups` yazan kapsamlar yalnız `skynotify`'dan ayrılır, `skynotify`'ın grup mapper'ı silinir. İstemci yoksa uyarı yazılır ve atlanır. |
-| Admin panelinin istemcisi (`admin`, sandbox'ta `superadmin`; [ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md)) | Elle kurulmuş gizli istemci yerinde daraltılır: `fullScopeAllowed=false`, `standard.token.exchange.enabled=true`, `client.session.max.lifespan=43200` (panelin istemci oturumu beni-hatırla olsa da başladığından en çok 12 saat sonra biter; istemci değeri realm'in ve beni-hatırlanın önüne geçer), rol kapsamında yalnız `core` ve `forms`'un her rolü, varsayılan kapsam `admin-panel-api-audience` (sabit `core`, `forms`, `skycms` audience'ı). Adım en son koşar. İstemci yoksa uyarı; public ise koşu ona yazmadan hata verir (§16). |
+| Admin panelinin istemcisi (`admin`, sandbox'ta `superadmin`; [ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md)) | Elle kurulmuş gizli istemci yerinde daraltılır: `fullScopeAllowed=false`, `standard.token.exchange.enabled=true`, `client.session.max.lifespan=43200` (panelin istemci oturumu beni-hatırla olsa da başladığından en çok 12 saat sonra biter; istemci değeri realm'in ve beni-hatırlanın önüne geçer), rol kapsamında yalnız `core` ve `forms`'un her rolü, varsayılan kapsam `admin-panel-api-audience` (sabit `core`, `forms`, `skycms` audience'ı), yalnız SkyNotify'a token exchange için iki isteğe bağlı kapsam (`admin-panel-skynotify-audience`, `admin-panel-skynotify-roles`). Adım en son koşar. İstemci yoksa uyarı; public ise koşu ona yazmadan hata verir (§16). |
 | core'un kaynak rolleri ([ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md), §19) | `core` istemcisinde listedeki her rol (`CORE_ROLE_DEFINITIONS`) her koşuda var edilir (yoksa açıklamasıyla oluşturulur; varsa dokunulmaz). Yazma rolleri `ADMIN` ve `YK`'ya, `global:read` `DK`'ya, `audit:read` üçüne (`/<AD>` ya da `/UYELER/<AD>`, hangileri varsa, §28) **bir kez** verilir ve rol özniteliği `skylab.seeded-group-mappings` bunu kaydeder; işaretli role sonraki koşular eşleme eklemez, hiçbir koşu eşleme ya da rol silmez. Gruba rol vermek kullanıcı yetkisi ister: uzlaştırıcı kimliği yalnız rolleri oluşturur ve işaretsiz rolleri uyarıyla bildirir; tohumlamayı operatör `KEYCLOAK_RECONCILE_ONLY=core-roles` ile yapar. `competition:manage` (`competitor:manage`'ın yeni adı, [ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md)) Privileged gruplara değil, eski rolün bulunduğu her yere bir kez verilir (§19.1). Adım admin panelinin adımından önce koşar. |
 | `account-center` istemcisi | v1 sözleşmesi, `fullScopeAllowed=false` **kalır**: Keycloak Admin REST `AdminAuth.hasAppRole = user.hasRole && client.hasScope` ile yetkilendirir ve tam kapsam açıkken `client.hasScope` her rol için doğrudur; `realm-management` rolü olan bir kişinin `my.` token'ı Admin REST'te geçerli olurdu. `sky_authorization` bu yüzden kapsamdan bağımsız SPI mapper'ından gelir ve token'ın yetkisini genişletmez (harness: `view-users` sahibinin `account-center` token'ı ile `GET /admin/realms/{realm}/users` → 403; tam kapsamla 200 alırdı). Token'daki `resource_access` yalnız `account` rollerini içerir, `core` rolü taşımaz (test edilir). `account` istemci rolü scope mapping izin listesi: `manage-account`, `view-profile`, `manage-account-links` (AIA `idp_link` `client.hasScope` denetimi için). |
 | `keycloak-mailer` istemcisi (Keycloak postaları SkyNotify'dan çıkar, §6) | Uzlaştırıcı **yalnız doğrular**: istemci yoksa uyarı ve çalıştırılacak komut; bayraklar (gizli, yalnız service account, standard flow / direct grant / implicit kapalı, `fullScopeAllowed=false`, `roles` varsayılan kapsamı) yanlışsa koşu hata ile durur; service account rolleri uzlaştırıcı kimliğiyle okunamadığından (kullanıcı yetkisi yok) uyarı olarak raporlanır. İstemciyi ve rolleri operatör `config/create-mailer-client.sh` ile oluşturur (§6). Gizli anahtarı Keycloak üretir, hiçbir betik yazdırmaz. |
@@ -1396,6 +1396,7 @@ Uzlaştırıcı (`reconcile_admin_panel_client`) istemciyi adıyla bulur ve yeri
 | Ne | Durum |
 | --- | --- |
 | `admin-panel-api-audience` kapsamı | `config/admin-panel-api-audience-mappers.json`: `core-audience`, `forms-audience`, `skycms-audience` (`oidc-audience-mapper`, access token ve introspection açık, ID token kapalı); başka mapper silinir; istemcinin varsayılan kapsamı, isteğe bağlı listede olmaz (§0.1 düzeni) |
+| `admin-panel-skynotify-audience`, `admin-panel-skynotify-roles` kapsamları | Yalnız SkyNotify'a token exchange için; istemcinin **isteğe bağlı** kapsamları, varsayılan listede olmaz, başka istemciye bağlanmaz (aşağıda "SkyNotify için token"). Realm'de `skynotify` istemcisi yoksa uyarıyla atlanır |
 | Rol kapsamı (scope mapping) | `core` ve `forms` istemcilerinin **her** rolü; başka istemcinin rolü ve realm rolü kaldırılır. İstemcinin kendi rolleri (`content:*`, inscribed) Keycloak'ta her zaman geçer. Realm'de `forms` yoksa uyarı yazılır, rolleri istemci oluşunca eklenir |
 | İstemci | `fullScopeAllowed=false`, öznitelikler `standard.token.exchange.enabled=true` ve `client.session.max.lifespan=43200` (panelin refresh token'ı, beni-hatırla oturumunda bile, panelin istemci oturumu başladıktan en geç 12 saat sonra ölür; SSO yaşıyorsa sessiz bir panel girişi kimlik bilgisi istemeden yeni bir 12 saatlik istemci oturumu açar, yeniden kimlik doğrulamayı panelin `max_age`'i (43200) ister. 43200, realm'in SSO max'ını aşamaz: Keycloak istemci max'ının realm SSO max'ını, beni-hatırla açıksa beni-hatırla max'ını aşmasını reddeder). Yalnız bu iki öznitelik yazılır, istemcinin diğer öznitelikleri kalır. Başka alana (secret, adresler, bayraklar, istemci mapper'ları) dokunulmaz |
 
@@ -1475,6 +1476,61 @@ varsayılan kapsamı değil de isteğe bağlı kapsamıysa durum değişir: pane
 `scope` ile ister, exchange istemez. O durumda `email`, profil ve `sub` exchange'li token'da
 olmaz. Bu, canlıda bir kişi ve `audience` ile Evaluate'le görülür.
 
+### SkyNotify için token
+
+Panel SkyNotify'ın yönetim ekranlarını gösterirken sunucusu SkyNotify'ı kişinin adına çağırır.
+SkyNotify token'ı yerelde doğrular (imza, `iss`, `exp`, `typ`), yetkiyi `resource_access.skynotify.roles`'tan
+okur; SkyNotify rolü olmayan bir Leader'ın ekip postası uçlarında `aud`'da `skynotify` arar. Kişinin
+çağırdığı uçlar `azp`'ye göre karar vermez.
+
+Exchange bir audience'ı ancak yeni token'da varsa verir: `aud` ve `resource_access`'i süzer, kendisi
+eklemez. Yeni token ise istemcinin varsayılan kapsamlarından ve isteğin `scope` ile adlandırdığı isteğe
+bağlı kapsamlardan üretilir. SkyNotify bu yüzden iki isteğe bağlı kapsamla gelir:
+
+| Kapsam | İçinde ne var |
+| --- | --- |
+| `admin-panel-skynotify-audience` | Tek Audience mapper: `aud` += `skynotify` (`config/skynotify-api-audience-mappers.json`). Rol eşlemesi bilerek yoktur: Keycloak, rol eşlemesi olan bir kapsamı o rollerden hiçbirini taşımayan kişide atlar; o zaman rolsüz Leader audience'ı alamazdı |
+| `admin-panel-skynotify-roles` | Mapper yok; rol eşlemesinde `skynotify`'ın her rolü. Token'a yalnız kişinin zaten taşıdığı roller girer. SkyNotify rolü olmayan kişide Keycloak kapsamı kendiliğinden atlar |
+
+Panelin sunucusunun isteği (istemci kimliğiyle, `subject_token` panelin access token'ı):
+
+```text
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+subject_token_type=urn:ietf:params:oauth:token-type:access_token
+audience=skynotify
+scope=openid profile email admin-panel-skynotify-audience admin-panel-skynotify-roles
+```
+
+- Sonuç: `aud` tam olarak `skynotify`, `resource_access` yalnız `skynotify` (rolü olmayan kişide yok).
+  `sub`, `azp`, `sid`, profil, `groups` ve düz `roles` öteki exchange'lerdeki gibi panelin token'ındakiyle
+  aynıdır; SkyNotify son ikisini okumaz. Token panelin token'ından uzun yaşamaz, refresh token gelmez.
+  `openid` yüzünden yanıtta bir ID token da olur; sunucu onu atar.
+- Kapsamlar istenmezse exchange eskisi gibi `400 invalid_request` alır.
+- Panelin girişi bu kapsamları istemez. Panelin kendi token'ı, `core`, `forms` ve `skycms` token'ları ve
+  öteki istemcilerin token'ları değişmez. SkyNotify rollerini `admin`'in rol kapsamına koymak da çalışırdı,
+  ama onları her panel token'ına yazar ve başlığı büyütürdü.
+- Kimse yeni yetki almaz: roller Keycloak'ta kişinin kendi rolleriyle kesişir.
+- Uzlaştırıcı dışında oluşturulan yeni bir SkyNotify rolü bu token'a bir sonraki koşuda girer.
+
+Yayında beklenen satırlar (ilk koşu; adım tek başına ya da tam uzlaştırma içinde):
+
+```text
+[reconcile] client scope admin-panel-skynotify-audience: created
+[reconcile] protocol mappers of scope <id>: updated (+skynotify-audience)
+[reconcile] role scope mappings of admin-panel-skynotify-audience (none): unchanged
+[reconcile] client admin: attached optional scope admin-panel-skynotify-audience
+[reconcile] client scope admin-panel-skynotify-roles: created
+[reconcile] role scope mappings of admin-panel-skynotify-roles (every role of skynotify): updated (+skynotify/…)
+[reconcile] client admin: attached optional scope admin-panel-skynotify-roles
+```
+
+`created` satırının ardından aynı kapsam için bir de `client scope <ad>: unchanged` yazılır. Sandbox'ta
+istemci `superadmin`'dir. İkinci koşuda kapsam satırları `unchanged` olur, `created` ve
+`attached` satırları çıkmaz. Canlıda denetim: Evaluate, bir kişi, `audience=skynotify` ve yukarıdaki `scope`.
+
+Geri dönüş: Admin Console → Clients → `admin` → Client scopes'tan iki kapsam ayrılır; panelin SkyNotify
+isteği o an `400` alır, başka hiçbir şey değişmez. Sonraki uzlaştırma onları yeniden bağlar.
+
 ### Operatör oturumuyla tek adım (sandbox)
 
 Sandbox realm'inde uzlaştırıcı kimliği (`account-center-config`) yoktur ve tam uzlaştırma sandbox'a
@@ -1541,7 +1597,10 @@ reddedilir, yeni `forms` rolü kapsama girer. Gerçek authorization code girişi
 `core`, `forms`, `skycms`, `realm_access` yok, `resource_access` tam kişinin `admin`, `core`,
 `forms` rolleri, `roles` ve `groups` duruyor, `azp` ve `sid` var; hiç API rolü olmayan bir
 kişinin token'ı da üç audience'ı taşır; token exchange `core`, `forms`
-ve `skycms` için tek audience verir, `skynotify` için `400 invalid_request`. Değişiklik üretmeyen
+ve `skycms` için tek audience verir. `skynotify` için kapsamsız istek `400 invalid_request` alır; iki
+kapsamla `aud` yalnız `skynotify`, `resource_access` tam kişinin SkyNotify rolleridir (Privileged kişi,
+rolsüz Leader ve sıradan üye), ardından yenilenen panel token'ı öncekiyle aynıdır. Harness iki kapsamın
+yalnız `admin`'e bağlı olduğunu da denetler. Değişiklik üretmeyen
 koşu bu istemcinin durumunu da karşılaştırır; ardından web handoff sözleşmesi daraltılmış
 istemcinin token'ıyla admin uçlarını dener.
 

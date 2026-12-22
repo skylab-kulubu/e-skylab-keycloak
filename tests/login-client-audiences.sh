@@ -224,6 +224,7 @@ lca_login() {
   [[ -n $LCA_ACCESS_TOKEN && $LCA_ACCESS_TOKEN != null ]] || fail "$client_id login: no access token was issued"
   LCA_ACCESS_PAYLOAD=$(v2_jwt_payload "$LCA_ACCESS_TOKEN")
   LCA_REFRESH_EXPIRES_IN=$(jq -r .refresh_expires_in <<<"$response")
+  LCA_REFRESH_TOKEN=$(jq -r '.refresh_token // empty' <<<"$response")
   token=$(jq -r .id_token <<<"$response")
   [[ -n $token && $token != null ]] || fail "$client_id login: no ID token was issued"
   LCA_ID_PAYLOAD=$(v2_jwt_payload "$token")

@@ -9,7 +9,10 @@
 # reconciler, a real authorization code login of the panel must give exactly aud core, forms and
 # skycms, no realm_access, resource_access only core, forms and the panel's own roles, while the
 # panel's own roles claim and the groups stay; Standard Token Exchange must turn that token into a
-# token for one of the three APIs and refuse any other audience.
+# token for one of the three APIs and refuse any other audience. SkyNotify's token comes from the same
+# exchange, but only when it names the panel's two optional scopes for it: aud skynotify and the
+# person's own SkyNotify roles, for a person without one too (a Leader), and the panel's own token,
+# also after a refresh, never carries either.
 #
 # The fixture realm has core but not forms (core-erasure-client.sh makes forms and skycms later),
 # so the first two passes map only core roles and warn about forms; the last stage runs the step
@@ -29,6 +32,14 @@ AP_PANEL_SCOPE='openid profile email'
 AP_FORMS_ROLE=skyforms:form:manage
 AP_APIS=(core forms skycms)
 AP_EXCHANGE_CONTRACT="$SCRIPT_DIR/admin-panel-exchanged-token.jq"
+AP_SKYNOTIFY_AUDIENCE_SCOPE=admin-panel-skynotify-audience
+AP_SKYNOTIFY_ROLES_SCOPE=admin-panel-skynotify-roles
+# A skynotify role made by hand since the last reconciliation, not yet in the roles scope.
+AP_SKYNOTIFY_PENDING_ROLE=''
+# What the panel's server asks for in the exchange to SkyNotify: the login's scopes, so that the scope
+# claim stays the panel's own (for openid Keycloak answers an ID token too, which the server drops),
+# and the two of SkyNotify.
+AP_SKYNOTIFY_SCOPE="$AP_PANEL_SCOPE $AP_SKYNOTIFY_AUDIENCE_SCOPE $AP_SKYNOTIFY_ROLES_SCOPE"
 # The forms role forms-backend checks (HasRoleAsync("skyforms:*", "forms")), held in production
 # through groups.
 AP_FORMS_CHECKED_ROLE='skyforms:*'
@@ -98,6 +109,25 @@ ap_assert_exchanged() {
   violations=$(jq -c --arg aud "$audience" --argjson subject "$subject" -f "$AP_EXCHANGE_CONTRACT" <<<"$AP_EXCHANGED_PAYLOAD")
   [[ $violations == '[]' ]] \
     || fail "the token exchanged to $audience for $who breaks the contract: $(jq -r 'join("; ")' <<<"$violations")"
+}
+
+# ap_assert_skynotify_exchange <subject access token> <its payload> <user id> <who>: the exchange to
+# SkyNotify with its two optional scopes gives a token that keeps the contract with exactly the
+# person's effective SkyNotify roles; leaves its payload in AP_EXCHANGED_PAYLOAD.
+ap_assert_skynotify_exchange() {
+  local token=$1 subject=$2 id=$3 who=$4 roles violations
+  roles=$(ap_effective_roles "$id" skynotify)
+  ap_exchange "$token" skynotify "scope=$AP_SKYNOTIFY_SCOPE"
+  [[ $AP_EXCHANGE_STATUS == 200 ]] \
+    || fail "the exchange to skynotify for $who was refused (HTTP $AP_EXCHANGE_STATUS, $(jq -r '.error + ": " + .error_description' <<<"$AP_EXCHANGE_BODY"))"
+  json_assert "$AP_EXCHANGE_BODY" \
+    '.issued_token_type == "urn:ietf:params:oauth:token-type:access_token" and (has("refresh_token") | not)' \
+    "the exchange to skynotify for $who returned a refresh token"
+  AP_EXCHANGED_PAYLOAD=$(v2_jwt_payload "$(jq -r .access_token <<<"$AP_EXCHANGE_BODY")")
+  violations=$(jq -c --arg aud skynotify --argjson subject "$subject" --argjson skynotify_roles "$roles" \
+    -f "$AP_EXCHANGE_CONTRACT" <<<"$AP_EXCHANGED_PAYLOAD")
+  [[ $violations == '[]' ]] \
+    || fail "the token exchanged to skynotify for $who breaks the contract: $(jq -r 'join("; ")' <<<"$violations")"
 }
 
 # ap_effective_roles <user id> <clientId>: the person's effective roles of one client (direct, from
@@ -177,9 +207,39 @@ ap_assert_person_exchanges() {
     esac
     shapes+=("$audience$(jq -c '.resource_access // {} | keys' <<<"$AP_EXCHANGED_PAYLOAD")")
   done
+  ap_assert_skynotify_exchange "$token" "$subject" "$id" "$who"
+  shapes+=("skynotify$(jq -c '.resource_access // {} | keys' <<<"$AP_EXCHANGED_PAYLOAD")")
   printf '    %s: %s core, %s forms, %s panel role(s), %s group path(s); resource_access %s; every exchanged token keeps %s\n' \
     "$who" "$(jq length <<<"$core")" "$(jq length <<<"$forms")" "$(jq length <<<"$panel")" "$(jq length <<<"$groups")" \
     "${shapes[*]}" "$(jq -c '[keys[] | select(IN("exp", "iat", "jti", "aud", "resource_access") | not)]' <<<"$AP_EXCHANGED_PAYLOAD")"
+}
+
+# ap_assert_skynotify_scope <scope> <mappers> <roles>: one of the panel's two SkyNotify scopes: its
+# mappers (name and audience) and role mappings (sorted names) are exactly these, it is an optional
+# scope of the panel's client and of no other client, and no realm default.
+ap_assert_skynotify_scope() {
+  local name=$1 mappers=$2 roles=$3 scope_uuid kind client users=''
+  scope_uuid=$(lca_scope_uuids "$name")
+  [[ -n $scope_uuid && $scope_uuid != *$'\n'* ]] || fail "client scope $name is missing or duplicated"
+  json_assert "$(kcadm get "client-scopes/$scope_uuid" -r "$V2_REALM" -c)" \
+    '.protocol == "openid-connect" and .attributes["include.in.token.scope"] == "false" and .attributes["display.on.consent.screen"] == "false"' \
+    "client scope $name differs"
+  json_assert "$(kcadm get "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" -c)" \
+    '[.[] | {name, aud: .config["included.client.audience"], access: .config["access.token.claim"], id: .config["id.token.claim"]}] == $want' \
+    "the mappers of $name differ or a foreign mapper remains" --argjson want "$mappers"
+  json_assert "$(kcadm get "client-scopes/$scope_uuid/scope-mappings" -r "$V2_REALM" -c)" \
+    '((.realmMappings // []) | length) == 0 and ((.clientMappings // {}) | map_values([.mappings[].name] | sort)) == $want' \
+    "the role mappings of $name differ" --argjson want "$roles"
+  for kind in default optional; do
+    json_assert "$(kcadm get "default-$kind-client-scopes" -r "$V2_REALM" -c)" \
+      '[.[] | select(.id == $id)] | length == 0' "$name is a realm $kind scope" --arg id "$scope_uuid"
+  done
+  while IFS=$'\t' read -r client kind; do
+    users="$users $client/$kind"
+  done < <(kcadm get clients -r "$V2_REALM" -c | jq -r --arg name "$name" \
+    '.[] | .clientId as $client | (select((.defaultClientScopes // []) | index($name)) | [$client, "default"]),
+      (select((.optionalClientScopes // []) | index($name)) | [$client, "optional"]) | @tsv')
+  [[ $users == " $AP_CLIENT/optional" ]] || fail "$name must be an optional scope of $AP_CLIENT alone, not:$users"
 }
 
 # The reconciled contract of the panel's client; the arguments are the API clients whose every
@@ -223,6 +283,11 @@ ap_assert_contract() {
     '[.[] | select(.id == $id)] | length == 1' "$AP_SCOPE is not a default scope of $AP_CLIENT" --arg id "$scope_uuid"
   json_assert "$(kcadm get "clients/$AP_UUID/optional-client-scopes" -r "$V2_REALM" -c)" \
     '[.[] | select(.id == $id)] | length == 0' "$AP_SCOPE is still an optional scope of $AP_CLIENT" --arg id "$scope_uuid"
+  ap_assert_skynotify_scope "$AP_SKYNOTIFY_AUDIENCE_SCOPE" \
+    '[{"name": "skynotify-audience", "aud": "skynotify", "access": "true", "id": "false"}]' '{}'
+  every=$(kcadm get "clients/$(lca_client_uuid skynotify)/roles" -r "$V2_REALM" -c \
+    | jq -c --arg pending "$AP_SKYNOTIFY_PENDING_ROLE" '{skynotify: ([.[].name | select(. != $pending)] | sort)}')
+  ap_assert_skynotify_scope "$AP_SKYNOTIFY_ROLES_SCOPE" '[]' "$every"
 }
 
 # Before the first reconciliation: production's client as it is today (hand-made, confidential,
@@ -256,8 +321,16 @@ stage_admin_panel_after_first_reconciliation() {
     || fail 'the first reconciliation did not report the missing forms client'
   grep -Fq "[reconcile] client $AP_CLIENT (no full scope, standard token exchange): updated (fullScopeAllowed attributes)" "$log" \
     || fail 'the first reconciliation did not narrow the hand-made admin client'
+  for scope_uuid in "$AP_SKYNOTIFY_AUDIENCE_SCOPE" "$AP_SKYNOTIFY_ROLES_SCOPE"; do
+    grep -Fq "[reconcile] client $AP_CLIENT: attached optional scope $scope_uuid" "$log" \
+      || fail "the first reconciliation did not attach the optional scope $scope_uuid"
+  done
   [[ $(lca_client_uuid "$AP_CLIENT") == "$AP_UUID" ]] || fail 'the admin client was replaced instead of adopted'
+  # stage_v2_after_first_reconciliation makes skynotify:mails:send by hand after the first run; the
+  # second one puts it in the scope.
+  AP_SKYNOTIFY_PENDING_ROLE=skynotify:mails:send
   ap_assert_contract core
+  AP_SKYNOTIFY_PENDING_ROLE=''
 
   # Drift: full scope back on, token exchange off, the 12-hour client session removed (Keycloak drops
   # an attribute set to ""), a core role out of the scope, a realm role and a
@@ -284,6 +357,20 @@ stage_admin_panel_after_first_reconciliation() {
     -s 'config."id.token.claim"=true' >/dev/null
   kcadm create "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" \
     -b '{"name":"unexpected-admin-audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"unexpected","access.token.claim":"true"}}' >/dev/null
+
+  # The SkyNotify scopes: the roles scope a default scope (SkyNotify's roles in every panel token), a
+  # role out of it and a mapper in it; a role in the audience scope (a Leader without a SkyNotify role
+  # would lose the audience).
+  scope_uuid=$(lca_scope_uuids "$AP_SKYNOTIFY_ROLES_SCOPE")
+  kcadm delete "clients/$AP_UUID/optional-client-scopes/$scope_uuid" -r "$V2_REALM" >/dev/null
+  kcadm update "clients/$AP_UUID/default-client-scopes/$scope_uuid" -r "$V2_REALM" -n -b '{}' >/dev/null
+  kcadm delete "client-scopes/$scope_uuid/scope-mappings/clients/$skynotify_uuid" -r "$V2_REALM" \
+    -b "$(v2_role_body "$skynotify_uuid" skynotify:access)" >/dev/null
+  kcadm create "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" \
+    -b '{"name":"unexpected-skynotify-mapper","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"unexpected","access.token.claim":"true"}}' >/dev/null
+  scope_uuid=$(lca_scope_uuids "$AP_SKYNOTIFY_AUDIENCE_SCOPE")
+  kcadm create "client-scopes/$scope_uuid/scope-mappings/clients/$skynotify_uuid" -r "$V2_REALM" \
+    -b "$(v2_role_body "$skynotify_uuid" skynotify:access)" >/dev/null
 }
 
 stage_admin_panel_after_second_reconciliation() {
@@ -293,7 +380,11 @@ stage_admin_panel_after_second_reconciliation() {
   for expected in \
     "[reconcile] client $AP_CLIENT (no full scope, standard token exchange): updated (fullScopeAllowed attributes)" \
     "[reconcile] client $AP_CLIENT: detached optional scope $AP_SCOPE (it must be a default scope)" \
-    "[reconcile] pruned protocol mappers from scope $scope_uuid: unexpected-admin-audience"; do
+    "[reconcile] pruned protocol mappers from scope $scope_uuid: unexpected-admin-audience" \
+    "[reconcile] client $AP_CLIENT: detached default scope $AP_SKYNOTIFY_ROLES_SCOPE (it must be an optional scope)" \
+    "[reconcile] client $AP_CLIENT: attached optional scope $AP_SKYNOTIFY_ROLES_SCOPE" \
+    "[reconcile] pruned protocol mappers from scope $(lca_scope_uuids "$AP_SKYNOTIFY_ROLES_SCOPE"): unexpected-skynotify-mapper" \
+    "[reconcile] role scope mappings of $AP_SKYNOTIFY_AUDIENCE_SCOPE (none): updated (-skynotify/skynotify:access)"; do
     grep -Fq "$expected" "$log" || fail "the second reconciliation did not log: $expected"
   done
   grep -Eq "^\[reconcile\] protocol mappers of scope $scope_uuid: updated \(.*~skycms-audience" "$log" \
@@ -301,6 +392,9 @@ stage_admin_panel_after_second_reconciliation() {
   grep -E "^\[reconcile\] role scope mappings of $AP_CLIENT \(every role of core, forms\): updated \(" "$log" \
     | grep -F '+core/url:read' | grep -F -- '-realm/offline_access' | grep -Fq -- '-skynotify/skynotify:access' \
     || fail 'the second reconciliation did not restore the role scope mappings of the admin client'
+  grep -F "[reconcile] role scope mappings of $AP_SKYNOTIFY_ROLES_SCOPE (every role of skynotify): updated (" "$log" \
+    | grep -F '+skynotify/skynotify:access' | grep -Fq '+skynotify/skynotify:mails:send' \
+    || fail "the second reconciliation did not restore the role mappings of $AP_SKYNOTIFY_ROLES_SCOPE"
   ap_assert_contract core
 }
 
@@ -309,7 +403,7 @@ stage_admin_panel_after_second_reconciliation() {
 # gives the narrowed token that Standard Token Exchange turns into one-API tokens.
 stage_admin_panel_tokens() {
   CURRENT_STAGE='admin panel client: the step alone with an operator session'
-  local output skyforms_uuid skyforms_before forms_uuid token payload audience
+  local output skyforms_uuid skyforms_before forms_uuid token payload audience person refresh refreshed
   local refused="$TEST_STATE_DIR/ap-operator-refused.log"
   output=$(ap_operator_reconcile superadmin -e KEYCLOAK_RECONCILE_ONLY=admin-panel-client) \
     || { printf '%s\n' "$output" >&2; fail 'the step failed on a realm without the client'; }
@@ -356,6 +450,7 @@ stage_admin_panel_tokens() {
   lca_login "$AP_CLIENT" "$AP_REDIRECT" "$AP_SECRET" "$AP_USER" "$AP_PASSWORD" "$AP_PANEL_SCOPE"
   token=$LCA_ACCESS_TOKEN
   payload=$LCA_ACCESS_PAYLOAD
+  refresh=$LCA_REFRESH_TOKEN
   json_assert "$payload" '.azp == $client and (.sid | type) == "string" and (.sid | length) > 0' \
     'the panel token lost azp admin or a live sid (the sky-handoff admin API needs both)' --arg client "$AP_CLIENT"
   json_assert "$payload" '((.aud | if type == "array" then . else [.] end) | sort) == ["core", "forms", "skycms"]' \
@@ -387,10 +482,32 @@ stage_admin_panel_tokens() {
   for audience in "${AP_APIS[@]}"; do
     ap_assert_exchanged "$token" "$payload" "$audience" "$AP_USER"
   done
-  # skynotify is a client the person holds a role of: a full-scope token would name it, this one must not.
+  # skynotify is a client the person holds a role of: a full-scope token would name it, this one must
+  # not, so the exchange that asks for no scope is refused.
   ap_exchange "$token" skynotify
   [[ $AP_EXCHANGE_STATUS == 400 && $(jq -r .error <<<"$AP_EXCHANGE_BODY") == invalid_request ]] \
     || fail "an exchange to an audience outside the panel token was not refused (HTTP $AP_EXCHANGE_STATUS)"
+  # With SkyNotify's two optional scopes it is given, with the person's own SkyNotify roles.
+  person=$(kcadm get users -r "$V2_REALM" -q "username=$AP_USER" -q exact=true -c | jq -r '.[0].id')
+  json_assert "$(ap_effective_roles "$person" skynotify)" 'index("skynotify:access") != null' \
+    'the fixture person holds no SkyNotify role; the exchange to skynotify would prove nothing'
+  ap_assert_skynotify_exchange "$token" "$payload" "$person" "$AP_USER"
+  # Neither scope opens another API, and nothing of it stays behind in the session: the exchange to core
+  # is as before, the one to skynotify without the scopes is refused again.
+  ap_exchange "$token" skyapp "scope=$AP_SKYNOTIFY_SCOPE"
+  [[ $AP_EXCHANGE_STATUS == 400 && $(jq -r .error <<<"$AP_EXCHANGE_BODY") == invalid_request ]] \
+    || fail "the SkyNotify scopes let the panel exchange to another client (HTTP $AP_EXCHANGE_STATUS)"
+  ap_assert_exchanged "$token" "$payload" core "$AP_USER"
+  ap_exchange "$token" skynotify
+  [[ $AP_EXCHANGE_STATUS == 400 ]] \
+    || fail "the SkyNotify scopes outlived the exchange that named them (HTTP $AP_EXCHANGE_STATUS)"
+  refreshed=$(curl --fail --silent --show-error --user "$AP_CLIENT:$AP_SECRET" \
+    --data-urlencode grant_type=refresh_token --data-urlencode "refresh_token=$refresh" \
+    "http://localhost:18080/realms/$V2_REALM/protocol/openid-connect/token")
+  refreshed=$(v2_jwt_payload "$(jq -r .access_token <<<"$refreshed")")
+  json_assert "$refreshed" \
+    'def stable: del(.exp, .iat, .jti) | .aud |= sort | if has("scope") then .scope |= (split(" ") | sort) else . end; stable == ($before | stable)' \
+    "the exchange to skynotify changed the panel's own token after a refresh" --argjson before "$payload"
   # The exchange gives no refresh token: the server keeps only the panel's own session.
   ap_exchange "$token" core requested_token_type=urn:ietf:params:oauth:token-type:refresh_token
   [[ $AP_EXCHANGE_STATUS == 400 && $(jq -r .error <<<"$AP_EXCHANGE_BODY") == invalid_request ]] \
@@ -468,6 +585,14 @@ stage_admin_panel_exchange_claims() {
   for client in core forms "$AP_CLIENT"; do
     [[ $(ap_effective_roles "$member" "$client") == '[]' ]] || fail "the plain member holds a role of $client"
   done
+  # SkyNotify: the Privileged person's roles come from the group (seeded by the core-roles step); the
+  # Leader holds none and must still get the audience (Team mail's routes ask for it).
+  json_assert "$(ap_effective_roles "$privileged" skynotify)" \
+    'index("skynotify:access") != null and index("skynotify:lists:read") != null' \
+    'the Privileged person does not hold the SkyNotify roles of the group'
+  for person in "$leader" "$member"; do
+    [[ $(ap_effective_roles "$person" skynotify) == '[]' ]] || fail 'the Leader or the plain member holds a SkyNotify role'
+  done
 
   CURRENT_STAGE='admin panel client: exchanged tokens of a Privileged person, a Leader and a member'
   ap_assert_person_exchanges "$AP_PRIVILEGED_USER" "$privileged"
@@ -485,12 +610,18 @@ stage_admin_panel_exchange_claims() {
     [[ $evaluated == "$exchanged" ]] \
       || fail "Evaluate with audience $audience differs from the exchange in $(jq -n -c --argjson a "$evaluated" --argjson b "$exchanged" '[($a + $b) | keys[] | select($a[.] != $b[.])]')"
   done
-  printf '    Evaluate (userId, audience, scope=openid) gives the exchanged token for core, forms and skycms\n'
+  ap_assert_skynotify_exchange "$LCA_ACCESS_TOKEN" "$LCA_ACCESS_PAYLOAD" "$privileged" "$AP_PRIVILEGED_USER"
+  evaluated=$(kcadm get "clients/$AP_UUID/evaluate-scopes/generate-example-access-token" -r "$V2_REALM" \
+    -q "userId=$privileged" -q audience=skynotify -q "scope=$AP_SKYNOTIFY_SCOPE" -c | jq -S -c "$normalize")
+  exchanged=$(jq -S -c "$normalize" <<<"$AP_EXCHANGED_PAYLOAD")
+  [[ $evaluated == "$exchanged" ]] \
+    || fail "Evaluate with audience skynotify differs from the exchange in $(jq -n -c --argjson a "$evaluated" --argjson b "$exchanged" '[($a + $b) | keys[] | select($a[.] != $b[.])]')"
+  printf '    Evaluate (userId, audience, scope) gives the exchanged token for core, forms, skycms and skynotify\n'
 }
 
 # Part of v2_state_snapshot: what the no-op reconciliation must leave byte for byte.
 ap_state_snapshot() {
-  local scope_uuid
+  local scope_uuid scope
   scope_uuid=$(lca_scope_uuids "$AP_SCOPE")
   kcadm get "clients/$AP_UUID" -r "$V2_REALM" -c
   kcadm get "clients/$AP_UUID/scope-mappings" -r "$V2_REALM" -c | jq -c '{realmMappings: ((.realmMappings // []) | sort_by(.id)), clientMappings: ((.clientMappings // {}) | map_values(.mappings | sort_by(.id)))}'
@@ -498,4 +629,9 @@ ap_state_snapshot() {
   kcadm get "clients/$AP_UUID/optional-client-scopes" -r "$V2_REALM" -c | jq -c 'sort_by(.id)'
   kcadm get "client-scopes/$scope_uuid" -r "$V2_REALM" -c
   kcadm get "client-scopes/$scope_uuid/protocol-mappers/models" -r "$V2_REALM" -c | jq -c 'sort_by(.id)'
+  for scope in "$AP_SKYNOTIFY_AUDIENCE_SCOPE" "$AP_SKYNOTIFY_ROLES_SCOPE"; do
+    scope_uuid=$(lca_scope_uuids "$scope")
+    kcadm get "client-scopes/$scope_uuid" -r "$V2_REALM" -c
+    kcadm get "client-scopes/$scope_uuid/scope-mappings" -r "$V2_REALM" -c | jq -c '(.clientMappings // {}) | map_values(.mappings | sort_by(.id))'
+  done
 }

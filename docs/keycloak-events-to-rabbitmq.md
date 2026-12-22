@@ -1,13 +1,16 @@
 # Keycloak olayları RabbitMQ'ya ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md))
 
 İmajdaki `keycloak-to-rabbitmq` olay dinleyicisi (`rabbitmq-provider/`,
-`keycloak-to-rabbit-3.6.1.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
-**yalnız olay kataloğundakileri**, **yalnız kimliklerle** RabbitMQ'ya yayımlar.
+`keycloak-to-rabbit-3.7.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
+**yalnız olay kataloğundakileri**, **yalnız kimliklerle** RabbitMQ'ya yayımlar
+(giriş bilgisi olaylarında bir de türü: parola, doğrulama uygulaması, geçiş anahtarı).
 Olay, onu doğuran Keycloak işleminde giden kutusuna yazılır ve broker onaylayana
 dek orada bekler (3.6.0, aşağıda "Giden kutusu ve aktarıcı").
 Tüketici core'dur: her kullanıcı olayında `usersync.Wake()` çağırır, verinin
 kendisini Keycloak'tan okur ([ADR 0008](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0008-jit-local-users.md), core-backend #270). Olay yalnız
-eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
+eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar. Giriş bilgisi olayları
+(3.7.0) ayrıdır: eşitleme için değil, kişiye haber vermek içindir ve kaçanı
+yakalayan bir tur yoktur.
 
 ## Ne yayımlanır
 
@@ -17,6 +20,8 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
 | `UPDATE_EMAIL` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.UPDATE_EMAIL` | Birincil e-posta değişti |
 | `UPDATE_PROFILE` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.UPDATE_PROFILE` | Ad, soyad ya da profil alanı değişti |
 | `DELETE_ACCOUNT` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.DELETE_ACCOUNT` | Hesap konsolundan silme (bizde kapalı olmalı; gelirse core uyarı yazar) |
+| `UPDATE_CREDENTIAL` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.UPDATE_CREDENTIAL` | Kişi parolasını koydu ya da değiştirdi, doğrulama uygulaması ya da geçiş anahtarı ekledi (aşağıda "Giriş bilgisi olayları") |
+| `REMOVE_CREDENTIAL` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.REMOVE_CREDENTIAL` | Kişi doğrulama uygulamasını ya da geçiş anahtarını kaldırdı |
 | admin `USER` `CREATE`, `UPDATE`, `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.USER.<CREATE\|UPDATE\|DELETE>` | Admin API'siyle kullanıcı yazımı |
 | admin `GROUP` yalnız `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP.DELETE` | Konsoldan ya da Admin API'siyle grup (alt grup dahil) silindi |
 | admin `GROUP_MEMBERSHIP` `CREATE`, `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.<CREATE\|DELETE>` | Konsoldan ya da Admin API'siyle kullanıcı gruba eklendi ya da gruptan çıkarıldı |
@@ -57,7 +62,7 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   kapalıyken de dinleyicilere verir; entegrasyon testi silmeyi kayıt kapalıyken
   yapıp mesajı ölçer.
 
-- Başka hiçbir tür çıkmaz: `LOGIN`, `CODE_TO_TOKEN`, `*_ERROR`, admin `REALM`,
+- Başka hiçbir tür çıkmaz: `LOGIN`, `CODE_TO_TOKEN`, `*_ERROR`, eskimiş `UPDATE_PASSWORD`, `UPDATE_TOTP` ve `REMOVE_TOTP`, admin `REALM`,
   `CLIENT`, `REALM_ROLE_MAPPING`, `CLIENT_ROLE_MAPPING`, `GROUP` `CREATE`/`UPDATE`, `USER ACTION` (eylem postası, parola sıfırlama)
   dinleyicide, kanal açılmadan düşer. Katalog koddadır
   (`RabbitMqConfig.CATALOG_*`); genişletmek kod, inceleme ve ADR işidir.
@@ -66,6 +71,51 @@ eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar.
   `unrouted` kuyruğuna (alarmı olan kuyruk) yalnız gerçek bir bağ eksikliği düşer.
 - `<clientId>` ve `<realm>` içindeki noktalar silinir (topic kelimesi tek
   parça kalsın diye); istemcisi olmayan olayda `UNKNOWN` yazılır.
+
+## Giriş bilgisi olayları (3.7.0)
+
+Parolası, doğrulama uygulaması ya da geçiş anahtarı değişen kişiye core haber versin diye
+`UPDATE_CREDENTIAL` ve `REMOVE_CREDENTIAL` yayımlanır. Gövdede bir alan fazladır:
+
+| `credentialType` | Ne | `UPDATE_CREDENTIAL` | `REMOVE_CREDENTIAL` |
+| --- | --- | --- | --- |
+| `password` | Parola | kondu ya da değişti (ilk parola ayrılmaz) | beklenmez: parola silme yolu yok |
+| `otp` | Doğrulama uygulaması | eklendi | kaldırıldı |
+| `webauthn-passwordless` | Geçiş anahtarı | eklendi | kaldırıldı |
+| `webauthn` | Güvenlik anahtarı (ikinci adım) | eklendi | kaldırıldı |
+| `other` | Listede olmayan tür (ör. kurtarma kodları) ya da türsüz olay | | |
+
+Alan iki olayda her zaman vardır, başka olayda hiç yoktur. Değer Keycloak'ın `credential_type`
+ayrıntısından gelir, listede değilse metni yazılmaz, `other` olur. Giriş bilgisinin kimliği,
+etiketi (cihaz adı) ve modeli gitmez.
+
+**Bir değişiklik tek olaydır.** Keycloak her değişiklik için eskimiş bir eş de üretir
+(`UPDATE_PASSWORD`, `UPDATE_TOTP`, `REMOVE_TOTP`); katalogda olmadıkları için düşerler. Reddedilen
+deneme (`*_ERROR`, hata taşıyan olay) de düşer.
+
+| Yol | Olay |
+| --- | --- |
+| Hesap Merkezi (hesap SPI'si): parola, doğrulama uygulaması ekleme, geçiş anahtarı ekleme, ikisini kaldırma | bir olay |
+| Keycloak'ın kendi sayfaları: parola, doğrulama uygulaması, geçiş anahtarı, giriş bilgisi silme işlemleri (`kc_action` ya da zorunlu adım) | bir olay |
+| E-postayla parola sıfırlama; yöneticinin gönderdiği işlem postası | kişi yeni parolayı kaydedince bir olay; postanın kendisi olay değildir |
+| Kayıtta ilk parola ya da ilk geçiş anahtarı | `REGISTER`'dan ayrı bir olay; "yeni hesap" ayıklaması tüketicinin işidir |
+| Yöneticinin konsoldan ya da Admin API'siyle parola koyması, giriş bilgisi silmesi | yok: Keycloak bunu kullanıcı olayı değil yönetici olayı (`USER` `ACTION`) yazar, o da katalogda değildir |
+| Admin API'siyle parolasıyla açılan kullanıcı | yalnız `USER` `CREATE` |
+| Microsoft (YTÜ) hesabıyla giriş | yok: parola Keycloak'ta değildir |
+| Geçiş anahtarının adını değiştirme, giriş, parola özetinin girişte yenilenmesi | yok |
+
+**Sözleşme sürümü.** Alan ve tür eklemek eski tüketiciyi kırmaz: şema sürümü `:1` kalır
+(alan çıkarmak ya da anlamını değiştirmek artırır), belge sürümü 3.7.0'dır. Türü tanımayan core
+mesajı alır, onaylar ve yok sayar.
+
+**Yayından önce bağ.** Katalog koddadır ve `KK_TO_RMQ_EVENT_TYPES` production'da ayarlı değildir:
+bu imaj açılınca olaylar kendiliğinden çıkar. Önce iki bağ kurulur, sonra imaj yayınlanır; yoksa
+mesajlar `unrouted`'a düşer ve alarmı çalar:
+
+- `KK.EVENT.CLIENT.{keycloak_realm}.SUCCESS.*.UPDATE_CREDENTIAL` → `core.keycloak`
+- `KK.EVENT.CLIENT.{keycloak_realm}.SUCCESS.*.REMOVE_CREDENTIAL` → `core.keycloak`
+
+Olayları kapatmak gerekirse `KK_TO_RMQ_EVENT_TYPES=REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT`.
 
 ## Zarf: CloudEvents 1.0, ikili kip (3.4.0)
 
@@ -82,7 +132,7 @@ bağlamanın beklediği yer orası.
 | `cloudEvents_specversion` | `1.0` |
 | `cloudEvents_id` | Keycloak'ın olay kimliği (gövdedeki `id`, `message-id`) |
 | `cloudEvents_source` | Realm'in issuer adresi: `https://e.yildizskylab.com/realms/<realm>` (realm'in jetonlarındaki `iss`) |
-| `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`, `…admin.group_membership.create`) |
+| `cloudEvents_type` | Ters DNS: kullanıcı olayında `com.yildizskylab.keycloak.<tür>` (`…register`, `…update_email`, `…update_profile`, `…delete_account`, `…update_credential`, `…remove_credential`), admin olayında `com.yildizskylab.keycloak.admin.<kaynak>.<işlem>` (`…admin.user.create`, `…admin.group.delete`, `…admin.group_membership.create`) |
 | `cloudEvents_time` | Olay zamanı, RFC 3339, UTC |
 | `cloudEvents_subject` | Kullanıcı olayında `users/<id>`, admin olayında `resourcePath` (`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP`'te `users/<id>/groups/<id>`) |
 | `cloudEvents_dataschema` | `tag:yildizskylab.com,2026:schema:keycloak.user-event:1` ya da `…:keycloak.admin-event:1` (son sayı şema sürümü) |
@@ -106,6 +156,12 @@ Kullanıcı olayı:
 {"id":"8c1f…","type":"REGISTER","realmId":"5b0e…","clientId":"account-center","userId":"0d4a…","time":1792656000000}
 ```
 
+Giriş bilgisi olayı (`credentialType` yalnız bu iki türde):
+
+```json
+{"id":"c5a1…","type":"UPDATE_CREDENTIAL","realmId":"5b0e…","clientId":"account-center","userId":"0d4a…","time":1792656000000,"credentialType":"password"}
+```
+
 Admin olayı:
 
 ```json
@@ -126,7 +182,8 @@ Grup üyeliği de aynı biçimdedir; yalnız kullanıcının ve grubun kimliği 
 ```
 
 - **Yayımlanmayanlar:** IP adresi, `sessionId`, `details` (kayıtta kullanıcı
-  adı ve e-posta, `UPDATE_EMAIL`'de eski ve yeni adres), admin temsili (admin
+  adı ve e-posta, `UPDATE_EMAIL`'de eski ve yeni adres, giriş bilgisinin kimliği,
+  etiketi ve modeli; yalnız türü `credentialType` olarak gider), admin temsili (admin
   olay ayrıntıları açık olduğu için Keycloak dinleyiciye bütün kullanıcıyı
   verir), admin olayının yazarı (`authDetails`: kim, hangi istemciden, hangi
   IP'den), Java tür bilgisi (`@class`, `__TypeId__` başlığı). Kuyruk, DLQ ve
@@ -153,7 +210,7 @@ kalıbı kullanılır ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob
 
 **Yazım (isteğin işleminde).** Dinleyici katalogdaki olayı, onu doğuran Keycloak
 işleminin JDBC bağlantısında tek `INSERT` ile `SKY_EVENT_OUTBOX` tablosuna yazar:
-kayıt, e-posta ya da profil değişikliği, Admin API yazımı commit olursa olay da
+kayıt, e-posta, profil ya da giriş bilgisi değişikliği, Admin API yazımı commit olursa olay da
 olur; geri alınırsa olay da gider. İstek ağa dokunmaz, broker'ı beklemez. Katalog
 dışı olay (giriş dahil) tabloya hiç yazılmaz: **giriş giden kutusuna yazmaz.**
 İşlem commit olunca aktarıcı uyandırılır (gecikme milisaniyeler).
@@ -311,7 +368,7 @@ yayımlayacağını bir satırda söyler.
 | `KK_TO_RMQ_CA_CERT_FILE` | boş | Geçişten sonra konteynere bağlanan kök CA dosyasının yolu | Bir ya da daha çok sertifikalı PEM; doluysa trust store kullanılmaz |
 | `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile ve `KK_TO_RMQ_CA_CERT_FILE` boşken (JKS); ikisi de boşsa JVM'in varsayılan güven deposu |
 | `KK_TO_RMQ_KEY_STORE`, `KK_TO_RMQ_KEY_STORE_PASS` | boş | — | Yalnız TLS istemci sertifikasıyla (PKCS12) |
-| `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
+| `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT,UPDATE_CREDENTIAL,REMOVE_CREDENTIAL` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
 | `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP,GROUP_MEMBERSHIP` | Bugün `USER,GROUP`; `GROUP_MEMBERSHIP` bağı production'da kurulunca `USER,GROUP,GROUP_MEMBERSHIP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan bütün katalog olduğu için ayarsız açılan dinleyici `GROUP.DELETE` ve `GROUP_MEMBERSHIP` de yayımlar; bağı yokken o mesaj `unrouted`'a düşer (`unrouted` alarmı). Açık liste yeni kaynağı kendiliğinden almaz: `USER,GROUP` yazılı ortamda üyelik olayı, değer değişene kadar çıkmaz |
 
 Production Keycloak bir Dokploy Application'dır: değerler env sekmesine
@@ -429,7 +486,9 @@ eler). Tabloları silmek gerekmez.
 - `rabbitmq-provider` birim testleri (imaj derlemesinde koşar): CloudEvents
   başlıkları ve `asyncapi.json`'daki her örneğin birebir üretilmesi
   (`AsyncApiContractTest`, örnekler bütün kataloğu kapsar), katalog,
-  daraltma, boş liste, hata olayları, gövdenin alanları, `message-id`, admin
+  daraltma, boş liste, hata olayları, gövdenin alanları, giriş bilgisi olaylarının türü (listede
+  olmayan tür `other`), eskimiş eşlerin ve reddedilen denemelerin gitmemesi, giriş bilgisinin
+  kimliğinin, etiketinin ve modelinin gövdede bulunmaması, `message-id`, admin
   temsilinin ve yazarının gitmemesi, olayın işlemde yazılıp aktarıcının commit'ten
   sonra (geri almada hiç) uyandırılması, mesajın giden kutusu satırından birebir geri
   kurulması;
@@ -487,6 +546,11 @@ eler). Tabloları silmek gerekmez.
   çalışırken, duraklatılmışken, bellek alarmıyla bloklanmışken ve durdurulmuşken
   istekler 2 sn'nin altında, olaylar tabloda bekler, düşmez, broker dönünce tablo
   boşalır, durdurma sırasında kaydedilen her olay kendi kimliğiyle gelir.
+- `tests/run-integration.sh`, `spi` grubu (3.7.0): Keycloak'ın kendi sayfaları, e-postayla parola
+  sıfırlama, hesap SPI'si ve geçiş anahtarı töreni boyunca depolanan her `UPDATE_CREDENTIAL` ve
+  `REMOVE_CREDENTIAL` broker'a kendi kimliğiyle ve türüyle tam bir kez gelir; eskimiş eşler,
+  reddedilen denemeler ve Admin API'siyle konan parola gelmez; gövdede etiket, giriş bilgisi
+  kimliği, adres ve IP yoktur.
 - `tests/sign-up-by-email-code.sh`: e-posta koduyla kayıt ([ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md)) tek bir
   `REGISTER` mesajı üretir (`KK.EVENT.CLIENT.e-skylab.SUCCESS.<istemci>.REGISTER`,
   `message-id` = depolanan `REGISTER` olayının kimliği); kayıttan sonraki

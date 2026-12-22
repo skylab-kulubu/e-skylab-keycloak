@@ -6,7 +6,8 @@
 (giriş bilgisi olaylarında bir de türü: parola, doğrulama uygulaması, geçiş anahtarı).
 Olay, onu doğuran Keycloak işleminde giden kutusuna yazılır ve broker onaylayana
 dek orada bekler (3.6.0, aşağıda "Giden kutusu ve aktarıcı").
-Tüketici core'dur: her kullanıcı olayında `usersync.Wake()` çağırır, verinin
+Tüketici core'dur: hesap olaylarında (`REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROFILE`,
+`DELETE_ACCOUNT`) ve yönetici `USER` olaylarında `usersync.Wake()` çağırır, verinin
 kendisini Keycloak'tan okur ([ADR 0008](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0008-jit-local-users.md), core-backend #270). Olay yalnız
 eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar. Giriş bilgisi olayları
 (3.7.0) ayrıdır: eşitleme için değil, kişiye haber vermek içindir ve kaçanı

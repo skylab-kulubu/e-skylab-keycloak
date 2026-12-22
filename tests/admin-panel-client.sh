@@ -451,6 +451,9 @@ stage_admin_panel_exchange_claims() {
   # core role at all (checked below), so neither of them.
   json_assert "$(ap_effective_roles "$privileged" core)" 'index("news:approve") != null and index("news:manage") != null' \
     'the Privileged person (YK) does not hold news:approve and news:manage'
+  # Every Team's workspace, the same way: a Leader manages their own Teams' from core's leadership answer.
+  json_assert "$(ap_effective_roles "$privileged" core)" 'index("workspace:manage") != null' \
+    'the Privileged person (YK) does not hold workspace:manage'
   [[ $(ap_effective_roles "$privileged" forms) == "[\"$AP_FORMS_CHECKED_ROLE\"]" ]] \
     || fail "the Privileged person does not hold exactly $AP_FORMS_CHECKED_ROLE of forms"
   for person in "$privileged" "$leader"; do

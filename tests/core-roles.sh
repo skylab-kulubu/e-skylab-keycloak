@@ -20,10 +20,11 @@
 
 CR_ATTRIBUTE=skylab.seeded-group-mappings
 # The contract table of sky_lab_genel .scratch/admin-token-authz/spec.md: the write roles, seeded to
-# ADMIN and YK; with the News roles (icerik-platformu ticket 06, ADR 0099: YK's, never DK's).
+# ADMIN and YK; with the News roles (icerik-platformu ticket 06, ADR 0099: YK's, never DK's) and
+# workspace:manage (every Team's workspace: ADMIN's and YK's, never DK's).
 CR_ROLES=(event:manage season:manage ticket:manage ticket:validate competitor:manage media:manage
   media:private:read certificate:manage users:manage groups:manage github:activity:read news:approve news:manage
-  url:moderator)
+  workspace:manage url:moderator)
 # The holder's own short links: seeded to ADMIN, YK and DK (Y1).
 CR_OWN_ROLE=url:access
 # DK's read roles (grup-yonetimi 08): global:read to DK alone, audit:read to ADMIN, YK and DK.
@@ -115,7 +116,7 @@ cr_panel_login() {
 stage_core_roles_after_first_reconciliation() {
   CURRENT_STAGE='core resource roles: created by the first reconciliation, not granted'
   local log="$TEST_STATE_DIR/reconcile-first.log" roles marks path
-  grep -E '^\[reconcile\] client roles of core \(18 resource roles\): created \(' "$log" \
+  grep -E '^\[reconcile\] client roles of core \(19 resource roles\): created \(' "$log" \
     | grep -Fq 'event:manage' \
     || fail 'the first reconciliation did not create the core resource roles'
   grep -Fq '[reconcile] WARNING: core roles not yet granted to the Privileged groups: event:manage season:manage' "$log" \
@@ -137,6 +138,8 @@ stage_core_roles_after_first_reconciliation() {
     'event:manage was created without its description'
   json_assert "$roles" '[.[] | select(.name == "news:approve" or .name == "news:manage") | .description | test("ADR 0099")] == [true, true]' \
     'news:approve or news:manage was created without its description'
+  json_assert "$roles" '[.[] | select(.name == "workspace:manage") | .description] == ["Her ekibin çalışma alanını yönetir: toplantı, yoklama, görev ve değerlendirme (ADMIN ve YK)"]' \
+    'workspace:manage was created without its description'
   json_assert "$roles" '[.[] | select(.name == $n) | .description | test("competitor:manage") and test("ADR-0068")] == [true]' \
     "$CR_RENAMED was created without its description" --arg n "$CR_RENAMED"
   marks=$(cr_seed_marks)

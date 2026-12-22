@@ -3302,13 +3302,14 @@ reconcile_admin_panel_client() {
 
 # The panel's token for SkyNotify, whose admin screens the panel shows: the panel's server exchanges the
 # person's panel token with audience=skynotify and
-#   scope=openid admin-panel-skynotify-audience admin-panel-skynotify-roles
+#   scope=openid profile email admin-panel-skynotify-audience admin-panel-skynotify-roles
 # Standard Token Exchange cuts aud and resource_access to the audience asked for, but it builds the new
 # token from the client's default scopes and the optional scopes the request names, so an optional scope
 # can add an API that the panel's own token does not carry. Both scopes are optional on the panel's
-# client alone: the panel's login asks for neither, so its own token (and the core, forms and skycms
-# ones made from it) stays as it is and does not grow with SkyNotify's roles, and no other client has
-# them. Keycloak gives a role only to a person who holds it, so the scopes grant nothing.
+# client: the panel's login asks for neither, so its own token (and the core, forms and skycms ones
+# made from it) stays as it is and does not grow with SkyNotify's roles. In production no other client
+# has them; in the sandbox realm admin-local, a copy of the panel's client, has them too. Keycloak
+# gives a role only to a person who holds it, so the scopes grant nothing.
 #   - admin-panel-skynotify-audience: aud skynotify (the same mapper as the SkyNotify UI's scope).
 #     It has no role mapping on purpose: Keycloak drops a scope with role mappings for a person who
 #     holds none of them, and a Leader without a SkyNotify role still calls SkyNotify's Team mail

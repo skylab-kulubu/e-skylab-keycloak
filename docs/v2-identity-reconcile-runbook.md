@@ -1396,7 +1396,7 @@ Uzlaştırıcı (`reconcile_admin_panel_client`) istemciyi adıyla bulur ve yeri
 | Ne | Durum |
 | --- | --- |
 | `admin-panel-api-audience` kapsamı | `config/admin-panel-api-audience-mappers.json`: `core-audience`, `forms-audience`, `skycms-audience` (`oidc-audience-mapper`, access token ve introspection açık, ID token kapalı); başka mapper silinir; istemcinin varsayılan kapsamı, isteğe bağlı listede olmaz (§0.1 düzeni) |
-| `admin-panel-skynotify-audience`, `admin-panel-skynotify-roles` kapsamları | Yalnız SkyNotify'a token exchange için; istemcinin **isteğe bağlı** kapsamları, varsayılan listede olmaz, başka istemciye bağlanmaz (aşağıda "SkyNotify için token"). Realm'de `skynotify` istemcisi yoksa uyarıyla atlanır |
+| `admin-panel-skynotify-audience`, `admin-panel-skynotify-roles` kapsamları | Yalnız SkyNotify'a token exchange için; istemcinin **isteğe bağlı** kapsamları, varsayılan listede olmaz. Production'da başka istemciye bağlı değildir; sandbox'ta panelin kopyası `admin-local` da taşır (aşağıda "SkyNotify için token"). Realm'de `skynotify` istemcisi yoksa uyarıyla atlanır |
 | Rol kapsamı (scope mapping) | `core` ve `forms` istemcilerinin **her** rolü; başka istemcinin rolü ve realm rolü kaldırılır. İstemcinin kendi rolleri (`content:*`, inscribed) Keycloak'ta her zaman geçer. Realm'de `forms` yoksa uyarı yazılır, rolleri istemci oluşunca eklenir |
 | İstemci | `fullScopeAllowed=false`, öznitelikler `standard.token.exchange.enabled=true` ve `client.session.max.lifespan=43200` (panelin refresh token'ı, beni-hatırla oturumunda bile, panelin istemci oturumu başladıktan en geç 12 saat sonra ölür; SSO yaşıyorsa sessiz bir panel girişi kimlik bilgisi istemeden yeni bir 12 saatlik istemci oturumu açar, yeniden kimlik doğrulamayı panelin `max_age`'i (43200) ister. 43200, realm'in SSO max'ını aşamaz: Keycloak istemci max'ının realm SSO max'ını, beni-hatırla açıksa beni-hatırla max'ını aşmasını reddeder). Yalnız bu iki öznitelik yazılır, istemcinin diğer öznitelikleri kalır. Başka alana (secret, adresler, bayraklar, istemci mapper'ları) dokunulmaz |
 
@@ -1508,7 +1508,9 @@ scope=openid profile email admin-panel-skynotify-audience admin-panel-skynotify-
 - Kapsamlar istenmezse exchange eskisi gibi `400 invalid_request` alır.
 - Panelin girişi bu kapsamları istemez. Panelin kendi token'ı, `core`, `forms` ve `skycms` token'ları ve
   öteki istemcilerin token'ları değişmez. SkyNotify rollerini `admin`'in rol kapsamına koymak da çalışırdı,
-  ama onları her panel token'ına yazar ve başlığı büyütürdü.
+  ama onları her panel token'ına yazar ve başlığı büyütürdü. Giriş isteğine bu kapsamları kendisi ekleyen
+  bir tarayıcı panelin token'ını `skynotify` audience'ı ve kişinin kendi SkyNotify rolleri kadar büyütür;
+  yeni yetki almaz.
 - Kimse yeni yetki almaz: roller Keycloak'ta kişinin kendi rolleriyle kesişir.
 - Uzlaştırıcı dışında oluşturulan yeni bir SkyNotify rolü bu token'a bir sonraki koşuda girer.
 

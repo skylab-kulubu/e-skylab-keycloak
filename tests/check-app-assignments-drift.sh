@@ -4,22 +4,32 @@
 # seeded Privileged role changed in its seed set (/<NAME>, /UYELER/<NAME>, a sub-group) is BILGI
 # (S2-tohum); outside its seed set, or a write role of config/dk-read-only.sh on DK even when DK is in
 # its seed set, it is drift; a prefix sibling (/UYELER/YKX) is no seed root; DK's temporary Forms roles
-# missing are BILGI (S2-geçici). Needs bash 4 or later, no Keycloak.
+# missing are BILGI (S2-geçici). core's roles and their seed sets are the reconciler's own lists, so a role
+# missing there, seeded to other groups or left out of dk-read-only.sh's write roles fails here. Needs bash 4
+# or later, no Keycloak.
 set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SCRIPT="$SCRIPT_DIR/../config/app-assignments.sh"
 DK_SCRIPT="$SCRIPT_DIR/../config/dk-read-only.sh"
+RECONCILER="$SCRIPT_DIR/../config/reconcile-account-center.sh"
 
-# function NAME INDENT: the function's text as the script holds it (INDENT: its leading spaces).
+# function_text NAME INDENT [FILE]: the function's text as the script (or FILE) holds it (INDENT: its
+# leading spaces).
 function_text() {
-  local text
-  text=$(sed -n "/^$2$1() {\$/,/^$2}\$/p" "$SCRIPT")
-  [[ -n $text ]] || { printf 'app-assignments drift check failed: %s() not found in %s\n' "$1" "$SCRIPT" >&2; exit 1; }
+  local text file=${3:-$SCRIPT}
+  text=$(sed -n "/^$2$1() {\$/,/^$2}\$/p" "$file")
+  [[ -n $text ]] || { printf 'app-assignments drift check failed: %s() not found in %s\n' "$1" "$file" >&2; exit 1; }
   printf '%s\n' "$text"
 }
 eval "$(function_text in_roots '')"
 eval "$(function_text panel_changed '  ')"
 eval "$(function_text missing_class '  ')"
+# core's roles and the Privileged names each is seeded to, as the reconciler holds them.
+eval "$(grep -E '^CORE_PRIVILEGED_NAMES=\([A-Z ]+\)$' "$RECONCILER")"
+eval "$(sed -n -e '/^CORE_ROLE_DEFINITIONS=($/,/^)$/p' -e '/^CORE_ROLE_SEED_GROUPS=($/,/^)$/p' "$RECONCILER")"
+eval "$(function_text core_role_seed_names '' "$RECONCILER")"
+[[ ${#CORE_PRIVILEGED_NAMES[@]} -gt 0 && ${#CORE_ROLE_DEFINITIONS[@]} -gt 0 && ${#CORE_ROLE_SEED_GROUPS[@]} -gt 0 ]] \
+  || { printf 'app-assignments drift check failed: the core role lists were not found in %s\n' "$RECONCILER" >&2; exit 1; }
 
 declare -A seeded=() seed_names=() dk_write=()
 seed() { # seed CLIENT ROLE NAMES
@@ -27,11 +37,11 @@ seed() { # seed CLIENT ROLE NAMES
   seed_names[$1|$2]=" $3"
 }
 seed skynotify skynotify:mails:approve 'YK'
-# The News roles (icerik-platformu ticket 06): ADMIN and YK, write roles.
-seed core news:approve 'ADMIN YK'
-seed core news:manage 'ADMIN YK'
-# Every Team's workspace: ADMIN and YK, a write role.
-seed core workspace:manage 'ADMIN YK'
+core_roles=()
+for definition in "${CORE_ROLE_DEFINITIONS[@]}"; do
+  core_roles+=("${definition%%|*}")
+  seed core "${definition%%|*}" "$(core_role_seed_names "${definition%%|*}")"
+done
 seed skynotify skynotify:mails:write 'ADMIN YK'
 seed admin content:read 'ADMIN YK DK'
 # Not the code's set (content:write is ADMIN and YK): DK in the seed set of a write role, so that the
@@ -53,18 +63,18 @@ while IFS= read -r entry; do
   if [[ -n $entry ]]; then dk_write[$entry]=1; fi
 done <<<"$dk_write_roles"
 [[ -n ${dk_write["*|content:write"]:-} && -n ${dk_write["skynotify|skynotify:mails:approve"]:-} && -z ${dk_write["skynotify|skynotify:audit:read"]:-} \
-  && -n ${dk_write["core|news:approve"]:-} && -n ${dk_write["core|news:manage"]:-} \
-  && -n ${dk_write["core|workspace:manage"]:-} \
   && -n ${dk_write["skymail|skymail:use"]:-} && -n ${dk_write["skymail|skymail:manage"]:-} && -z ${dk_write["skymail|skymail:read"]:-} \
   && -n ${dk_write["skymail|skymail:addresses"]:-} \
   && -z ${dk_write["skynotify|skynotify:mails:read"]:-} && -z ${dk_write["skynotify|skynotify:access"]:-} ]] \
   || { printf 'app-assignments drift check failed: dk-read-only.sh --print-write-roles lacks its write roles or holds a SkyNotify or SkyMail read role of DK\n' >&2; exit 1; }
 
 status=0
+cases=0
 # fazla WANT PATH CLIENT ROLE: a mapping the realm has and the code does not expect.
 fazla() {
   local want=$1 got=drift
   shift
+  cases=$((cases + 1))
   if panel_changed "$1" "$2" "$3" fazla; then got=BILGI; fi
   if [[ $got != "$want" ]]; then
     printf 'app-assignments drift check failed: %s|%s on %s (more) is %s, not %s\n' "$2" "$3" "$1" "$got" "$want" >&2
@@ -75,6 +85,7 @@ fazla() {
 eksik() {
   local want=$1 got
   shift
+  cases=$((cases + 1))
   got=$(missing_class "$@")
   if [[ $got != "$want" ]]; then
     printf 'app-assignments drift check failed: %s|%s on %s (missing, %s) is %s, not %s\n' "$2" "$3" "$1" "$4" "$got" "$want" >&2
@@ -102,17 +113,25 @@ fazla BILGI /DK admin content:read
 fazla drift /UYELER/DK admin content:write
 fazla drift /DK/ALT admin content:write
 fazla drift /UYELER/DK skynotify skynotify:mails:write
-# The News roles: on YK the panel's after the seed; on DK always drift (a write role).
-fazla BILGI /UYELER/YK core news:approve
-fazla drift /UYELER/DK core news:approve
-fazla drift /DK/ALT core news:manage
-# workspace:manage: on ADMIN and YK the panel's after the seed; on DK always drift (a write role), as on a
-# Team outside its seed set.
-fazla BILGI /ADMIN core workspace:manage
-fazla BILGI /UYELER/YK core workspace:manage
-fazla drift /UYELER/DK core workspace:manage
-fazla drift /UYELER/ARGE core workspace:manage
-eksik S2-tohum /UYELER/YK core workspace:manage evet
+# core's roles for ADMIN and YK, by name: a role the reconciler does not seed there is drift on them.
+for role in news:approve news:manage subject-request:manage workspace:manage; do
+  fazla BILGI /ADMIN core "$role"
+  fazla BILGI /UYELER/YK core "$role"
+done
+# On DK core's read roles and the holder's own short links are the panel's; every other core role the
+# reconciler makes is a write role, always drift there.
+for role in "${core_roles[@]}"; do
+  case $role in
+    global:read | audit:read | url:access) fazla BILGI /UYELER/DK core "$role" ;;
+    *)
+      fazla drift /UYELER/DK core "$role"
+      if [[ -z ${dk_write["core|$role"]:-} ]]; then
+        printf 'app-assignments drift check failed: core|%s is no write role of dk-read-only.sh\n' "$role" >&2
+        status=1
+      fi
+      ;;
+  esac
+done
 # The audit role: DK's own (a read role on DK and its sub-groups is the panel's after the seed); on
 # ADMIN or YK, who may open the content it records, drift (S2-fazla).
 fazla BILGI /UYELER/DK skynotify skynotify:audit:read
@@ -152,6 +171,6 @@ eksik S2-eksik /UYELER/YK forms skyforms:access evet
 eksik S2-eksik /ADMIN skynotify skynotify:mails:approve evet
 
 if [[ $status == 0 ]]; then
-  printf 'app-assignments drift decision: 53 cases as expected\n'
+  printf 'app-assignments drift decision: %s cases as expected\n' "$cases"
 fi
 exit "$status"

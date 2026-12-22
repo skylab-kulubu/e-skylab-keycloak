@@ -31,7 +31,7 @@ entegrasyon testi bunu doğrular.
 | `skyapp-core-audience` kapsamı (`config/skyapp-core-audience-mappers.json`) | `skyapp`'in varsayılan kapsamı (`reconcile_skyapp_audience`; opsiyonel kapsamlardaysa oradan çıkarılır); tek mapper `core-audience` (`included.client.audience=core`; access token ve introspection, ID token'da yok). sky-app core'u kişinin kendi token'ıyla çağırır (`/v1/users/me`, biletler, SkyPass, yoklama, ekip sayfaları) ve core her Bearer'da `aud ∋ core` ister. `skyapp` tam kapsamlıdır; bu kapsamdan önce kodda `aud: core` yalnız bir core rolü taşıyana (Privileged gruplar) audience-resolve'dan geliyordu; rolsüz üyede ancak elle eklenmiş bir mapper verebilirdi. Aynı adlı elle kurulmuş kapsam varsa adıyla devralınır. |
 | Giriş istemcilerinin dar token'ı (`frontend-main`, `frontend-arge`, `skynotify`; [ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md), [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md); §21) | Elle kurulmuş istemciler yerinde daraltılır: audience'lar varsayılan kapsamlardaki sabit mapper'lardan (sitelerde kendi `core` kapsamı ve ortak `skycms-audience`, SkyNotify'da `skynotify-api-audience` ve `skynotify-core-audience`), rol kapsamında realm rolü ve başka istemcinin rolü yok, `fullScopeAllowed=false`. Siteler tam yollu `groups`'u tutar; `groups` yazan kapsamlar yalnız `skynotify`'dan ayrılır, `skynotify`'ın grup mapper'ı silinir. İstemci yoksa uyarı yazılır ve atlanır. |
 | Admin panelinin istemcisi (`admin`, sandbox'ta `superadmin`; [ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md)) | Elle kurulmuş gizli istemci yerinde daraltılır: `fullScopeAllowed=false`, `standard.token.exchange.enabled=true`, `client.session.max.lifespan=43200` (panelin istemci oturumu beni-hatırla olsa da başladığından en çok 12 saat sonra biter; istemci değeri realm'in ve beni-hatırlanın önüne geçer), rol kapsamında yalnız `core` ve `forms`'un her rolü, varsayılan kapsam `admin-panel-api-audience` (sabit `core`, `forms`, `skycms` audience'ı). Adım en son koşar. İstemci yoksa uyarı; public ise koşu ona yazmadan hata verir (§16). |
-| core'un kaynak rolleri ([ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md), §19) | `core` istemcisinde 16 rol her koşuda var edilir (yoksa açıklamasıyla oluşturulur; varsa dokunulmaz). Yazma rolleri `ADMIN` ve `YK`'ya, `global:read` `DK`'ya, `audit:read` üçüne (`/<AD>` ya da `/UYELER/<AD>`, hangileri varsa, §28) **bir kez** verilir ve rol özniteliği `skylab.seeded-group-mappings` bunu kaydeder; işaretli role sonraki koşular eşleme eklemez, hiçbir koşu eşleme ya da rol silmez. Gruba rol vermek kullanıcı yetkisi ister: uzlaştırıcı kimliği yalnız rolleri oluşturur ve işaretsiz rolleri uyarıyla bildirir; tohumlamayı operatör `KEYCLOAK_RECONCILE_ONLY=core-roles` ile yapar. `competition:manage` (`competitor:manage`'ın yeni adı, [ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md)) Privileged gruplara değil, eski rolün bulunduğu her yere bir kez verilir (§19.1). Adım admin panelinin adımından önce koşar. |
+| core'un kaynak rolleri ([ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md), §19) | `core` istemcisinde listedeki her rol (`CORE_ROLE_DEFINITIONS`) her koşuda var edilir (yoksa açıklamasıyla oluşturulur; varsa dokunulmaz). Yazma rolleri `ADMIN` ve `YK`'ya, `global:read` `DK`'ya, `audit:read` üçüne (`/<AD>` ya da `/UYELER/<AD>`, hangileri varsa, §28) **bir kez** verilir ve rol özniteliği `skylab.seeded-group-mappings` bunu kaydeder; işaretli role sonraki koşular eşleme eklemez, hiçbir koşu eşleme ya da rol silmez. Gruba rol vermek kullanıcı yetkisi ister: uzlaştırıcı kimliği yalnız rolleri oluşturur ve işaretsiz rolleri uyarıyla bildirir; tohumlamayı operatör `KEYCLOAK_RECONCILE_ONLY=core-roles` ile yapar. `competition:manage` (`competitor:manage`'ın yeni adı, [ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md)) Privileged gruplara değil, eski rolün bulunduğu her yere bir kez verilir (§19.1). Adım admin panelinin adımından önce koşar. |
 | `account-center` istemcisi | v1 sözleşmesi, `fullScopeAllowed=false` **kalır**: Keycloak Admin REST `AdminAuth.hasAppRole = user.hasRole && client.hasScope` ile yetkilendirir ve tam kapsam açıkken `client.hasScope` her rol için doğrudur; `realm-management` rolü olan bir kişinin `my.` token'ı Admin REST'te geçerli olurdu. `sky_authorization` bu yüzden kapsamdan bağımsız SPI mapper'ından gelir ve token'ın yetkisini genişletmez (harness: `view-users` sahibinin `account-center` token'ı ile `GET /admin/realms/{realm}/users` → 403; tam kapsamla 200 alırdı). Token'daki `resource_access` yalnız `account` rollerini içerir, `core` rolü taşımaz (test edilir). `account` istemci rolü scope mapping izin listesi: `manage-account`, `view-profile`, `manage-account-links` (AIA `idp_link` `client.hasScope` denetimi için). |
 | `keycloak-mailer` istemcisi (Keycloak postaları SkyNotify'dan çıkar, §6) | Uzlaştırıcı **yalnız doğrular**: istemci yoksa uyarı ve çalıştırılacak komut; bayraklar (gizli, yalnız service account, standard flow / direct grant / implicit kapalı, `fullScopeAllowed=false`, `roles` varsayılan kapsamı) yanlışsa koşu hata ile durur; service account rolleri uzlaştırıcı kimliğiyle okunamadığından (kullanıcı yetkisi yok) uyarı olarak raporlanır. İstemciyi ve rolleri operatör `config/create-mailer-client.sh` ile oluşturur (§6). Gizli anahtarı Keycloak üretir, hiçbir betik yazdırmaz. |
 | `core-erasure` istemcisi (hesap silme, [ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)) | Uzlaştırıcı **yalnız doğrular** (`keycloak-mailer` gibi): istemci yoksa uyarı ve çalıştırılacak komut. Şunlardan biri sözleşmeden farklıysa koşu hata ile durur ve operatör komutunu yazar: bayraklar (gizli, yalnız service account, standard flow / direct grant / implicit kapalı, `fullScopeAllowed=false`), varsayılan kapsamlar (tam olarak `basic` ve `roles`; Keycloak'ın eklediği `service_account` hoş görülür), isteğe bağlı kapsamlar (tam olarak dört `account-erase-*`), doğrudan scope mapping (olmamalı), her erase kapsamının tek audience mapper'ı ve tek rolü, servis istemcilerinin (`skynotify`, `skycms`, `forms`, `skymail`) varlığı. Service account rolleri uzlaştırıcı kimliğiyle okunamadığından uyarı olarak raporlanır. İstemciyi, kapsamları ve rolleri operatör `config/create-erasure-client.sh` ile kurar (§11). |
@@ -1918,20 +1918,34 @@ rolüdür, core onu yönetici rolü sayar: yalnız `ADMIN` ve `YK`'ya bir kez to
 ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md); okuması `global:read`'den gelir, `config/dk-read-only.sh` rolü yazma rolü sayar), Leader
 gruplarına da verilmez (lider kendi ekibini core'un liderlik cevabıyla yönetir). core yetkiyi gruplardan
 okurken (`AUTHZ_ROLE_MODE=groups`) rol hiçbir kararı değiştirmez; `both` ve `roles` kiplerinde ADMIN ve
-YK'nın zaten yapabildiğini verir. Yayında beklenen satırlar (production):
+YK'nın zaten yapabildiğini verir.
 
-- Tam uzlaştırmanın kuru koşusu, tek tutulan yazma `would kcadm create clients/<core>/roles
-  (-s name=workspace:manage …)`; `client roles of core (19 resource roles): created (workspace:manage)` ve
-  `WARNING: core roles not yet granted to the Privileged groups: workspace:manage (…)`. Rol henüz
-  olmadığı için kapsam satırları kuru koşuda görünmez.
-- Uygulayan koşu ayrıca rolü `core`'un her rolünü taşıyan iki istemcinin rol kapsamına ekler: `role
-  scope mappings of admin (every role of core, forms): updated (+core/workspace:manage)` ve `role scope
-  mappings of api-docs (every role of core, skynotify): updated (+core/workspace:manage)`. Kapsam kimseye
-  rol vermez.
-- Operatörün `core-roles` kuru koşusu üç tutulan yazma: `/ADMIN` ve `/UYELER/YK` eşlemeleri ve rolün
-  işareti; `core role workspace:manage: seeded once to /ADMIN,/UYELER/YK (granted to: /ADMIN,
-  /UYELER/YK)`. Uygulayan koşu aynı satırı yazar; ikinci koşu `group mappings of the core resource
-  roles: unchanged` ve 0 yazma.
+**Başvuru rolü.** `subject-request:manage` (kişisel veri başvurularının kaydını görür ve yönetir) listeye
+eklendi. Aynı kalıptır: yazma rolü, core onu yönetici rolü sayar, yalnız `ADMIN` ve `YK`'ya bir kez
+tohumlanır, DK'ya ve Leader gruplarına verilmez. Farkı okumadadır: core bu kaydın okunmasını da yazma
+sayar, DK onu `global:read` ile de okumaz ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md), karar 4). `AUTHZ_ROLE_MODE=groups`'ta
+rol hiçbir kararı değiştirmez; `both` ve `roles` kiplerinde ADMIN ve YK'nın bugün yapabildiğini verir.
+
+**Yayında beklenen satırlar (`subject-request:manage` ve `workspace:manage` aynı yayında; production).**
+`<n>` listedeki rol sayısıdır.
+
+- Tam uzlaştırmanın kuru koşusu iki yazma tutar, rol başına bir `would kcadm create clients/<core>/roles
+  (-s name=<rol> …)`; `client roles of core (<n> resource roles): created (subject-request:manage,
+  workspace:manage)` ve `WARNING: core roles not yet granted to the Privileged groups:
+  subject-request:manage workspace:manage (…)`. Kapsam satırları `unchanged` der (`role scope mappings of
+  admin (every role of core, forms): unchanged`, `role scope mappings of api-docs (every role of core,
+  skynotify): unchanged`): roller henüz olmadığı için kuru koşu eklenecekleri göremez. Son satır
+  `Account Center Keycloak configuration is checked; nothing was written (2 write(s) withheld).`
+- Uygulayan koşu rolleri oluşturur ve `core`'un her rolünü taşıyan iki istemcinin rol kapsamına ekler:
+  aynı iki satır `updated (+core/subject-request:manage +core/workspace:manage)` olur. Kapsam kimseye rol
+  vermez.
+- Operatörün `core-roles` kuru koşusu `client roles of core (<n> resource roles): unchanged` ile başlar ve
+  dört yazma tutar: `/ADMIN` ve `/UYELER/YK`'ya birer eşleme (iki rol tek yazmada) ve iki işaret. Her rol
+  için `core role <rol>: seeded once to /ADMIN,/UYELER/YK (granted to: /ADMIN, /UYELER/YK)`; son satır
+  `Core resource roles are checked; nothing was written (4 write(s) withheld).` Tam uzlaştırmanın koşmadığı
+  sandbox'ta adım rolleri de oluşturur: altı yazma.
+- İkinci koşu `group mappings of the core resource roles: unchanged (each seeded once; the SKY LAB admin
+  panel owns them)` der ve 0 yazar.
 
 Davranış değişmesin diye her rol o günkü Privileged gruplara verildi: `ADMIN`, `YK`, `DK`; her biri
 `/<AD>` ve `/UYELER/<AD>` yollarından hangisi varsa (`site-editor-grants.sh` ile aynı kural).
@@ -1972,7 +1986,7 @@ vermek kullanıcı yetkisi (`manage-users`) ister; uzlaştırıcı kimliğinde y
 - Tam uzlaştırma (uzlaştırıcı kimliği) eksik rolleri oluşturur ve işaretsiz roller için
   `WARNING: core roles not yet granted to the Privileged groups: … run this step alone with an
   operator session: KEYCLOAK_RECONCILE_ONLY=core-roles` yazar. Hepsi işaretliyse iki satır da
-  `unchanged`'dir (`client roles of core (19 resource roles): unchanged`, `group mappings of the
+  `unchanged`'dir (`client roles of core (<n> resource roles): unchanged`, `group mappings of the
   core resource roles: unchanged (…)`).
 - Operatör aynı adımı kendi kcadm oturumuyla tek başına koşar ve tohumlar (Keycloak konteynerinde;
   kullanıcı adını `read` sorar, parola kcadm'ın kendi prompt'una girilir, config dosyası sonda
@@ -2004,19 +2018,21 @@ uyarıyla atlanır.
 
 **Sıra.** Adım admin panelinin adımından (§16) önce koşar; tam uzlaştırmada yeni roller aynı koşuda
 `admin` istemcisinin rol kapsamına girer. Operatör yolunda `core-roles`'tan sonra
-`admin-panel-client` adımı da koşulur. core'un rol denetimine geçen sürümü
+`admin-panel-client` adımı da koşulur. Yeni rol getiren yayında tam uzlaştırma ile `core-roles` aynı
+oturumda, ara vermeden koşulur: ikisinin arasına düşen gece sapma alarmı (§33.1) henüz tohumlanmamış
+rolün her eksik eşlemesini `S2-eksik` sayar (rol başına iki: `/ADMIN` ve `/UYELER/YK`). core'un rol denetimine geçen sürümü
 production'a ancak bu adım production'da tohumlandıktan sonra çıkar.
 
 **Token boyutu.** Bir Privileged kişinin `core` rolleri olan her token'ı (bugün `admin`, ve tam
-kapsamlı giriş istemcileri) en çok 15 rol adı (~260 bayt; ADMIN ve YK'da 14 yazma rolü ve `audit:read`, DK'da
-yalnız `global:read` ve `audit:read`) büyür. `admin` §16'da daraldığı için bu
+kapsamlı giriş istemcileri) taşıdığı `core` rollerinin adı kadar büyür (rol başına yaklaşık 20 bayt; ADMIN ve YK'da yazma rolleri ve
+`audit:read`, DK'da yalnız `global:read` ve `audit:read`). `admin` §16'da daraldığı için bu
 pay oradan geliyor; tam kapsamlı diğer istemciler sonraki adımlarda daralır (§21).
 
 Geri dönüş: roller zararsızdır (core 04'e kadar okumaz). Eşlemeler Admin Console'dan ya da SKY LAB
 admin panelinden kaldırılabilir; işaret kaldığı için uzlaştırıcı onları geri koymaz. Yeniden
 tohumlamak için rolün özniteliği silinir ve operatör adımı koşulur.
 
-Harness (`tests/core-roles.sh`, `run-integration.sh` çağırır): ilk tam koşu 19 rolü açıklamalarıyla
+Harness (`tests/core-roles.sh`, `run-integration.sh` çağırır): ilk tam koşu listedeki rolleri açıklamalarıyla
 oluşturur, hiçbirini gruba vermez, işaretlemez ve operatör adımını söyleyen uyarıyı basar; admin
 panelinin kapsamı yeni rolleri içerir. Operatör adımı: Privileged bir varsayılan grup varken
 reddeder ve yazmaz; varsayılan grupların ya da `/UYELER/YK`'nın okunması (enjekte edilmiş bir
@@ -2081,7 +2097,7 @@ sahipleri denetlenir; rol adıyla atıf yapan ama eşleme olmayan yerler (kimlik
 protokol mapper'ları, yetkilendirme politikaları, `conditional-user-role` akış koşulları) ve eski rolün
 kompozit olup olmadığı ayrıca denetlenir.
 
-Harness (`tests/core-roles.sh`): ilk koşu 16 rolü oluşturur, `competition:manage` açıklamasında
+Harness (`tests/core-roles.sh`): ilk koşu listedeki rolleri oluşturur, `competition:manage` açıklamasında
 `competitor:manage` ve [ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md) geçer. Operatör koşusundan önce eski rol Privileged olmayan bir gruba,
 uzun adlı 8 takım grubuna (yolları toplamı 255'i aşar), bir kullanıcıya, bir realm kompozit rolüne ve
 bir istemci kapsamına eşlenir; koşudan sonra yeni rolün
@@ -3761,10 +3777,11 @@ rollerinin ADMIN, YK ve DK'ya tohumlandığı günden kalan yazma rollerini bu y
 eder; normal uzlaştırma onları kaldırmaz. Ayrı betik (kuru koşu varsayılan, `--apply` yazar) her DK
 kökünün (`/DK`, `/UYELER/DK`; hangisi varsa) doğrudan eşlemelerini okur ve sınıflar:
 
-- **Yazma (kalkar):** core'un sözleşme tablosundaki 13 rolü: `event:manage`, `season:manage`,
+- **Yazma (kalkar):** core'un sözleşme tablosundaki rolleri: `event:manage`, `season:manage`,
   `ticket:manage`, `ticket:validate`, `competitor:manage`, `competition:manage`, `media:manage`,
   `media:private:read`, `certificate:manage`, `users:manage`, `groups:manage`, `github:activity:read`,
-  `url:moderator` (core `docs/authz-roles.md`'nin 12 yazma rolü ve `url:moderator`). `media:private:read`
+  `news:approve`, `news:manage`, `subject-request:manage`, `workspace:manage`, `url:moderator` (core
+  `docs/authz-roles.md`; `global:read` ve `url:access` hariç). `media:private:read`
   ve `github:activity:read` yalnız okur, ama DK bu okumaları `groups` kipinde kökünden, `both`/`roles`
   kipinde `global:read`'den alır; ayrı rol gerekmez, okuma kaybı yoktur. Ayrıca her istemcide
   `cms:access`, `content:write`, `client:admin` (istemcide `content:read` varsa ve kök taşımıyorsa
@@ -3819,7 +3836,7 @@ aynı Keycloak konteynerindedir.
 1. Bu değişikliği taşıyan Keycloak sürümü yayımlanır (Touch ID kapısı). Tam uzlaştırma
    `global:read`, `audit:read` ve `skyforms:read-all`'u oluşturur, admin panelinin kapsamına koyar ve
    `WARNING: core roles not yet granted …: global:read audit:read` ile `WARNING: forms roles not yet
-   granted …: skyforms:read-all` yazar; ayrıca `client roles of core (19 resource roles)` ve
+   granted …: skyforms:read-all` yazar; ayrıca `client roles of core (<n> resource roles)` ve
    `Privileged roles of forms (1): created (skyforms:read-all)`. Yayın wizard'ı bunları beklemelidir.
 2. Operatör `core-roles` adımını koşar (§19'daki komut, önce `KEYCLOAK_REALM=e-skylab-sandbox`, sonra
    `e-skylab`); ardından `admin-panel-client` adımı. Beklenen: `core role global:read: seeded once to

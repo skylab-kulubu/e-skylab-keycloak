@@ -26,6 +26,9 @@ verilmez (liderin haber hakkı core'un liderlik cevabından gelir; [ADR 0099](ht
 [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)) aynı listede yazma rolüdür:
 yalnız `ADMIN` ve `YK`'ya bir kez tohumlanır. DK çalışma alanlarını `global:read` ile okur, bu rolü almaz;
 Leader gruplarına da verilmez (lider kendi ekibini core'un liderlik cevabıyla yönetir; runbook §19).
+`subject-request:manage` (kişisel veri başvurularının kaydını görür ve yönetir) da öyle: yalnız `ADMIN` ve
+`YK`'ya bir kez tohumlanır. core bu kaydın okunmasını da yazma sayar; bu yüzden DK onu `global:read` ile de
+okumaz ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md), runbook §19).
 
 ## Haber yayıncısı `core-news-publisher`
 

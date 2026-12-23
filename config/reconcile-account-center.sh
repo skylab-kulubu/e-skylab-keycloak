@@ -4012,9 +4012,8 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # core #256). SkyNotify checks azp core, aud skynotify and this role, and on the /v1 route also
 # that the token is a service account's (client_id = azp); the role is core's service account's
 # only (services): a person, a group, a composite role or the default role holding it is reported
-# (a condition of the review). It and
-# skynotify:templates:system are the lines with a description: nothing else makes them, so the step
-# creates them like core's roles.
+# (a condition of the review). The lines with a description are the roles nothing else makes, so the
+# step creates them like core's roles.
 # skynotify:notifications:send: core posts a Notification, what happened and to whom, and SkyNotify
 # picks the channels (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md; POST /v1/notifications, skynotify-backend #79;
 # for example core's new Ticket's Notification). SkyNotify takes it from a service account's
@@ -4026,6 +4025,10 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # (skynotify-backend main.go), POST /v1/notifications included, so without it SkyMail's
 # notification is refused with 403 before the route's own role is read.
 # People hold it too (shared); skymail-service gets no other SkyNotify role.
+# skynotify:news:send: core sends the mail of a News approved in the panel (POST
+# /v1/news_sends/approved, skynotify-backend docs/gonderim-kaynaklari.md); the mail does not wait for
+# SkyNotify's own approval. SkyNotify takes it only from the service account of the client core, so the
+# role is core's service account's only (services), made by the step like tracking:withdraw.
 # skynotify:templates:system: the Template seed (skynotify-frontend seed-templates.yml, client
 # skynotify-seed) marks a template as a system template or takes the mark away (PUT
 # /v1/templates/by-key/{key}, skynotify-backend README "Keycloak"). An account.* or keycloak.* system
@@ -4040,6 +4043,7 @@ SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=(
   "skynotify:lists:write|core|shared|"
   "skynotify:notifications:send|core $SKYMAIL_SERVICE_CLIENT_ID|services|core tells SkyNotify what happened and to whom (POST /v1/notifications, skynotify-backend docs/notifications.md); SkyMail too. The service accounts of core and skymail-service only; never a person, a group, a composite or the default role."
   "skynotify:tracking:withdraw|core|services|core withdraws a person's mail tracking (PUT /v1/tracking-withdrawals/{sub}, skynotify-backend README; ADR 0101). core's service account only; never a person, a group, a composite or the default role."
+  "skynotify:news:send|core|services|core sends the mail of a News approved in the panel (POST /v1/news_sends/approved, skynotify-backend docs/gonderim-kaynaklari.md). core's service account only; never a person, a group, a composite or the default role."
   "skynotify:templates:system|skynotify-seed|services|The Template seed marks a template as a system template or takes the mark away (PUT /v1/templates/by-key/{key}, skynotify-backend README). skynotify-seed's service account only; never a person, a group, a composite or the default role."
 )
 # Forms' client roles that core's service account (client core) holds:

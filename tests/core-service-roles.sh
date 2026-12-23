@@ -119,6 +119,9 @@ CSR_PLACE_CLIENT=place-service
 CSR_PLACE_ACCOUNT=service-account-place-service
 CSR_RECORD_ACCOUNTS=service-account-forms,service-account-place-service
 CSR_WITHDRAW_ROLE=skynotify:tracking:withdraw
+# core sends the mail of a News approved in the panel (POST /v1/news_sends/approved): made by the step
+# like the withdraw role, core's service account's only.
+CSR_NEWS_SEND_ROLE=skynotify:news:send
 # core's News publisher: its own two roles, its service account only.
 CSR_NEWS_CLIENT=core-news-publisher
 CSR_NEWS_ACCOUNT=service-account-core-news-publisher
@@ -149,9 +152,9 @@ CSR_FORMS_READ_ROLE=skyforms:responses:read-service
 # A realm role the stage makes composite over the withdraw role, to see it reported.
 CSR_WITHDRAW_PARENT=csr-withdraw-parent
 # SkyNotify's roles of core's service account; core-erasure-client.sh grants the first two by hand.
-CSR_SKYNOTIFY_ROLES=(skynotify:access skynotify:mails:send skynotify:lists:read skynotify:lists:write "$CSR_NOTIFY_ROLE" "$CSR_WITHDRAW_ROLE")
+CSR_SKYNOTIFY_ROLES=(skynotify:access skynotify:mails:send skynotify:lists:read skynotify:lists:write "$CSR_NEWS_SEND_ROLE" "$CSR_NOTIFY_ROLE" "$CSR_WITHDRAW_ROLE")
 CSR_SKYNOTIFY_HAND=(skynotify:access skynotify:mails:send)
-CSR_SKYNOTIFY_SORTED='["skynotify:access","skynotify:lists:read","skynotify:lists:write","skynotify:mails:send","skynotify:notifications:send","skynotify:tracking:withdraw"]'
+CSR_SKYNOTIFY_SORTED='["skynotify:access","skynotify:lists:read","skynotify:lists:write","skynotify:mails:send","skynotify:news:send","skynotify:notifications:send","skynotify:tracking:withdraw"]'
 # The Template seed's role and client (skynotify-backend: only it changes a template's system mark).
 CSR_SEED_ROLE=skynotify:templates:system
 CSR_SEED_CLIENT=skynotify-seed
@@ -405,7 +408,11 @@ stage_core_service_roles_after_first_reconciliation() {
     || fail "the first reconciliation did not create $CSR_NOTIFY_ROLE"
   json_assert "$(kcadm get "clients/$(lca_client_uuid skynotify)/roles/$CSR_NOTIFY_ROLE" -r "$V2_REALM" -c)" '.composite == false and (.description | startswith("core tells SkyNotify what happened and to whom"))' \
     "$CSR_NOTIFY_ROLE was created without its description or as a composite"
-  for role in "$CSR_TRACKING_ROLE|core" "$CSR_WITHDRAW_ROLE|skynotify" "$CSR_NOTIFY_ROLE|skynotify"; do
+  grep -Fq "[reconcile] client role $CSR_NEWS_SEND_ROLE of skynotify: created" "$log" \
+    || fail "the first reconciliation did not create $CSR_NEWS_SEND_ROLE"
+  json_assert "$(kcadm get "clients/$(lca_client_uuid skynotify)/roles/$CSR_NEWS_SEND_ROLE" -r "$V2_REALM" -c)" '.composite == false and (.description | startswith("core sends the mail of a News approved in the panel"))' \
+    "$CSR_NEWS_SEND_ROLE was created without its description or as a composite"
+  for role in "$CSR_TRACKING_ROLE|core" "$CSR_WITHDRAW_ROLE|skynotify" "$CSR_NEWS_SEND_ROLE|skynotify" "$CSR_NOTIFY_ROLE|skynotify"; do
     json_assert "$(kcadm get "clients/$(lca_client_uuid "${role#*|}")/roles/${role%%|*}/users" -r "$V2_REALM" -c)" 'length == 0' \
       "a user holds ${role%%|*} after the first reconciliation"
     json_assert "$(kcadm get "clients/$(lca_client_uuid "${role#*|}")/roles/${role%%|*}/groups" -r "$V2_REALM" -c)" 'length == 0' \
@@ -553,6 +560,8 @@ stage_core_service_roles_after_first_reconciliation() {
     || fail "the first reconciliation did not report $CSR_WITHDRAW_ROLE for $CSR_CORE_ACCOUNT"
   grep -Fq "[reconcile] WARNING: $CSR_NOTIFY_ROLE is not yet granted to service account $CSR_CORE_ACCOUNT by the operator step" "$log" \
     || fail "the first reconciliation did not report $CSR_NOTIFY_ROLE for $CSR_CORE_ACCOUNT"
+  grep -Fq "[reconcile] WARNING: $CSR_NEWS_SEND_ROLE is not yet granted to service account $CSR_CORE_ACCOUNT by the operator step" "$log" \
+    || fail "the first reconciliation did not report $CSR_NEWS_SEND_ROLE for $CSR_CORE_ACCOUNT"
   # The Template seed's role: created on skynotify, held by nobody, reported for skynotify-seed.
   grep -Fq "[reconcile] client role $CSR_SEED_ROLE of skynotify: created" "$log" \
     || fail "the first reconciliation did not create $CSR_SEED_ROLE"
@@ -740,7 +749,7 @@ stage_core_service_roles_granted_by_operator() {
   before=$(csr_newest_event)
   output=$(csr_operator -e KEYCLOAK_RECONCILE_CHECK=true) || { printf '%s\n' "$output" >&2; fail 'the dry run failed'; }
   operator_lines=('Core service roles are checked; nothing was written.'
-    '[reconcile] check: 51 change(s) pending; nothing was written'
+    '[reconcile] check: 53 change(s) pending; nothing was written'
     "[reconcile] would grant $CSR_ERASURE_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
     "[reconcile] would grant $CSR_AUDIENCE_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
     "[reconcile] would record the grant of $CSR_AUDIENCE_ROLE ($CSR_ATTRIBUTE=<now> $CSR_AUDIENCE_ACCOUNT)"
@@ -758,6 +767,7 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] would record the grant of $CSR_EXCHANGE_ROLE ($CSR_ATTRIBUTE=<now> $CSR_WORKER_ACCOUNT)"
     "[reconcile] would grant skynotify:lists:read to service account $CSR_CORE_ACCOUNT"
     "[reconcile] would grant skynotify:lists:write to service account $CSR_CORE_ACCOUNT"
+    "[reconcile] would grant $CSR_NEWS_SEND_ROLE to service account $CSR_CORE_ACCOUNT"
     "[reconcile] would grant $CSR_NOTIFY_ROLE to service account $CSR_CORE_ACCOUNT"
     "[reconcile] would grant $CSR_NOTIFY_ROLE to service account $CSR_SKYMAIL_ACCOUNT"
     "[reconcile] would grant skynotify:access to service account $CSR_SKYMAIL_ACCOUNT"
@@ -820,7 +830,7 @@ stage_core_service_roles_granted_by_operator() {
   CURRENT_STAGE='core service roles: granted by the operator step, other holders reported and kept'
   output=$(csr_operator) || { printf '%s\n' "$output" >&2; fail 'the service-roles operator step failed'; }
   operator_lines=('Core service roles are reconciled.'
-    '[reconcile] applied 51 change(s)'
+    '[reconcile] applied 53 change(s)'
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ERASURE_ROLE granted"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ADMIN_HAND unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: view-clients granted"
@@ -842,6 +852,8 @@ stage_core_service_roles_granted_by_operator() {
     "[reconcile] client role $CSR_EXCHANGE_ROLE of skymail: grant recorded ($CSR_ATTRIBUTE="
     "[reconcile] service account $CSR_CORE_ACCOUNT: skynotify:lists:read granted"
     "[reconcile] service account $CSR_CORE_ACCOUNT: skynotify:lists:write granted"
+    "[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_NEWS_SEND_ROLE granted"
+    "[reconcile] client role $CSR_NEWS_SEND_ROLE of skynotify: grant recorded ($CSR_ATTRIBUTE="
     "[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_NOTIFY_ROLE granted"
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: $CSR_NOTIFY_ROLE granted"
     "[reconcile] service account $CSR_SKYMAIL_ACCOUNT: skynotify:access granted"
@@ -900,7 +912,7 @@ stage_core_service_roles_granted_by_operator() {
   [[ $(csr_marker_of skymail "$CSR_EXCHANGE_ROLE") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $CSR_WORKER_ACCOUNT$ ]] \
     || fail "the grant record of $CSR_EXCHANGE_ROLE is wrong: $(csr_marker_of skymail "$CSR_EXCHANGE_ROLE")"
   [[ $(csr_account_roles_of core skynotify) == "$CSR_SKYNOTIFY_SORTED" ]] \
-    || fail "$CSR_CORE_ACCOUNT does not hold exactly SkyNotify's six roles: $(csr_account_roles_of core skynotify)"
+    || fail "$CSR_CORE_ACCOUNT does not hold exactly SkyNotify's seven roles: $(csr_account_roles_of core skynotify)"
   [[ $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" skynotify) == "[\"skynotify:access\",\"$CSR_NOTIFY_ROLE\"]" ]] \
     || fail "$CSR_SKYMAIL_ACCOUNT does not hold exactly skynotify:access and $CSR_NOTIFY_ROLE: $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" skynotify)"
   [[ $(csr_account_roles_of "$CSR_SEED_CLIENT" skynotify) == "[\"$CSR_SEED_ROLE\"]" ]] \
@@ -976,7 +988,7 @@ stage_core_service_roles_granted_by_operator() {
     '[.[].username] == [$a]' "a user other than $CSR_AUDIENCE_ACCOUNT holds $CSR_AUDIENCE_ROLE" --arg a "$CSR_AUDIENCE_ACCOUNT"
   csr_service_token core
   json_assert "$CSR_PAYLOAD" '((.resource_access.skynotify.roles // []) | sort) == $want' \
-    "the core service token does not carry SkyNotify's six roles" --argjson want "$CSR_SKYNOTIFY_SORTED"
+    "the core service token does not carry SkyNotify's seven roles" --argjson want "$CSR_SKYNOTIFY_SORTED"
 
   CURRENT_STAGE='core service roles: mail tracking roles in their service tokens only (B2)'
   # SkyNotify's tracking/resolve call: azp skynotify-backend, aud core, communication-preferences:read.
@@ -991,8 +1003,10 @@ stage_core_service_roles_granted_by_operator() {
   # core's Notification: azp core, aud skynotify, skynotify:notifications:send (iletisim-servisi 04).
   json_assert "$CSR_PAYLOAD" '.azp == "core" and ((.aud // []) | (if type == "array" then . else [.] end) | index("skynotify") != null) and ((.resource_access.skynotify.roles // []) | index($r) != null)' \
     "the core service token lacks aud skynotify or $CSR_NOTIFY_ROLE" --arg r "$CSR_NOTIFY_ROLE"
-  # The erasure client is another core client: its token must not withdraw (ticket 17) nor notify.
+  # The erasure client is another core client: its token must not withdraw, notify nor send News.
   csr_service_token core-erasure
+  json_assert "$CSR_PAYLOAD" '(.resource_access.skynotify.roles // []) | index($r) == null' \
+    "the core-erasure service token carries $CSR_NEWS_SEND_ROLE" --arg r "$CSR_NEWS_SEND_ROLE"
   json_assert "$CSR_PAYLOAD" '(.resource_access.skynotify.roles // []) | index($r) == null' \
     "the core-erasure service token carries $CSR_WITHDRAW_ROLE" --arg r "$CSR_WITHDRAW_ROLE"
   json_assert "$CSR_PAYLOAD" '(.resource_access.skynotify.roles // []) | index($r) == null' \
@@ -1001,6 +1015,7 @@ stage_core_service_roles_granted_by_operator() {
     "the core-erasure service token carries $CSR_TRACKING_ROLE" --arg r "$CSR_TRACKING_ROLE"
   # Each held by its one service account: no other user, no group, no composite, not the default role.
   csr_held_by_service_account_only "$CSR_WITHDRAW_ROLE" skynotify "$CSR_CORE_ACCOUNT"
+  csr_held_by_service_account_only "$CSR_NEWS_SEND_ROLE" skynotify "$CSR_CORE_ACCOUNT"
   csr_held_by_service_account_only "$CSR_NOTIFY_ROLE" skynotify "$CSR_CORE_ACCOUNT,$CSR_SKYMAIL_ACCOUNT"
   csr_held_by_service_account_only "$CSR_TRACKING_ROLE" core "$CSR_AUDIENCE_ACCOUNT"
 
@@ -1155,7 +1170,7 @@ stage_core_service_roles_granted_by_operator() {
   csr_service_token "$CSR_SEED_CLIENT"
   json_assert "$CSR_PAYLOAD" '.azp == $c and ((.resource_access.skynotify.roles // []) | index($r) != null)' \
     "the $CSR_SEED_CLIENT service token lacks $CSR_SEED_ROLE" --arg c "$CSR_SEED_CLIENT" --arg r "$CSR_SEED_ROLE"
-  # core's token holds SkyNotify's six roles exactly (above), so not this one; nor does core-erasure's.
+  # core's token holds SkyNotify's seven roles exactly (above), so not this one; nor does core-erasure's.
   csr_service_token core-erasure
   json_assert "$CSR_PAYLOAD" '(.resource_access.skynotify.roles // []) | index($r) == null' \
     "the core-erasure service token carries $CSR_SEED_ROLE" --arg r "$CSR_SEED_ROLE"

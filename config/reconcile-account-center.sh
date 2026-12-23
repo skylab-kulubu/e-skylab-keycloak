@@ -4026,8 +4026,9 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # notification is refused with 403 before the route's own role is read.
 # People hold it too (shared); skymail-service gets no other SkyNotify role.
 # skynotify:news:send: core sends the mail of a News approved in the panel (POST
-# /v1/news_sends/approved, skynotify-backend docs/gonderim-kaynaklari.md); the mail does not wait for
-# SkyNotify's own approval. SkyNotify takes it only from the service account of the client core, so the
+# /v1/news_sends/approved, skynotify-backend docs/gonderim-kaynaklari.md) and reads how its own went
+# (GET /v1/news_sends/{id}); the mail does not wait for SkyNotify's own approval. SkyNotify takes it
+# only from the service account of the client core, so the
 # role is core's service account's only (services), made by the step like tracking:withdraw.
 # skynotify:templates:system: the Template seed (skynotify-frontend seed-templates.yml, client
 # skynotify-seed) marks a template as a system template or takes the mark away (PUT
@@ -4043,7 +4044,7 @@ SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=(
   "skynotify:lists:write|core|shared|"
   "skynotify:notifications:send|core $SKYMAIL_SERVICE_CLIENT_ID|services|core tells SkyNotify what happened and to whom (POST /v1/notifications, skynotify-backend docs/notifications.md); SkyMail too. The service accounts of core and skymail-service only; never a person, a group, a composite or the default role."
   "skynotify:tracking:withdraw|core|services|core withdraws a person's mail tracking (PUT /v1/tracking-withdrawals/{sub}, skynotify-backend README; ADR 0101). core's service account only; never a person, a group, a composite or the default role."
-  "skynotify:news:send|core|services|core sends the mail of a News approved in the panel (POST /v1/news_sends/approved, skynotify-backend docs/gonderim-kaynaklari.md). core's service account only; never a person, a group, a composite or the default role."
+  "skynotify:news:send|core|services|core sends the mail of a News approved in the panel (POST /v1/news_sends/approved) and reads how its own went (GET /v1/news_sends/{id}). core's service account only; never a person, a group, a composite or the default role."
   "skynotify:templates:system|skynotify-seed|services|The Template seed marks a template as a system template or takes the mark away (PUT /v1/templates/by-key/{key}, skynotify-backend README). skynotify-seed's service account only; never a person, a group, a composite or the default role."
 )
 # Forms' client roles that core's service account (client core) holds:

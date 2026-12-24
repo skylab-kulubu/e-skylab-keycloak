@@ -3199,6 +3199,17 @@ SkyNotify'ın `SKYNOTIFY_TRACKING=on`'undan önce yapılır. Geri dönüş: Admi
 hesabından kaldırılır ve `skylab.granted-service-accounts` özniteliği silinir; kalıcı geri dönüş
 satırı listeden çıkaran sürümdür.
 
+**Haber gönderme rolü (`skynotify:news:send`).** Yayından sonraki tam uzlaştırma rolü `skynotify`
+istemcisinde açıklamasıyla oluşturur (`client role skynotify:news:send of skynotify: created`) ve
+`WARNING: skynotify:news:send is not yet granted to service account service-account-core by the
+operator step` ile uyarır. Operatör `service-roles` kuru koşusunda (önce sandbox, sonra production) bu
+rol için beklenen satırlar: `would grant skynotify:news:send to service account service-account-core` ve
+`would record the grant of skynotify:news:send (skylab.granted-service-accounts=<now>
+service-account-core)`. `core`'da `fullScopeAllowed=false` ise `would map skynotify/skynotify:news:send in
+the role scope of core …` da gelir. Realm'de rol henüz yoksa (tam uzlaştırma koşmadıysa) `would create
+client role skynotify:news:send of skynotify` görünür. Kişi, grup ya da bileşik rol uyarısı çıkarsa
+uygulamadan önce Admin Console'dan kaldırılır.
+
 **Forms'un iç okuma rolü (`skyforms:responses:read-service`).** Yayından
 sonraki tam uzlaştırma rolü `forms` istemcisinde açıklamasıyla oluşturur (`client role
 skyforms:responses:read-service of forms: created`), `default client scope roles of core: verified

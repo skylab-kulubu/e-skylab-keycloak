@@ -74,14 +74,15 @@ Aynı adım SkyNotify'ın servis hesabına (`skynotify-backend`) core'un `audien
 haber ve duyuru kitlesi), `communication-preferences:read` rolünü (core #256, kimin takip
 edilebileceği) ve `consent:audience:read` rolünü (rıza kaydının davet ve tanıtım kitlesi, runbook §20.2) ile `realm-management`'ın `view-users` ve `view-clients` rollerini (Admin REST'ten kişi okuma; production'da 2026-09-23'ten beri elle verilmişti), core'un servis hesabına SkyNotify'ın `skynotify:access` (`protectedAPI` altındaki `/v1` uçlarının kapısı; SkyMail'in `service-account-skymail-service`'ine de), `skynotify:mails:send`,
 `skynotify:lists:read`, `skynotify:lists:write`, `skynotify:notifications:send` (skynotify-backend #79, `POST /v1/notifications`;
-yalnız `service-account-core` ve SkyMail'in `service-account-skymail-service`'i, [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)) ve `skynotify:tracking:withdraw` (skynotify-backend #75, takibi
-geri alma; yalnız `service-account-core`) rollerini ve Forms'un `skyforms:responses:read-service`
+yalnız `service-account-core` ve SkyMail'in `service-account-skymail-service`'i, [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)), `skynotify:tracking:withdraw` (skynotify-backend #75, takibi
+geri alma; yalnız `service-account-core`) ve `skynotify:news:send` (panelde onaylanan haberin
+e-postası, `POST /v1/news_sends/approved`, ve kendi gönderiminin sonucu, `GET /v1/news_sends/{id}`; yalnız `service-account-core`) rollerini ve Forms'un `skyforms:responses:read-service`
 rolünü (core Forms'un iç okuma uçlarını okur: form, yanıtlar, yanıtlayanlar, gecikmiş
 değerlendirmeler; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md), [ADR 0075](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0075-domain-services-do-not-know-each-other-core-decides-notifications-and-forms-mail-moves-to-core.md); yalnız `service-account-core`, `aud forms` varsayılan `roles`
 kapsamından; runbook §20.1), Template seed'in servis hesabına
 (`skynotify-seed`) `skynotify:templates:system`'ı (yalnız o bir şablonu sistem şablonu yapar ya da
 işareti kaldırır; skynotify-backend README) verir; SkyNotify'ın rollerinden yalnız
-`skynotify:notifications:send`'i, `skynotify:tracking:withdraw`'u ve `skynotify:templates:system`'ı, Forms'un rollerinden yalnız `skyforms:responses:read-service`'i oluşturur, öbürleri eksikse uyarır (runbook §20.1); listelenen servis istemcisinde varsayılan `roles` kapsamı yoksa ekler (runbook §20.1). SkyNotify'ın kendi
+`skynotify:notifications:send`'i, `skynotify:tracking:withdraw`'u, `skynotify:news:send`'i ve `skynotify:templates:system`'ı, Forms'un rollerinden yalnız `skyforms:responses:read-service`'i oluşturur, öbürleri eksikse uyarır (runbook §20.1); listelenen servis istemcisinde varsayılan `roles` kapsamı yoksa ekler (runbook §20.1). SkyNotify'ın kendi
 rolleri `skynotify:access`, `skynotify:templates:read`, `skynotify:lists:read`, `skynotify:mails:read`,
 `skynotify:mails:send`, `skynotify:mails:write` ADMIN ve YK'ya (`access` ve `mails:read` DK'ya da), `skynotify:mails:approve` yalnız YK'ya
 (onaycı YK kökü) aynı biçimde bir kez tohumlanır; uzlaştırıcı onları oluşturmaz, realm'de olanı

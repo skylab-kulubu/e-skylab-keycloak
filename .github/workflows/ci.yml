@@ -215,8 +215,23 @@ jobs:
         run: bash tests/check-asyncapi.sh
 
       # Consumer-driven (ADR-0071, 2026-12-04 addendum; Pact's can-i-deploy): this tree's
-      # asyncapi.json against its consumers' receive schemas on their main, both ways.
+      # asyncapi.json against its consumers' receive schemas on their main, both ways. The action reads
+      # those files from GitHub, which sometimes answers 503: a failed check runs once more after 30
+      # seconds, and the second result counts. A broken contract fails both times.
       - name: Check the event contract against its consumers (e-skylab event-contract)
+        id: event_contract
+        continue-on-error: true
+        uses: skylab-kulubu/e-skylab/.github/actions/event-contract@e3ee04427be628f977a9d9d5933aecc13c60d1eb
+        with:
+          producer: keycloak
+          document: rabbitmq-provider/asyncapi.json
+
+      - name: Wait before the second event contract check
+        if: steps.event_contract.outcome == 'failure'
+        run: sleep 30
+
+      - name: Check the event contract again
+        if: steps.event_contract.outcome == 'failure'
         uses: skylab-kulubu/e-skylab/.github/actions/event-contract@e3ee04427be628f977a9d9d5933aecc13c60d1eb
         with:
           producer: keycloak

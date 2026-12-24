@@ -593,6 +593,7 @@ new_id=$(jq -r .id <<<"$new_user")
 [[ $(events_of REGISTER "$new_id") == 1 ]] || fail 'no REGISTER event'
 [[ $(events_of SEND_VERIFY_EMAIL "$new_id") == 0 ]] || fail 'a verification mail was sent'
 [[ $(events_of UPDATE_PROFILE "$new_id") == 0 ]] || fail 'the profile was updated through a page'
+[[ $(events_of FEDERATED_IDENTITY_LINK "$new_id") == 0 ]] || fail 'opening a new account is also a link event'
 printf '    new identity: no page, email = school address (lowercased), verified, no mail\n'
 
 # ---------------------------------------------------------------------------------------------------
@@ -609,6 +610,7 @@ jq -e '.email == "linked.person@example.org" and .attributes.schoolEmail == ["Li
   and .attributes.department == ["Fizik"]' <<<"$linked_user" >/dev/null \
   || { printf '%s\n' "$linked_user" >&2; fail 'the linked account changed its Primary e-mail or kept an old School e-mail'; }
 [[ -z $(user_by_username "$MOCK_USERNAME") ]] || fail 'a second account was opened'
+[[ $(events_of FEDERATED_IDENTITY_LINK "$linked_id") == 0 ]] || fail 'signing in again is a link event'
 printf '    linked account: Primary e-mail kept, schoolEmail follows Microsoft\n'
 
 # ---------------------------------------------------------------------------------------------------
@@ -683,6 +685,7 @@ jq -e '.email == "shared.primary@std.yildiz.edu.tr"' <<<"$(kcadm get "users/$hol
   || fail "the holder's e-mail changed"
 [[ $(kcadm get "users/$holder_email/federated-identity" -r "$REALM" | jq -r '.[].identityProvider') == OBS ]] || fail 'the holder was not linked'
 [[ $(events_of SEND_IDENTITY_PROVIDER_LINK "$holder_email") == 0 ]] || fail 'a link verification mail was sent'
+[[ $(events_of FEDERATED_IDENTITY_LINK "$holder_email") == 1 ]] || fail 'linking to an existing account is not one link event'
 printf '    verified email of another account: confirm, re-authenticate with the password, linked; no mail\n'
 
 # ---------------------------------------------------------------------------------------------------
@@ -741,6 +744,7 @@ follow "$JAR" "$(form_action kc-form-login)" --data-urlencode "username=$MOCK_US
 jq -e '.email == "a6.person@example.org"' <<<"$(kcadm get "users/$a6_id" -r "$REALM")" >/dev/null || fail 'A6 changed the e-mail'
 [[ $(kcadm get "users/$a6_id/federated-identity" -r "$REALM" | jq -r '.[].identityProvider') == OBS ]] || fail 'A6 did not link'
 [[ -z $(user_by_username "$MOCK_USERNAME") ]] || fail 'A6 opened a second account'
+[[ $(events_of FEDERATED_IDENTITY_LINK "$a6_id") == 1 ]] || fail 'A6 is not one link event'
 printf '    A6: linked, no page, e-mail unchanged\n'
 
 # ---------------------------------------------------------------------------------------------------

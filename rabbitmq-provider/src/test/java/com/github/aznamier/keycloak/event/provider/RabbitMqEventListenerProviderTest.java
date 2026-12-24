@@ -134,7 +134,8 @@ class RabbitMqEventListenerProviderTest {
     void everyCatalogUserEventIsPublished() {
         RabbitMqEventListenerProvider provider = provider();
         for (EventType type : List.of(EventType.REGISTER, EventType.UPDATE_EMAIL, EventType.UPDATE_PROFILE,
-                EventType.DELETE_ACCOUNT, EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL)) {
+                EventType.DELETE_ACCOUNT, EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL,
+                EventType.FEDERATED_IDENTITY_LINK, EventType.REMOVE_FEDERATED_IDENTITY)) {
             provider.onEvent(userEvent(type));
         }
 
@@ -146,8 +147,40 @@ class RabbitMqEventListenerProviderTest {
                 "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.UPDATE_PROFILE",
                 "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.DELETE_ACCOUNT",
                 "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.UPDATE_CREDENTIAL",
-                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.REMOVE_CREDENTIAL"), routingKeys());
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.REMOVE_CREDENTIAL",
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.FEDERATED_IDENTITY_LINK",
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.REMOVE_FEDERATED_IDENTITY"), routingKeys());
         published.forEach(message -> assertNoPersonalData(message.body()));
+    }
+
+    /** The provider's alias and the linked account's username (a school address) stay in Keycloak. */
+    @Test
+    void aSignInAccountEventIsIdentifiersOnlyAndTheFlowsOwnEventsAreNotPublished() throws Exception {
+        RabbitMqEventListenerProvider provider = provider();
+        for (EventType type : List.of(EventType.IDENTITY_PROVIDER_FIRST_LOGIN, EventType.IDENTITY_PROVIDER_LINK_ACCOUNT,
+                EventType.FEDERATED_IDENTITY_OVERRIDE_LINK, EventType.FEDERATED_IDENTITY_LINK_ERROR,
+                EventType.REMOVE_FEDERATED_IDENTITY_ERROR, EventType.FEDERATED_IDENTITY_LINK,
+                EventType.REMOVE_FEDERATED_IDENTITY)) {
+            Event event = userEvent(type);
+            Map<String, String> details = new HashMap<>(event.getDetails());
+            details.put("identity_provider", "OBS-alias");
+            details.put("identity_provider_username", "okul.adresi@example.invalid");
+            event.setDetails(details);
+            provider.onEvent(event);
+        }
+
+        commit();
+
+        assertEquals(List.of(
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.FEDERATED_IDENTITY_LINK",
+                "KK.EVENT.CLIENT.e-skylab.SUCCESS.accountcenter.REMOVE_FEDERATED_IDENTITY"), routingKeys());
+        for (Published message : published) {
+            assertEquals(List.of("id", "type", "realmId", "clientId", "userId", "time"),
+                    List.copyOf(JsonSerialization.readValue(message.body(), Map.class).keySet()));
+            String sent = message.body() + message.properties().getHeaders();
+            assertNoPersonalData(sent);
+            assertFalse(sent.contains("OBS-alias") || sent.contains("okul.adresi"), sent);
+        }
     }
 
     @Test

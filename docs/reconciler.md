@@ -44,7 +44,8 @@ dahil) iki yolla koşturup bayt bayt karşılaştırır. Yalnız kcadm çağıra
 kopyalanıp koşulursa (yanında `reconcile-session.sh` yoksa) eskisi gibi çağrı başına JVM açar. Passkey relying party id geçişinden
 önce kayıtlı passkey'ler bir daha doğrulanamaz; `config/cleanup-legacy-passkeys.sh`
 (varsayılan kuru koşu, yalnız sayı basar) geçiş anından önce oluşturulmuş
-`webauthn-passwordless` kimlik bilgilerini `--apply` ile siler. Geçiş anını
+`webauthn-passwordless` kimlik bilgilerini `--apply --notices-off` ile siler; önce core-backend'de
+hesap güvenliği bildirimleri kapatılır ([neden ve sıra](v2-identity-reconcile-runbook.md#5-geçiş-sonrası-eski-passkey-temizliği)). Geçiş anını
 realm özniteliği `skylab.passkeyRpIdSwitchedAt` verir; `--cutover` yalnız bu
 andan önceki bir zaman olabilir (sonrası reddedilir, çünkü geçişten sonra
 kaydedilen passkey'ler geçerlidir), silme hataları sayılır ve özet

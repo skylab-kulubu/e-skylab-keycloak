@@ -1463,12 +1463,21 @@ stage_v2_passkey_cleanup() {
   survivor_ids=$(comm -13 <(printf '%s\n' "$legacy_ids") <(printf '%s\n' "$all_ids"))
   [[ $(grep -c . <<<"$survivor_ids") == 1 ]] || fail 'the post-switch passkey could not be told apart'
 
+  # Without the statement that the security notices are off, --apply deletes nothing.
+  if output=$(v2_cleanup_legacy_passkeys --apply); then
+    printf '%s\n' "$output" >&2
+    fail 'cleanup deleted without --notices-off'
+  fi
+  grep -Fq 're-run with --apply --notices-off. Nothing was deleted.' <<<"$output" \
+    || { printf '%s\n' "$output" >&2; fail 'cleanup did not say why it refused --apply'; }
+  [[ $(v2_fixture_passkey_ids) == "$all_ids" ]] || fail 'a cleanup without --notices-off changed the credentials'
+
   # Failed deletions are counted, the summary still prints and the exit status is non-zero.
   v2_cleanup_run_options=(
     -e KCADM_BIN=/tmp/kcadm-delete-failure.sh
     -v "$SCRIPT_DIR/kcadm-delete-failure.sh:/tmp/kcadm-delete-failure.sh:ro"
   )
-  if v2_cleanup_legacy_passkeys --apply >"$TEST_STATE_DIR/cleanup-delete-failure.log"; then
+  if v2_cleanup_legacy_passkeys --apply --notices-off >"$TEST_STATE_DIR/cleanup-delete-failure.log"; then
     v2_cleanup_run_options=()
     cat "$TEST_STATE_DIR/cleanup-delete-failure.log" >&2
     fail 'cleanup exited zero although every deletion failed'
@@ -1483,7 +1492,7 @@ stage_v2_passkey_cleanup() {
     || fail 'cleanup failure output must not print user or credential identifiers'
   [[ $(v2_fixture_passkey_ids) == "$all_ids" ]] || fail 'a failed apply run changed the credentials'
 
-  output=$(v2_cleanup_legacy_passkeys --apply)
+  output=$(v2_cleanup_legacy_passkeys --apply --notices-off)
   grep -Fq "cutover=$switched_back cutoverSource=realmAttribute mode=apply" <<<"$output" \
     || { printf '%s\n' "$output" >&2; fail 'cleanup apply did not take the recorded switch as its cutover'; }
   grep -Fq "passkeysBeforeCutover=$legacy_count passkeysDeleted=$legacy_count passkeysDeleteFailed=0" <<<"$output" \
@@ -1493,14 +1502,14 @@ stage_v2_passkey_cleanup() {
     || fail 'the passkey registered after the switch did not survive the cleanup, or a pre-switch one did'
 
   # Idempotent; an earlier explicit cutover is accepted; later and future cutovers are refused.
-  output=$(v2_cleanup_legacy_passkeys --apply)
+  output=$(v2_cleanup_legacy_passkeys --apply --notices-off)
   grep -Fq 'passkeysBeforeCutover=0 passkeysDeleted=0 passkeysDeleteFailed=0' <<<"$output" \
     || { printf '%s\n' "$output" >&2; fail 'a second cleanup apply found passkeys to delete'; }
   output=$(v2_cleanup_legacy_passkeys --cutover "$switched_before")
   grep -Fq "cutover=$switched_before cutoverSource=argument mode=dry-run" <<<"$output" \
     || { printf '%s\n' "$output" >&2; fail 'cleanup refused an explicit cutover earlier than the recorded switch'; }
   sleep 2
-  if v2_cleanup_legacy_passkeys --cutover "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --apply >/dev/null; then
+  if v2_cleanup_legacy_passkeys --cutover "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --apply --notices-off >/dev/null; then
     fail 'cleanup accepted a --cutover --apply later than the recorded relying party id switch'
   fi
   if v2_cleanup_legacy_passkeys --cutover 2099-01-01T00:00:00Z >/dev/null; then

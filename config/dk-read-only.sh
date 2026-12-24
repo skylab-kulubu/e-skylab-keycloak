@@ -119,6 +119,7 @@ WRITE_ROLES=(
   'core|certificate:manage' 'core|users:manage' 'core|groups:manage' 'core|github:activity:read'
   'core|url:moderator' 'core|news:approve' 'core|news:manage'
   'core|subject-request:manage' 'core|workspace:manage'
+  'core|membership:record' 'core|membership:manage'
   '*|cms:access' '*|content:write' '*|client:admin'
   'skynotify|skynotify:announcements:send' 'skynotify|skynotify:templates:write' 'skynotify|skynotify:lists:write'
   'skynotify|skynotify:mails:write' 'skynotify|skynotify:mails:send' 'skynotify|skynotify:mails:approve'

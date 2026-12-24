@@ -22,10 +22,14 @@ CR_ATTRIBUTE=skylab.seeded-group-mappings
 # The contract table of sky_lab_genel .scratch/admin-token-authz/spec.md: the write roles, seeded to
 # ADMIN and YK; with the News roles (icerik-platformu ticket 06, ADR 0099: YK's, never DK's) and
 # workspace:manage (every Team's workspace) and subject-request:manage (the record of personal data
-# requests): ADMIN's and YK's, never DK's.
+# requests) and membership:manage (the yearly club membership): ADMIN's and YK's, never DK's.
 CR_ROLES=(event:manage season:manage ticket:manage ticket:validate competitor:manage media:manage
   media:private:read certificate:manage users:manage groups:manage github:activity:read news:approve news:manage
-  subject-request:manage workspace:manage url:moderator)
+  subject-request:manage workspace:manage membership:manage url:moderator)
+# The permission package's role (config/role-groups.json, /ROLLER/CORE-UYELIK-KAYIT): created, seeded
+# to no group, never reported as waiting.
+CR_PACKAGE_ROLE=membership:record
+CR_PACKAGE_GROUP=core-roles-package-fixture
 # The holder's own short links: seeded to ADMIN, YK and DK (Y1).
 CR_OWN_ROLE=url:access
 # DK's read roles (grup-yonetimi 08): global:read to DK alone, audit:read to ADMIN, YK and DK.
@@ -47,9 +51,9 @@ CR_RENAME_SA_CLIENT=core-roles-rename-service-account-fixture
 CR_RENAME_COMPOSITE=core-roles-rename-composite-fixture
 CR_RENAME_SCOPE=core-roles-rename-scope-fixture
 
-# Every core resource role: the write ones, the renamed one and DK's two read roles.
+# Every core resource role: the write ones, the package's, the renamed one and DK's two read roles.
 cr_roles_json() {
-  printf '%s\n' "${CR_ROLES[@]}" "$CR_RENAMED" "$CR_READER_ROLE" "$CR_AUDIT_ROLE" "$CR_OWN_ROLE" | jq -R . | jq -s -c 'sort'
+  printf '%s\n' "${CR_ROLES[@]}" "$CR_PACKAGE_ROLE" "$CR_RENAMED" "$CR_READER_ROLE" "$CR_AUDIT_ROLE" "$CR_OWN_ROLE" | jq -R . | jq -s -c 'sort'
 }
 
 # What ADMIN and YK hold once seeded: the write roles, the renamed one, audit:read and url:access.
@@ -131,6 +135,8 @@ stage_core_roles_after_first_reconciliation() {
     || fail "the first reconciliation did not report $CR_RENAMED as waiting for its old name"
   ! grep -E '^\[reconcile\] WARNING: core roles not yet granted to the Privileged groups: ' "$log" | grep -Fq "$CR_RENAMED" \
     || fail "the first reconciliation said $CR_RENAMED goes to the Privileged groups"
+  ! grep -E '^\[reconcile\] WARNING: core roles not yet granted to the Privileged groups: ' "$log" | grep -Fq "$CR_PACKAGE_ROLE" \
+    || fail "the first reconciliation said $CR_PACKAGE_ROLE goes to the Privileged groups"
   grep -Fq 'KEYCLOAK_RECONCILE_ONLY=core-roles' "$log" \
     || fail 'the warning does not name the operator step'
   roles=$(kcadm get "clients/$(lca_client_uuid core)/roles" -r "$V2_REALM" -c)
@@ -143,6 +149,10 @@ stage_core_roles_after_first_reconciliation() {
     'workspace:manage was created without its description'
   json_assert "$roles" '[.[] | select(.name == "subject-request:manage") | .description] == ["Kişisel veri başvurularının kaydını görür ve yönetir (ADMIN ve YK)"]' \
     'subject-request:manage was created without its description'
+  json_assert "$roles" '[.[] | select(.name | startswith("membership:")) | {key: .name, value: .description}] | from_entries == {
+      "membership:record": "Yıllık üyelik ücretini alır ve panelde işler, üyelik kayıtlarını okur; iptal edemez (yetki paketi)",
+      "membership:manage": "Yıllık üyeliği yönetir: kaydeder, iptal eder, yıl ayarını yapar (ADMIN ve YK)"}' \
+    'membership:record or membership:manage was created without its description'
   json_assert "$roles" '[.[] | select(.name == $n) | .description | test("competitor:manage") and test("ADR-0068")] == [true]' \
     "$CR_RENAMED was created without its description" --arg n "$CR_RENAMED"
   marks=$(cr_seed_marks)
@@ -155,7 +165,7 @@ stage_core_roles_after_first_reconciliation() {
 # After the admin panel's stages, before the no-op reconciliation (which must then be quiet).
 stage_core_roles_seeded_by_operator() {
   CURRENT_STAGE='core resource roles: seeded once by the operator step'
-  local output marks path role core_uuid yk_id sub_id user_id admin_sub_id refused
+  local output marks path role core_uuid yk_id sub_id user_id admin_sub_id refused package_id yk_user_id
   local seeded_pattern
   core_uuid=$(lca_client_uuid core)
 
@@ -219,6 +229,9 @@ stage_core_roles_seeded_by_operator() {
     "$CR_AUDIT_ROLE, $CR_OWN_ROLE or $CR_READER_ROLE lacks its mark" --arg audit "$CR_AUDIT_ROLE" --arg reader "$CR_READER_ROLE" \
     --arg own "$CR_OWN_ROLE"
   json_assert "$marks" '.["url:create"] == "" and .["certificate:issue"] == ""' 'a role outside the list was marked'
+  json_assert "$marks" '.[$r] == ""' "$CR_PACKAGE_ROLE was marked as seeded" --arg r "$CR_PACKAGE_ROLE"
+  ! grep -Fq "core role $CR_PACKAGE_ROLE:" <<<"$output" \
+    || { printf '%s\n' "$output" >&2; fail "the operator step seeded $CR_PACKAGE_ROLE to a group"; }
   cr_assert_renamed_follows_old "$output"
   for path in "${CR_PRIVILEGED[@]}"; do
     json_assert "$(cr_group_roles "$path")" '. == $want' "$path does not hold exactly the write roles and $CR_AUDIT_ROLE" \
@@ -247,6 +260,20 @@ stage_core_roles_seeded_by_operator() {
     'a member of a YK subgroup did not inherit the core resource roles' --argjson want "$(cr_privileged_roles_json)"
   kcadm delete "users/$user_id/groups/$sub_id" -r "$V2_REALM" >/dev/null
   kcadm delete "groups/$sub_id" -r "$V2_REALM" >/dev/null
+  # The permission package's role comes only from its group: a plain member of it carries
+  # membership:record alone, a YK member in it both membership roles.
+  package_id=$(kcadm create groups -r "$V2_REALM" -s "name=$CR_PACKAGE_GROUP" -i)
+  kcadm create "groups/$package_id/role-mappings/clients/$core_uuid" -r "$V2_REALM" \
+    -b "$(v2_role_body "$core_uuid" "$CR_PACKAGE_ROLE")" >/dev/null
+  yk_user_id=$(kcadm get users -r "$V2_REALM" -q "username=$AP_USER" -q exact=true -c | jq -r '.[0].id')
+  kcadm update "users/$user_id/groups/$package_id" -r "$V2_REALM" -n -b '{}' >/dev/null
+  kcadm update "users/$yk_user_id/groups/$package_id" -r "$V2_REALM" -n -b '{}' >/dev/null
+  cr_panel_login "$LCA_USER" "$LCA_PASSWORD"
+  json_assert "$CR_SEEN" '. == [$r]' "a member of the package's group does not carry exactly $CR_PACKAGE_ROLE" --arg r "$CR_PACKAGE_ROLE"
+  cr_panel_login "$AP_USER" "$AP_PASSWORD"
+  json_assert "$CR_SEEN" 'index("membership:record") != null and index("membership:manage") != null' \
+    "the panel token of a YK member in the package's group lacks a membership role"
+  kcadm delete "groups/$package_id" -r "$V2_REALM" >/dev/null
   # A DK member: the two read roles and their own short links, no write role.
   kcadm update "users/$user_id/groups/$(cr_group_id "$CR_DK")" -r "$V2_REALM" -n -b '{}' >/dev/null
   cr_panel_login "$LCA_USER" "$LCA_PASSWORD"

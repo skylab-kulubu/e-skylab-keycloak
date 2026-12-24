@@ -4,6 +4,13 @@
   "root_description_tr": "Uygulama rolü grupları (Microsoft Entra'nın uygulama rolü güvenlik grupları). Kökün kendisi rol taşımaz; her yaprak tek bir uygulamanın rollerini taşır. Üyelik yalnız SKY LAB yönetim panelinden.",
   "groups": [
     {
+      "name": "CORE-UYELIK-KAYIT",
+      "client": "core",
+      "roles": ["membership:record"],
+      "display_name_tr": "Üyelik kaydı",
+      "description_tr": "Yıllık üyelik ücretini alır ve panelde işler. İptal edemez."
+    },
+    {
       "name": "FORMS-ACCESS",
       "client": "forms",
       "roles": ["skyforms:access"],

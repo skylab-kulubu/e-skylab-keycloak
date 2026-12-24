@@ -573,6 +573,9 @@ stage_admin_panel_exchange_claims() {
     'the Privileged person (YK) does not hold workspace:manage'
   json_assert "$(ap_effective_roles "$privileged" core)" 'index("subject-request:manage") != null' \
     'the Privileged person (YK) does not hold subject-request:manage'
+  # The yearly membership: YK manages; recording alone is the permission package's, seeded to no group.
+  json_assert "$(ap_effective_roles "$privileged" core)" 'index("membership:manage") != null and index("membership:record") == null' \
+    'the Privileged person (YK) does not hold membership:manage alone of the membership roles'
   [[ $(ap_effective_roles "$privileged" forms) == "[\"$AP_FORMS_CHECKED_ROLE\"]" ]] \
     || fail "the Privileged person does not hold exactly $AP_FORMS_CHECKED_ROLE of forms"
   for person in "$privileged" "$leader"; do

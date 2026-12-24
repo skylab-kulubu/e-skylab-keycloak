@@ -19,7 +19,7 @@
 # What it proves:
 #   - every realm but e-skylab and e-skylab-sandbox is refused before a login (exit 2), an invalid
 #     role group file too;
-#   - role-groups: --check plans /ROLLER, the 15 role leaves with their roles and the group path leaf
+#   - role-groups: --check plans /ROLLER, the 16 role leaves with their roles and the group path leaf
 #     OPENBAO-ADMIN (group_path_app: no client, no role) and writes nothing; --apply makes exactly that
 #     (attributes, one client's roles a role leaf, no role on the group path leaf, no member); a
 #     second --apply writes nothing (no admin event); drift (a role taken away, an attribute changed)
@@ -112,7 +112,7 @@ REALM=e-skylab
 SANDBOX=e-skylab-sandbox
 LEAVES=(FORMS-ACCESS FORMS-ALL PLACE-ADMIN PLACE-MODERATOR SKYNOTIFY-ACCESS SKYNOTIFY-TEMPLATES-READ
   SKYNOTIFY-TEMPLATE-WRITE SKYNOTIFY-LISTS-READ SKYNOTIFY-LISTS-WRITE SKYNOTIFY-MAILS-READ SKYNOTIFY-MAILS-WRITE
-  SKYNOTIFY-MAILS-APPROVE CF-ZERO-TRUST-ACCESS SKYCLOUD-ACCESS SKYCLOUD-ADMIN)
+  SKYNOTIFY-MAILS-APPROVE CF-ZERO-TRUST-ACCESS SKYCLOUD-ACCESS SKYCLOUD-ADMIN CORE-UYELIK-KAYIT)
 # The group path leaves (group_path_app): the app reads the group by its path, the leaf holds no role.
 PATH_LEAVES=(OPENBAO-ADMIN)
 LEADER_ROLES='["skycloud/skycloud:access"]'
@@ -265,6 +265,8 @@ make_fixture() {
     for role in skyforms:access 'skyforms:*' skyforms:form:manage skyforms:response:manage skyforms:feedback:manage; do
       kcadm create "clients/$(client_uuid "$realm" forms)/roles" -r "$realm" -s "name=$role" >/dev/null
     done
+    kcadm create clients -r "$realm" -s clientId=core -s publicClient=false >/dev/null
+    kcadm create "clients/$(client_uuid "$realm" core)/roles" -r "$realm" -s name=membership:record >/dev/null
     kcadm create clients -r "$realm" -s clientId=place -s publicClient=false >/dev/null
     for role in place:admin place:moderator; do
       kcadm create "clients/$(client_uuid "$realm" place)/roles" -r "$realm" -s "name=$role" >/dev/null
@@ -302,13 +304,13 @@ make_fixture() {
 CURRENT_STAGE='Keycloak start'
 [[ -n $IMAGE ]] || fail 'Dockerfile has no ARG KEYCLOAK_IMAGE'
 for tool in jq curl; do command -v "$tool" >/dev/null || fail "$tool is required"; done
-jq -e '.groups | length == 16' "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null \
-  || fail 'config/role-groups.json does not list the 16 role groups (ticket 05, SkyCloud and OpenBao)'
+jq -e '.groups | length == 17' "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null \
+  || fail 'config/role-groups.json does not list the 17 role groups (core, Forms, Place, SkyNotify, Cloudflare, SkyCloud and OpenBao)'
 # Static rules of the file (the script enforces them too): the team code name rule, one client a
 # leaf, no leaf name containing a team code of the club.
-jq -e '[.groups[].name] | all(test("^[A-Z][A-Z0-9-]{1,23}$")) and (unique | length == 16)' \
+jq -e '[.groups[].name] | all(test("^[A-Z][A-Z0-9-]{1,23}$")) and (unique | length == 17)' \
   "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null || fail 'a role group name breaks the team code rule'
-jq -e '[.groups[] | select(has("group_path_app") | not)] | length == 15
+jq -e '[.groups[] | select(has("group_path_app") | not)] | length == 16
   and all((.client | type) == "string" and (.roles | length) > 0)' \
   "$REPOSITORY_ROOT/config/role-groups.json" >/dev/null || fail 'a role leaf does not name exactly one client'
 jq -e '[.groups[] | select(has("group_path_app"))] | map(.name) == ["OPENBAO-ADMIN"]
@@ -406,21 +408,21 @@ expect_line "$checked" 'would map cloudflare-zero-trust/cloudflare:zero-trust:ac
 expect_line "$checked" 'would create the group path leaf /ROLLER/OPENBAO-ADMIN (openbao reads it by its path in the groups claim; no role, no member)' \
   'the group path leaf was not planned'
 reject_line "$checked" 'to /ROLLER/OPENBAO-ADMIN' 'a role was planned for the group path leaf'
-expect_line "$checked" 'check: 32 change(s) pending, 0 warning(s), 0 problem(s)' 'the dry run did not count 1 + 15 + 15 + 1 changes'
+expect_line "$checked" 'check: 34 change(s) pending, 0 warning(s), 0 problem(s)' 'the dry run did not count 1 + 16 + 16 + 1 changes'
 ! group_exists "$REALM" /ROLLER || fail 'the dry run created /ROLLER'
 [[ $(events "$REALM") == "$before" ]] || fail 'the dry run wrote something'
-printf '    --check plans /ROLLER, 15 role leaves, 15 mappings and the group path leaf and writes nothing\n'
+printf '    --check plans /ROLLER, 16 role leaves, 16 mappings and the group path leaf and writes nothing\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='role-groups: applied, then nothing more'
 applied=$(run_expecting 0 role-groups.sh "$REALM" --apply)
-expect_line "$applied" 'applied 32 change(s), 0 warning(s), 0 problem(s)' 'the apply did not make the planned changes'
+expect_line "$applied" 'applied 34 change(s), 0 warning(s), 0 problem(s)' 'the apply did not make the planned changes'
 [[ $(group_roles "$REALM" /ROLLER) == '[]' ]] || fail '/ROLLER holds a role'
 root=$(kcadm get "groups/$(group_id "$REALM" /ROLLER)" -r "$REALM")
 jq -e '.attributes.display_name_tr == ["Rol grupları"] and (.attributes.description_tr[0] | length) > 20' <<<"$root" >/dev/null \
   || fail "/ROLLER lacks its attributes: $root"
 [[ $(kcadm get "groups/$(group_id "$REALM" /ROLLER)/children" -r "$REALM" -q max=100 | jq -c '[.[].name] | sort') \
-  == "$(printf '%s\n' "${LEAVES[@]}" "${PATH_LEAVES[@]}" | jq -R . | jq -sc 'sort')" ]] || fail '/ROLLER does not hold exactly the 16 leaves'
+  == "$(printf '%s\n' "${LEAVES[@]}" "${PATH_LEAVES[@]}" | jq -R . | jq -sc 'sort')" ]] || fail '/ROLLER does not hold exactly the 17 leaves'
 while IFS=$'\t' read -r name client roles; do
   want=$(jq -nc --arg c "$client" --arg r "$roles" '[$r | split(" ")[] | $c + "/" + .] | sort')
   [[ $(group_roles "$REALM" "/ROLLER/$name") == "$want" ]] || fail "/ROLLER/$name does not hold exactly $want: $(group_roles "$REALM" "/ROLLER/$name")"
@@ -443,7 +445,7 @@ expect_line "$again" 'applied 0 change(s), 0 warning(s), 0 problem(s)' 'the seco
 expect_line "$again" '/ROLLER: unchanged' 'the second apply did not verify the root'
 expect_line "$again" '/ROLLER/OPENBAO-ADMIN: unchanged (group path leaf of openbao, no role)' 'the second apply did not verify the group path leaf'
 [[ $(events "$REALM") == "$before" ]] || fail 'the second apply wrote something'
-printf '    --apply made /ROLLER, the 15 role leaves (attributes, roles, no member) and OPENBAO-ADMIN (attributes, no role, no member); a second --apply writes nothing\n'
+printf '    --apply made /ROLLER, the 16 role leaves (attributes, roles, no member) and OPENBAO-ADMIN (attributes, no role, no member); a second --apply writes nothing\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='role-groups: a member carries the role'
@@ -453,6 +455,11 @@ kcadm update "users/$person_id/groups/$(group_id "$REALM" /ROLLER/SKYNOTIFY-ACCE
 [[ $(token_roles "$REALM" role-group-person skynotify) == '["skynotify:access"]' ]] \
   || fail "a member of /ROLLER/SKYNOTIFY-ACCESS does not carry exactly skynotify:access: $(token_roles "$REALM" role-group-person skynotify)"
 printf '    a member of /ROLLER/SKYNOTIFY-ACCESS carries skynotify:access in the token\n'
+make_person "$REALM" membership-person /ROLLER/CORE-UYELIK-KAYIT
+[[ $(token_roles "$REALM" membership-person core) == '["membership:record"]' ]] \
+  || fail "a member of /ROLLER/CORE-UYELIK-KAYIT does not carry exactly membership:record: $(token_roles "$REALM" membership-person core)"
+kcadm delete "users/$(kcadm get users -r "$REALM" -q username=membership-person -q exact=true | jq -r '.[0].id')" -r "$REALM" >/dev/null
+printf '    a member of /ROLLER/CORE-UYELIK-KAYIT carries membership:record in the token\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='role-groups: drift repaired, the rest reported and kept'
@@ -588,8 +595,9 @@ done
 expect_line "$applied" "WARNING: /ROLLER/FORMS-ALL: the role forms/skyforms:* does not exist in realm $SANDBOX; skipped (not created)" 'FORMS-ALL was not skipped'
 expect_line "$applied" "WARNING: /ROLLER/CF-ZERO-TRUST-ACCESS: the client cloudflare-zero-trust does not exist in realm $SANDBOX" 'CF was not skipped'
 expect_line "$applied" "WARNING: /ROLLER/SKYCLOUD-ADMIN: the client skycloud does not exist in realm $SANDBOX" 'SKYCLOUD-ADMIN was not skipped'
+expect_line "$applied" "WARNING: /ROLLER/CORE-UYELIK-KAYIT: the client core does not exist in realm $SANDBOX" 'CORE-UYELIK-KAYIT was not skipped'
 expect_line "$applied" 'create the group path leaf /ROLLER/OPENBAO-ADMIN (' 'the sandbox apply did not make the group path leaf'
-expect_line "$applied" 'applied 20 change(s), 6 warning(s), 0 problem(s)' 'the sandbox apply did not make the 9 role leaves and the group path leaf'
+expect_line "$applied" 'applied 20 change(s), 7 warning(s), 0 problem(s)' 'the sandbox apply did not make the 9 role leaves and the group path leaf'
 group_exists "$SANDBOX" /ROLLER/OPENBAO-ADMIN || fail 'the group path leaf was not created in the sandbox'
 [[ $(group_roles "$SANDBOX" /ROLLER/OPENBAO-ADMIN) == '[]' ]] || fail 'the sandbox group path leaf holds a role'
 ! group_exists "$SANDBOX" /ROLLER/PLACE-ADMIN || fail 'a leaf without its client was created'
@@ -597,7 +605,7 @@ group_exists "$SANDBOX" /ROLLER/OPENBAO-ADMIN || fail 'the group path leaf was n
 # is only a WARNING: not created, nothing mapped, the run goes on.
 ! group_exists "$SANDBOX" /ROLLER/FORMS-ALL || fail 'a leaf without its role was created'
 [[ $(group_roles "$SANDBOX" /ROLLER/FORMS-ACCESS) == '["forms/skyforms:access"]' ]] || fail 'the sandbox FORMS-ACCESS is wrong'
-printf '    sandbox: 9 role leaves and the group path leaf made, 6 skipped with a WARNING (exit 0)\n'
+printf '    sandbox: 9 role leaves and the group path leaf made, 7 skipped with a WARNING (exit 0)\n'
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='leader-app-roles: only the top teams Leader groups'
@@ -749,6 +757,8 @@ expect_line "$sorted" '[app-assignments] KOD|/UYELER/YK|forms|skyforms:*|evet|yo
 reject_line "$sorted" 'KOD|/ADMIN|skynotify|skynotify:mails:approve' 'ADMIN was expected to approve (YK alone does)'
 expect_line "$sorted" '[app-assignments] KOD|/ADMIN|skycloud|admin|evet|var' 'the reconciler does not expect SkyCloud'"'"'s admin on ADMIN'
 expect_line "$sorted" '[app-assignments] KOD|/UYELER/YK|skycloud|admin|evet|yok' 'the missing SkyCloud admin of YK is not reported'
+expect_line "$sorted" '[app-assignments] KOD|/ROLLER/CORE-UYELIK-KAYIT|core|membership:record|evet|var' 'the membership package is not as expected'
+reject_line "$sorted" 'KOD|/ADMIN|core|membership:record' 'ADMIN was expected to hold the membership package'"'"'s role'
 expect_line "$sorted" '[app-assignments] KOD|/ROLLER/SKYCLOUD-ADMIN|skycloud|admin|evet|var' 'the SkyCloud admin role group is not as expected'
 reject_line "$sorted" 'KOD|/ADMIN|skycloud|skycloud:access' 'ADMIN was expected to hold skycloud:access (the Leader groups do)'
 reject_line "$sorted" 'KOD|/UYELER/YK|skycloud|skycloud:access' 'YK was expected to hold skycloud:access (the Leader groups do)'
@@ -1005,6 +1015,8 @@ printf '    KEYCLOAK_RECONCILE_ONLY=role-groups, leader-app-roles and tohum-atam
 
 # ---------------------------------------------------------------------------------------------------
 CURRENT_STAGE='core-roles: SkyCloud'"'"'s admin seeded once to ADMIN and YK'
+# The client core goes: its own resource roles' seed is the integration harness's (tests/core-roles.sh).
+kcadm delete "clients/$(client_uuid "$REALM" core)" -r "$REALM" >/dev/null
 # The client skycloud is made by hand (production) and its role admin is SkyCloud's own: the step never
 # creates either, it grants the role once to ADMIN and YK (ADMIN holds it since the app-assignments
 # stage) and marks it; a sub-group of YK inherits it; skycloud:access stays off the Privileged roots.

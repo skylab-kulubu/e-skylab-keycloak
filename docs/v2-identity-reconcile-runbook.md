@@ -2014,6 +2014,28 @@ rol hiçbir kararı değiştirmez; `both` ve `roles` kiplerinde ADMIN ve YK'nın
 - İkinci koşu `group mappings of the core resource roles: unchanged (each seeded once; the SKY LAB admin
   panel owns them)` der ve 0 yazar.
 
+**Üyelik rolleri.** Yıllık üyelik için listeye iki yazma rolü eklendi; core ikisini de yönetici rolü sayar,
+DK'ya, Leader gruplarına ve servis hesaplarına verilmez (DK kayıtları `global:read` ile okur).
+
+- `membership:manage` (kaydet, iptal et, yıl ayarını yap) `ADMIN` ve `YK`'ya bir kez tohumlanır.
+- `membership:record` (kaydet, kayıtları oku; iptal yok) **hiçbir gruba tohumlanmaz**
+  (`CORE_ROLE_SEED_GROUPS`'ta boş liste): uyarıda "bekliyor" diye görünmez, işaret almaz. Tek yeri yetki
+  paketi `/ROLLER/CORE-UYELIK-KAYIT`'tır (§26). Bir Privileged kökte görünürse `app-assignments` S2-fazla der.
+
+**Yayında beklenen satırlar (üyelik rolleri; aynı yayının öbür satırlarına eklenir).** Sıra: tam
+uzlaştırma, `core-roles`, `role-groups`. Rol yokken koşan `role-groups` paketi `WARNING` ile atlar.
+
+- Tam uzlaştırmanın kuru koşusu bu iş için iki yazma tutar (iki rol) ve `client roles of core (<n> resource
+  roles): created (membership:record, membership:manage)` ile `WARNING: core roles not yet granted to the
+  Privileged groups: membership:manage (…)` basar. Uygulayan koşu iki rolü `core`'un her rolünü taşıyan
+  istemcilerin rol kapsamına da ekler: `updated (+core/membership:manage +core/membership:record)`.
+- Operatörün `core-roles` koşusu: production'da üç yazma (`/ADMIN` ve `/UYELER/YK`'ya birer eşleme, bir
+  işaret); `core role membership:manage: seeded once to /ADMIN,/UYELER/YK (granted to: /ADMIN, /UYELER/YK)`.
+  Rolleri de kendisi oluşturduğu sandbox'ta, `/UYELER/ADMIN` ile, altı yazma: 2 rol + 3 eşleme + 1 işaret.
+- Operatörün `role-groups` koşusu: iki değişiklik (`/ROLLER/CORE-UYELIK-KAYIT` açılır, `core/membership:record`
+  eşlenir). Paket üyesiz gelir.
+- Üç adımın da ikinci koşusu bu iş için 0 yazar.
+
 Davranış değişmesin diye her rol o günkü Privileged gruplara verildi: `ADMIN`, `YK`, `DK`; her biri
 `/<AD>` ve `/UYELER/<AD>` yollarından hangisi varsa (`site-editor-grants.sh` ile aynı kural).
 Keycloak'ta bir grubun rolleri alt gruplarının üyelerine de geçer; bu altı yoldan birinin alt
@@ -3662,6 +3684,7 @@ rolünü `/ROLLER` altındaki bir yaprağa üye olarak alır; yaprak tek bir ist
 | `PLACE-ADMIN`, `PLACE-MODERATOR` | `place` `place:admin`, `place:moderator` |
 | `SKYNOTIFY-ACCESS`, `SKYNOTIFY-TEMPLATES-READ`, `SKYNOTIFY-TEMPLATE-WRITE`, `SKYNOTIFY-LISTS-READ`, `SKYNOTIFY-LISTS-WRITE`, `SKYNOTIFY-MAILS-READ`, `SKYNOTIFY-MAILS-WRITE`, `SKYNOTIFY-MAILS-APPROVE` | `skynotify` `skynotify:<rol>` (her rol için bir yaprak) |
 | `CF-ZERO-TRUST-ACCESS` | `cloudflare-zero-trust` `cloudflare:zero-trust:access` |
+| `CORE-UYELIK-KAYIT` | `core` `membership:record` (yetki paketi "Üyelik kaydı": üyelik ücretini alır ve panelde işler, iptal edemez; rol başka hiçbir gruba verilmez, §19) |
 | `SKYCLOUD-ACCESS`, `SKYCLOUD-ADMIN` | `skycloud` `skycloud:access`, `admin` (SkyCloud/Nextcloud yöneticisi) |
 
 SkyCloud kullanılıyor ve kalıyor (S8'in SkyCloud kısmını değiştirir): erişim ve
@@ -3734,12 +3757,12 @@ döndürülür.
 sunucu hatası) betik `the group … could not be read in realm …; stopped` yazar ve 1 ile çıkar; hata
 "grup yok" sayılmaz.
 
-Harness `tests/role-groups.sh` (CI işi `role-groups`) tek başına çalışır: kuru koşu 31 değişiklik
-planlar (kök + 15 yaprak + 15 eşleme) ve yazmaz (admin olayı yok); `--apply` `/ROLLER`'i ve 15 yaprağı
+Harness `tests/role-groups.sh` (CI işi `role-groups`) tek başına çalışır: kuru koşu 34 değişiklik
+planlar (kök + 16 yaprak + 16 eşleme + OpenBao yaprağı) ve yazmaz (admin olayı yok); `--apply` `/ROLLER`'i ve 17 yaprağı
 kurar (öznitelikler, roller, üye yok); ikinci `--apply` hiçbir şey yazmaz; kayma onarılır, fazlası
 raporlanır ve kalır; yaprağa eklenen kişinin token'ında rol vardır; varsayılan grup, en üst ekip ve
 alt ekip adlı yaprak `PROBLEM`'dir; `/ROLLER` okuması düşerse 1 ile durur, yazmaz; sandbox'ta eksik
-istemcinin yaprakları atlanır (9 açılır, 6 atlanır); `--audit` kişi adı basmaz ve K4'te YK görev
+istemcinin yaprakları atlanır (9 rol yaprağı açılır, 7 atlanır); `--audit` kişi adı basmaz ve K4'te YK görev
 grubunu ve alt gruplu yaprağı listeler; uzlaştırıcı adımı betiği koşar.
 
 ## 27. Leader gruplarının uygulama rolleri: Forms koltuğu ve SkyCloud
@@ -3848,7 +3871,7 @@ kökünün (`/DK`, `/UYELER/DK`; hangisi varsa) doğrudan eşlemelerini okur ve 
 - **Yazma (kalkar):** core'un sözleşme tablosundaki rolleri: `event:manage`, `season:manage`,
   `ticket:manage`, `ticket:validate`, `competitor:manage`, `competition:manage`, `media:manage`,
   `media:private:read`, `certificate:manage`, `users:manage`, `groups:manage`, `github:activity:read`,
-  `news:approve`, `news:manage`, `subject-request:manage`, `workspace:manage`, `url:moderator` (core
+  `news:approve`, `news:manage`, `subject-request:manage`, `workspace:manage`, `membership:record`, `membership:manage`, `url:moderator` (core
   `docs/authz-roles.md`; `global:read` ve `url:access` hariç). `media:private:read`
   ve `github:activity:read` yalnız okur, ama DK bu okumaları `groups` kipinde kökünden, `both`/`roles`
   kipinde `global:read`'den alır; ayrı rol gerekmez, okuma kaybı yoktur. Ayrıca her istemcide

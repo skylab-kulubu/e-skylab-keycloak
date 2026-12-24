@@ -3447,6 +3447,11 @@ reconcile_scope_mappings() {
 # ADMIN and YK, never DK (it reads through global:read) and never a Leader group.
 # subject-request:manage (the record of the personal data requests the club gets) is one too: ADMIN and
 # YK. core decides its reads as writes, so DK does not read that record through global:read either.
+# The yearly club membership: membership:manage (cancel a record, set the year, and all of
+# membership:record) is a write role like the others, ADMIN and YK. membership:record (record a
+# payment, read the records) is seeded to no group: a person gets it only through the permission
+# package /ROLLER/CORE-UYELIK-KAYIT (config/role-groups.json). DK reads the records through
+# global:read. Both are for people, never for a service account.
 # DK reads and does not write (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md; core-backend #244): the write roles go
 # to ADMIN and YK only, DK gets global:read (Entra's Global Reader), audit:read (Reports Reader, with
 # ADMIN and YK) and keeps url:access (its own short links, with ADMIN and YK). The write roles DK got before this change are marked as seeded, so no run takes
@@ -3474,6 +3479,8 @@ CORE_ROLE_DEFINITIONS=(
   'news:manage|Her ekibin ve kulübün haberini yazar, arşivler, arşivden geri getirir (YK; ADR 0099)'
   'subject-request:manage|Kişisel veri başvurularının kaydını görür ve yönetir (ADMIN ve YK)'
   'workspace:manage|Her ekibin çalışma alanını yönetir: toplantı, yoklama, görev ve değerlendirme (ADMIN ve YK)'
+  'membership:record|Yıllık üyelik ücretini alır ve panelde işler, üyelik kayıtlarını okur; iptal edemez (yetki paketi)'
+  'membership:manage|Yıllık üyeliği yönetir: kaydeder, iptal eder, yıl ayarını yapar (ADMIN ve YK)'
   'url:moderator|Her kısa linki ve form bağlantısını görür ve yönetir'
   'url:access|Kısa link oluşturur, kendi linklerini görür ve yönetir'
   'global:read|Privileged okumaların hepsini yapar, hiçbir şeyi değiştirmez (DK; Entra Global Reader, grup-yonetimi 08)'
@@ -3483,11 +3490,13 @@ CORE_ROLE_DEFINITIONS=(
 # CORE_PRIVILEGED_NAMES. global:read is DK's alone (core takes it for a reader only); audit:read is
 # read by ADMIN, YK and DK (an earlier rule kept it from DK; DK now reads everything, https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md);
 # url:access is the holder's own
-# short links, an app role DK keeps (Y1).
+# short links, an app role DK keeps (Y1). An empty list: the role is created and seeded to no group
+# (it is held only through its permission package in config/role-groups.json).
 CORE_ROLE_SEED_GROUPS=(
   'global:read|DK'
   'audit:read|ADMIN YK DK'
   'url:access|ADMIN YK DK'
+  'membership:record|'
 )
 # new|old: a role that renames another one is seeded once where the old one is held, not to the
 # Privileged groups, so that the rename moves nobody's rights (core reads both names as one while
@@ -3561,6 +3570,8 @@ reconcile_core_roles() {
   seeds=$(json_tool role-attribute "$CORE_ROLE_SEED_ATTRIBUTE" <"$roles_file")
   for definition in "${CORE_ROLE_DEFINITIONS[@]}"; do
     name=${definition%%|*}
+    # Seeded to no group (a permission package's role): never waiting for the operator step.
+    [[ -n $(core_role_seed_names "$name") ]] || continue
     seed=''
     while IFS=$'\t' read -r role_name role_seed_value; do
       [[ $role_name == "$name" ]] && seed=$role_seed_value
@@ -3624,7 +3635,7 @@ reconcile_core_roles() {
 }
 
 # The Privileged group names (space separated) a core role is seeded to: its line in
-# CORE_ROLE_SEED_GROUPS, else CORE_PRIVILEGED_NAMES.
+# CORE_ROLE_SEED_GROUPS (empty: no group), else CORE_PRIVILEGED_NAMES.
 core_role_seed_names() {
   local line
   for line in "${CORE_ROLE_SEED_GROUPS[@]}"; do
@@ -4827,7 +4838,8 @@ reconcile_privileged_app_roles() {
 
 # write_privileged_expectations FILE: the code area's Privileged expectations that only this file
 # holds, for config/app-assignments.sh (KEYCLOAK_RECONCILE_ONLY=app-assignments and tohum-atamalar):
-# "privileged<TAB>NAMES<TAB>client<TAB>role" per role of CORE_ROLE_DEFINITIONS (its seed groups),
+# "privileged<TAB>NAMES<TAB>client<TAB>role" per role of CORE_ROLE_DEFINITIONS (its seed groups; a
+# role seeded to no group has no line, so on a Privileged root it is drift),
 # SKYNOTIFY_PRIVILEGED_ROLE_DEFINITIONS, FORMS_PRIVILEGED_ROLE_DEFINITIONS,
 # SKYCLOUD_PRIVILEGED_ROLE_DEFINITIONS, ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS (on this realm's
 # ADMIN_PANEL_CLIENT_ID) and SKYMAIL_PRIVILEGED_ROLE_DEFINITIONS; NAMES is the space
@@ -4837,7 +4849,9 @@ write_privileged_expectations() {
   : >"$file"
   for definition in "${CORE_ROLE_DEFINITIONS[@]}"; do
     name=${definition%%|*}
-    printf 'privileged\t%s\t%s\t%s\n' "$(core_role_seed_names "$name")" "$CORE_CLIENT_ID" "$name" >>"$file"
+    groups=$(core_role_seed_names "$name")
+    [[ -n $groups ]] || continue
+    printf 'privileged\t%s\t%s\t%s\n' "$groups" "$CORE_CLIENT_ID" "$name" >>"$file"
   done
   for definition in "${SKYNOTIFY_PRIVILEGED_ROLE_DEFINITIONS[@]}"; do
     groups=${definition#*|}

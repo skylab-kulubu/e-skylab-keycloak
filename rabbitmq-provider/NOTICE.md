@@ -77,3 +77,11 @@ request ends in a server error. The relay thread no longer ends on an `Error`
 `keycloak_to_rabbitmq_relay_running` is 1 while it runs), and a channel whose
 `confirm.select` fails is closed. The event contract (`asyncapi.json`) is
 unchanged.
+
+3.7.0 adds Keycloak's `UPDATE_CREDENTIAL` and `REMOVE_CREDENTIAL` to the
+catalog, so that core can tell a person that a password, an authenticator app
+or a passkey of theirs changed. Their body has one more field,
+`credentialType` (`password`, `otp`, `webauthn-passwordless`, `webauthn`, any
+other `other`); the credential's id, its label and the device are not sent.
+The deprecated twins (`UPDATE_PASSWORD`, `UPDATE_TOTP`, `REMOVE_TOTP`) and
+refused tries are not published.

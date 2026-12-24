@@ -1525,7 +1525,8 @@ rabbit_api() {
 #     Keycloak hands the provider the whole user with its address and names), not the author, not
 #     the IP; no Java type header. message-id and the body's id are the id Keycloak stored for the
 #     admin event.
-# The user events (REGISTER of a sign-up by e-mail code) are measured in tests/sign-up-by-email-code.sh.
+# The user events are measured elsewhere: REGISTER of a sign-up by e-mail code in
+# tests/sign-up-by-email-code.sh, the credential events in stage_rabbitmq_credential_events (spi group).
 # keycloak-to-rabbit 3.3.0 and later publish from one thread on one channel (3.6.0: the outbox relay's
 # confirm channel), so after the group's events the broker holds next to none; a provider that leaked
 # one per event would hold dozens.
@@ -1635,6 +1636,91 @@ rabbit_queue_get() {
   rabbit_api -X POST -H 'content-type: application/json' \
     -d '{"count":50,"ackmode":"ack_requeue_false","encoding":"auto"}' \
     http://localhost:15673/api/queues/%2F/keycloak-foundation-test/get
+}
+
+# The credential events (keycloak-to-rabbit 3.7.0): UPDATE_CREDENTIAL and REMOVE_CREDENTIAL, from which
+# core tells the person that a password, an authenticator app or a passkey of theirs changed. The queue
+# is opened before the stages that change credentials the way people do and read after them: Keycloak's
+# own pages (real-keycloak.spec.ts), the password reset by e-mail, the account SPI
+# (sky-account-contract.sh) and the passkey ceremony. Measured:
+#   - every UPDATE_CREDENTIAL and REMOVE_CREDENTIAL Keycloak stored meanwhile arrives exactly once,
+#     under its id, with the kind of credential, and no other one does;
+#   - the deprecated twins and the refused tries (Keycloak stored some of both) do not arrive;
+#   - a password set by the Admin API (the stages do that too) is no credential event, and no
+#     USER ACTION admin event leaves Keycloak;
+#   - the bodies hold no detail of the credential.
+CREDENTIAL_EVENTS_QUEUE=http://localhost:15673/api/queues/%2F/keycloak-credential-test
+
+# stored_user_events TYPE: the realm's stored events of one type, a JSON array.
+stored_user_events() {
+  kcadm get events -r e-skylab-test -c -q "type=$1" -q max=1000
+}
+
+rabbitmq_credential_events_open() {
+  CURRENT_STAGE='RabbitMQ provider: credential events, queue'
+  local key
+  # The rows of the earlier stages found no queue and wait in the outbox; they would arrive here.
+  "${COMPOSE[@]}" exec -T postgres psql -U keycloak -d keycloak -qtAc 'DELETE FROM sky_event_outbox' >/dev/null \
+    || fail 'the events of the earlier stages could not be cleared from the outbox'
+  CREDENTIAL_EVENTS_BEFORE=$({ stored_user_events UPDATE_CREDENTIAL; stored_user_events REMOVE_CREDENTIAL; } | jq -sc 'add | map(.id)')
+  rabbit_api -X PUT -H 'content-type: application/json' -d '{"durable":true,"auto_delete":false,"arguments":{}}' \
+    "$CREDENTIAL_EVENTS_QUEUE" >/dev/null
+  for key in 'KK.EVENT.CLIENT.e-skylab-test.#' 'KK.EVENT.ADMIN.e-skylab-test.SUCCESS.USER.ACTION'; do
+    rabbit_api -X POST -H 'content-type: application/json' \
+      -d "$(jq -cn --arg key "$key" '{routing_key: $key, arguments: {}}')" \
+      http://localhost:15673/api/bindings/%2F/e/keycloak.events/q/keycloak-credential-test >/dev/null
+  done
+}
+
+stage_rabbitmq_credential_events() {
+  CURRENT_STAGE='RabbitMQ provider: credential events'
+  local attempt waiting stored messages value
+  for attempt in $(seq 1 60); do
+    waiting=$("${COMPOSE[@]}" exec -T postgres psql -U keycloak -d keycloak -tAc \
+      "SELECT COUNT(*) FROM sky_event_outbox WHERE routing_key LIKE 'KK.EVENT.CLIENT.%'" | tr -d '[:space:]')
+    [[ $waiting == 0 ]] && break
+    sleep 1
+  done
+  [[ $waiting == 0 ]] || fail "$waiting user events still wait in the outbox"
+  stored=$({ stored_user_events UPDATE_CREDENTIAL; stored_user_events REMOVE_CREDENTIAL; } \
+    | jq -sc --argjson before "$CREDENTIAL_EVENTS_BEFORE" '[add[] | select(.id as $id | $before | index($id) | not)
+        | {id, type, userId, clientId, credentialType: .details.credential_type}] | sort_by(.id)')
+  messages=$(rabbit_api -X POST -H 'content-type: application/json' \
+    -d '{"count":2000,"ackmode":"ack_requeue_false","encoding":"auto"}' "$CREDENTIAL_EVENTS_QUEUE/get")
+  rabbit_api -X DELETE "$CREDENTIAL_EVENTS_QUEUE" >/dev/null
+
+  # The stages did change credentials of every kind, on Keycloak's pages and through the account SPI.
+  json_assert "$stored" '[.[] | .type + " " + (.credentialType // "-")] | unique
+      | contains(["REMOVE_CREDENTIAL otp", "REMOVE_CREDENTIAL webauthn-passwordless", "UPDATE_CREDENTIAL otp",
+          "UPDATE_CREDENTIAL password", "UPDATE_CREDENTIAL webauthn-passwordless"])' \
+    "the stages did not make every kind of credential event: $(jq -c 'group_by([.type, .credentialType]) | map([.[0].type, .[0].credentialType, length])' <<<"$stored")"
+  json_assert "$(stored_user_events UPDATE_PASSWORD)" 'length > 0' 'Keycloak stored no deprecated twin to tell apart'
+  json_assert "$(stored_user_events UPDATE_CREDENTIAL_ERROR)" 'length > 0' 'Keycloak stored no refused try to tell apart'
+
+  json_assert "$messages" '[.[] | select(.routing_key | test("\\.(UPDATE|REMOVE)_CREDENTIAL$")) | .payload | fromjson
+      | {id, type, userId, clientId, credentialType}] | sort_by(.id) == $stored' \
+    "the credential events on the broker are not the stored ones, once each: $(jq -c '[.[].routing_key] | group_by(.) | map([.[0], length])' <<<"$messages") for $(jq length <<<"$stored") stored" \
+    --argjson stored "$stored"
+  json_assert "$messages" 'all(.[]; .routing_key | test("^KK\\.EVENT\\.CLIENT\\.e-skylab-test\\.SUCCESS\\.[^.]+\\.(REGISTER|UPDATE_EMAIL|UPDATE_PROFILE|DELETE_ACCOUNT|UPDATE_CREDENTIAL|REMOVE_CREDENTIAL)$"))' \
+    "a deprecated twin, a refused try or an admin's password reset reached the broker: $(jq -c '[.[].routing_key] | unique' <<<"$messages")"
+  json_assert "$messages" '[.[] | select(.routing_key | endswith("_CREDENTIAL"))] | all(.[];
+      . as $m | ($m.payload | fromjson) as $b | $m.properties.headers as $h
+      | ($b | keys) == ["clientId", "credentialType", "id", "realmId", "time", "type", "userId"]
+      and $m.properties.message_id == $b.id and $h.cloudEvents_id == $b.id
+      and $h.cloudEvents_type == ("com.yildizskylab.keycloak." + ($b.type | ascii_downcase))
+      and $h.cloudEvents_subject == ("users/" + $b.userId)
+      and $h.cloudEvents_dataschema == "tag:yildizskylab.com,2026:schema:keycloak.user-event:1")' \
+    'a credential event is not the body of the contract with its CloudEvents headers'
+  json_assert "$messages" '[.[] | select(.routing_key | endswith("_CREDENTIAL") | not) | .payload | fromjson | has("credentialType")] | any | not' \
+    'another user event carries credentialType'
+  # The label the account contract gives its authenticator app, an address and the callers' IPs.
+  for value in Telefon example.invalid '"172.' 127.0.0.1 credential_id aaguid; do
+    if jq -r '.[] | .payload, (.properties.headers | tostring)' <<<"$messages" | grep -Fq -- "$value"; then
+      fail "a user event on the broker carries '$value'"
+    fi
+  done
+  printf '    credential events: %s, each once under its id; no twin, refused try or admin reset\n' \
+    "$(jq -r 'group_by([.type, .credentialType]) | map("\(length) \(.[0].type) \(.[0].credentialType)") | join(", ")' <<<"$stored")"
 }
 
 # RabbitMQ events ticket 05 (aday 2): of the group admin events only GROUP DELETE leaves Keycloak.
@@ -2516,7 +2602,7 @@ skyapp_scope_count=$(kcadm get client-scopes -r e-skylab-test -c \
 [[ $skyapp_scope_count == 1 ]] || fail "skyapp audience scope is missing or duplicated"
 
 built_in_scope_after=$(kcadm get client-scopes -r e-skylab-test -c \
-  | jq -c '[.[] | select(.name != "account-center-account-api" and .name != "account-center-core-claims" and .name != "skyapp-account-center-audience" and .name != "skyforms-forms-audience" and .name != "skyforms-groups" and .name != "skyforms-core-audience" and .name != "skyapp-core-audience" and .name != "frontend-main-core-audience" and .name != "frontend-arge-core-audience" and .name != "skycms-audience" and .name != "skynotify-api-audience" and .name != "skynotify-core-audience" and .name != "skymail-api-audience" and .name != "skymail-core-audience" and .name != "admin-panel-api-audience" and .name != "api-docs-api-audience" and .name != "api-docs-groups") | {id, name}] | sort_by(.id)')
+  | jq -c '[.[] | select(.name != "account-center-account-api" and .name != "account-center-core-claims" and .name != "skyapp-account-center-audience" and .name != "skyforms-forms-audience" and .name != "skyforms-groups" and .name != "skyforms-core-audience" and .name != "skyapp-core-audience" and .name != "frontend-main-core-audience" and .name != "frontend-arge-core-audience" and .name != "skycms-audience" and .name != "skynotify-api-audience" and .name != "skynotify-core-audience" and .name != "skymail-api-audience" and .name != "skymail-core-audience" and .name != "admin-panel-api-audience" and .name != "admin-panel-skynotify-audience" and .name != "admin-panel-skynotify-roles" and .name != "api-docs-api-audience" and .name != "api-docs-groups") | {id, name}] | sort_by(.id)')
 [[ $built_in_scope_after == "$built_in_scope_snapshot" ]] \
   || fail "a built-in client scope id or name was mutated"
 
@@ -3039,6 +3125,9 @@ stage_v2_assert_claim_surfaces "$access_token" "$id_token_payload" "$client_secr
 stage_v2_admin_rest_is_not_reachable_with_account_center_tokens "$client_secret"
 stage_v2_assert_ytu_claims "$client_secret"
 
+# From here to stage_rabbitmq_credential_events, every credential change is counted.
+rabbitmq_credential_events_open
+
 CURRENT_STAGE='real Chromium login and AIA contracts'
 real_browser_config="$TEST_STATE_DIR/real-keycloak-browser.json"
 jq -n \
@@ -3243,5 +3332,7 @@ kcadm update realms/e-skylab-test \
 json_assert "$(curl --fail --silent --show-error http://localhost:18080/realms/e-skylab-test/.well-known/openid-configuration)" \
   '.issuer == "http://localhost:18080/realms/e-skylab-test"' \
   'restoring the realm frontend URL did not bring Keycloak back to http://localhost:18080'
+
+stage_rabbitmq_credential_events
 
 finish_group

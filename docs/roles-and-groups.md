@@ -22,6 +22,13 @@ Haber rolleri `news:approve` (haber onayı: onaylar, geri gönderir, reddeder, y
 çıkarır) ve `news:manage` (her ekibin ve kulübün haberini yazar, arşivler, geri getirir) aynı listede
 yazma rolleridir: yalnız `ADMIN` ve `YK`'ya bir kez tohumlanır; DK'ya ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md)) ve Leader gruplarına
 verilmez (liderin haber hakkı core'un liderlik cevabından gelir; [ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md), runbook §19).
+`workspace:manage` (her ekibin çalışma alanını yönetir: toplantı, yoklama, görev, değerlendirme;
+[ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)) aynı listede yazma rolüdür:
+yalnız `ADMIN` ve `YK`'ya bir kez tohumlanır. DK çalışma alanlarını `global:read` ile okur, bu rolü almaz;
+Leader gruplarına da verilmez (lider kendi ekibini core'un liderlik cevabıyla yönetir; runbook §19).
+`subject-request:manage` (kişisel veri başvurularının kaydını görür ve yönetir) da öyle: yalnız `ADMIN` ve
+`YK`'ya bir kez tohumlanır. core bu kaydın okunmasını da yazma sayar; bu yüzden DK onu `global:read` ile de
+okumaz ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md), runbook §19).
 
 ## Haber yayıncısı `core-news-publisher`
 

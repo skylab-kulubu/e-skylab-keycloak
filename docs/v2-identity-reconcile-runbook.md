@@ -308,6 +308,20 @@ zaman damgası reddedilir, öznitelik yoksa (geçiş bu sürümden önce yapılm
 sayılır (`passkeysDeleteFailed`), özet yine basılır ve betik sonda sıfır dışı
 çıkar; yeniden `--apply` yalnız kalanları siler.
 
+Silmeden önce core-backend'de hesap güvenliği bildirimleri kapatılır. core,
+Keycloak'ın yönetici olaylarını okur ve bir yönetici birinin passkey'ini
+silince o kişiye haber verir; kapatılmazsa silinen her passkey için sahibine
+ayrı bir bildirim gider, üst sınır yoktur. `SECURITY_NOTIFICATION=off` yapılır,
+`KEYCLOAK_CONSOLE_AUDIT` açık kalır: o da kapatılırsa ya da yalnız o
+kapatılırsa core son 24 saatin olaylarını sonradan okuyup haber verir. Betik
+core'un ayarını göremez; `--apply` yalnız bildirimlerin kapatıldığını bildiren
+`--notices-off` ile birlikte siler, tek başına reddedilir. Betik bittikten sonra
+core'un okuma aralığı kadar, en az iki dakika beklenir, sonra bildirimler
+yeniden açılır. Aralık core-backend'in `KEYCLOAK_CONSOLE_AUDIT_INTERVAL`
+ayarıdır (yazılı değilse 1 dakika, en çok 10 dakika). core silmeleri bildirim
+kapalıyken okumadan açılırsa her silme yine tek tek bildirilir. Arada yapılan
+hesap değişiklikleri sonradan bildirilmez.
+
 Uzlaştırıcı istemcisinin kullanıcı yetkisi yoktur; betik geçici bir yönetici
 hesabıyla (bootstrap adımındaki gibi, `KEYCLOAK_ADMIN_REALM=master`) çalışır.
 Parola kcadm'ın kendi terminalinde sorulur; `KEYCLOAK_CLEANUP_ADMIN_PASSWORD`
@@ -323,14 +337,16 @@ docker compose -f docker-compose.yml run --rm --no-deps -it \
   --entrypoint /opt/keycloak/config/cleanup-legacy-passkeys.sh \
   keycloak-config
 
-# 3) Uygulama: passkeysDeleted sayısı kuru koşudaki passkeysBeforeCutover ile aynı, passkeysDeleteFailed=0 olmalıdır
+# 3) core-backend'de SECURITY_NOTIFICATION=off (KEYCLOAK_CONSOLE_AUDIT açık kalır), yeni ayarla çalıştığını görün
+# 4) Uygulama: passkeysDeleted sayısı kuru koşudaki passkeysBeforeCutover ile aynı, passkeysDeleteFailed=0 olmalıdır
 docker compose -f docker-compose.yml run --rm --no-deps -it \
   -e KEYCLOAK_ADMIN_REALM=master \
   -e KEYCLOAK_CLEANUP_ADMIN_USERNAME=<geçici-yönetici> \
   --entrypoint /opt/keycloak/config/cleanup-legacy-passkeys.sh \
-  keycloak-config --apply
+  keycloak-config --apply --notices-off
 
-# 4) Geçici yöneticiyi kaldırın (bootstrap runbook'undaki gibi)
+# 5) KEYCLOAK_CONSOLE_AUDIT_INTERVAL kadar (en az iki dakika) bekleyip SECURITY_NOTIFICATION=on
+# 6) Geçici yöneticiyi kaldırın (bootstrap runbook'undaki gibi)
 ```
 
 Çıktı satırları: `realm=… relyingPartyId=… cutover=… cutoverSource=…

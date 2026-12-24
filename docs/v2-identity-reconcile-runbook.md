@@ -315,9 +315,12 @@ ayrı bir bildirim gider, üst sınır yoktur. `SECURITY_NOTIFICATION=off` yapı
 `KEYCLOAK_CONSOLE_AUDIT` açık kalır: o da kapatılırsa ya da yalnız o
 kapatılırsa core son 24 saatin olaylarını sonradan okuyup haber verir. Betik
 core'un ayarını göremez; `--apply` yalnız bildirimlerin kapatıldığını bildiren
-`--notices-off` ile birlikte siler, tek başına reddedilir. Betik bittikten en
-az iki dakika sonra bildirimler yeniden açılır; arada yapılan hesap
-değişiklikleri sonradan bildirilmez.
+`--notices-off` ile birlikte siler, tek başına reddedilir. Betik bittikten sonra
+core'un okuma aralığı kadar, en az iki dakika beklenir, sonra bildirimler
+yeniden açılır. Aralık core-backend'in `KEYCLOAK_CONSOLE_AUDIT_INTERVAL`
+ayarıdır (yazılı değilse 1 dakika, en çok 10 dakika). core silmeleri bildirim
+kapalıyken okumadan açılırsa her silme yine tek tek bildirilir. Arada yapılan
+hesap değişiklikleri sonradan bildirilmez.
 
 Uzlaştırıcı istemcisinin kullanıcı yetkisi yoktur; betik geçici bir yönetici
 hesabıyla (bootstrap adımındaki gibi, `KEYCLOAK_ADMIN_REALM=master`) çalışır.
@@ -342,7 +345,7 @@ docker compose -f docker-compose.yml run --rm --no-deps -it \
   --entrypoint /opt/keycloak/config/cleanup-legacy-passkeys.sh \
   keycloak-config --apply --notices-off
 
-# 5) En az iki dakika bekleyip SECURITY_NOTIFICATION=on
+# 5) KEYCLOAK_CONSOLE_AUDIT_INTERVAL kadar (en az iki dakika) bekleyip SECURITY_NOTIFICATION=on
 # 6) Geçici yöneticiyi kaldırın (bootstrap runbook'undaki gibi)
 ```
 

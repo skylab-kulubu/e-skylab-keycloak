@@ -21,9 +21,11 @@
 #      24 hours of events later and tells them then.
 #   2. Run this script with --apply --notices-off. The flag states that step 1 is done; the
 #      script cannot see core's settings, and without the flag it refuses to delete.
-#   3. Wait at least two minutes after it ends, so the console audit reads the deletions while
-#      the notices are off, then turn SECURITY_NOTIFICATION on again. Account changes made in
-#      between are not told later.
+#   3. Wait one console audit interval after it ends, and never less than two minutes, so the
+#      audit reads the deletions while the notices are off; then turn SECURITY_NOTIFICATION on
+#      again. The interval is KEYCLOAK_CONSOLE_AUDIT_INTERVAL on core-backend (1m when unset, at
+#      most 10m). Turned on before the audit has read them, every deletion is told after all.
+#      Account changes made in between are not told later.
 #
 # Environment:
 #   KEYCLOAK_ADMIN_URL               Keycloak base URL (default http://keycloak:8080)
@@ -258,7 +260,7 @@ printf 'usersScanned=%s usersWithPasskeys=%s usersWithLegacyPasskeys=%s usersLef
 printf 'passkeysTotal=%s passkeysBeforeCutover=%s passkeysDeleted=%s passkeysDeleteFailed=%s\n' \
   "$passkeys_total" "$passkeys_legacy" "$passkeys_deleted" "$passkeys_delete_failed"
 if [[ $MODE == apply ]]; then
-  printf 'Keep SECURITY_NOTIFICATION off on core-backend for at least two more minutes, then turn it on again.\n'
+  printf 'Keep SECURITY_NOTIFICATION off on core-backend for one more console audit interval (KEYCLOAK_CONSOLE_AUDIT_INTERVAL there, 1m when unset) and at least two minutes, then turn it on again.\n'
 fi
 if [[ $MODE == dry-run ]]; then
   printf 'Dry run: nothing was deleted. Re-run with --apply --notices-off after the database backup and restore test, with SECURITY_NOTIFICATION off on core-backend.\n'

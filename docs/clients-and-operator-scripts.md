@@ -147,7 +147,11 @@ profil claim'leri aynen kalır, yeni claim eklenmez, token panelin token'ından 
 sözleşme ve core, forms-backend ve inscribed'ın token'dan okuduğu claim'ler
 `tests/admin-panel-exchanged-token.jq`'dadır (runbook §16). Sıra canlı paneli bozmaz: önce audience ve
 API rolleri, en son tam kapsamın kapanması. `core` ya da `forms`'ta uzlaştırıcı dışında
-oluşturulan bir rol panelin token'ına bir sonraki koşuda girer. Adım en son koşar. İstemci yoksa
+oluşturulan bir rol panelin token'ına bir sonraki koşuda girer. SkyNotify'ın token'ı aynı exchange'ten,
+ama ancak istek onun için ayrılmış iki isteğe bağlı kapsamı adlandırırsa çıkar
+(`admin-panel-skynotify-audience`, `admin-panel-skynotify-roles`): `aud` yalnız `skynotify` olur,
+`resource_access` yalnız kişinin kendi SkyNotify rollerini taşır; panelin kendi token'ı değişmez ve
+büyümez (runbook §16, "SkyNotify için token"). Adım en son koşar. İstemci yoksa
 uyarıyla atlanır; public ise koşu ona hiçbir şey yazmadan hata verir (gizliye çevirmek panelin
 secret'la girmesini gerektirir; o panelin işidir). Sandbox realm'inde uzlaştırıcı kimliği yoktur: operatör aynı adımı
 kendi kcadm oturumuyla tek başına koşar (`KEYCLOAK_RECONCILE_KCADM_CONFIG` +
@@ -211,7 +215,9 @@ uzlaştırıcının daralttığı panel token'ıdır: `fullScopeAllowed=false`, 
 uzlaştırıcınındır, burada yazılmaz, yoksa koşu hiçbir şey yazmadan durur); `superadmin`'in rollerini
 düz `roles` claim'ine yazan `inscribed-roles` mapper'ı; tam yollu `groups` bir varsayılan kapsamdan
 gelmiyorsa `groups` mapper'ı. `superadmin` yalnız okunur. İki fark istemci adından gelir: `azp`
-`admin-local`'dır ve kişi panelin bir rolünü taşıyorsa `aud`'da `superadmin` de bulunur.
+`admin-local`'dır ve kişi panelin bir rolünü taşıyorsa `aud`'da `superadmin` de bulunur. `superadmin`'in
+SkyNotify için iki isteğe bağlı kapsamı da betiğin bir sonraki koşusunda kopyalanır; giriş onları
+istemediği için token değişmez.
 `superadmin`'de bunların dışında kalan bir mapper NOTE olarak bildirilir, kopyalanmaz. Public
 istemci Standard Token Exchange yapamaz: panelin sunucusu token değiştirdiğinde (BFF) istemci
 gizliye döner ve secret geliştiriciye şifreli ulaştırılır. `e-skylab`'ı adıyla, `e-skylab-sandbox`

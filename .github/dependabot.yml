@@ -43,11 +43,19 @@ updates:
           - "major"
     commit-message:
       prefix: "ci"
-  # The Maven base image in the Dockerfile, weekly; major updates in their own grouped pull request.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
+    # Dependabot reads 3.9.16-eclipse-temurin-21 as 3.9.16.21. Allow only 3.9.x on JDK 21.
+    ignore:
+      - dependency-name: "maven"
+        versions:
+          - "> 3.9.16.21, < 3.9.17.21"
+          - "> 3.9.17.21, < 3.9.18.21"
+          - "> 3.9.18.21, < 3.9.19.21"
+          - "> 3.9.19.21, < 3.9.20.21"
+          - "> 3.9.20.21"
     groups:
       docker-images:
         patterns:

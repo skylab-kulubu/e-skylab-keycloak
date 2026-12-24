@@ -44,6 +44,8 @@ class AsyncApiContractTest {
     private static final Path DOCUMENT = Path.of("asyncapi.json");
     private static final String ADDRESS = "ayse.yilmaz@example.invalid";
     private static final String IP = "192.0.2.10";
+    private static final String CREDENTIAL_ID = "credential-uuid";
+    private static final String DEVICE = "Ayşe'nin telefonu";
 
     private record Published(String routingKey, AMQP.BasicProperties properties, String body) {
     }
@@ -81,7 +83,10 @@ class AsyncApiContractTest {
             assertEquals(null, message.properties().getContentEncoding(), label);
             assertEquals(example.headers().get("cloudEvents_id"), message.properties().getMessageId(), label);
             assertEquals(2, message.properties().getDeliveryMode(), label);
-            assertFalse(message.body().contains(ADDRESS) || message.body().contains(IP), label + ": personal data");
+            String sent = message.body() + message.properties().getHeaders();
+            for (String personal : List.of(ADDRESS, IP, "ayse.yilmaz", CREDENTIAL_ID, DEVICE, "recovery-authn-codes")) {
+                assertFalse(sent.contains(personal), label + ": " + personal);
+            }
         }
     }
 
@@ -145,7 +150,16 @@ class AsyncApiContractTest {
         event.setTime(((Number) data.get("time")).longValue());
         event.setSessionId("session-uuid");
         event.setIpAddress(IP);
-        event.setDetails(Map.of("username", "ayse.yilmaz", "email", ADDRESS));
+        Map<String, String> details = new HashMap<>(Map.of("username", "ayse.yilmaz", "email", ADDRESS));
+        if (data.get("credentialType") instanceof String credentialType) {
+            // "other" stands for any type outside the list: here Keycloak's recovery codes.
+            details.put("credential_type", "other".equals(credentialType) ? "recovery-authn-codes" : credentialType);
+            details.put("credential_id", CREDENTIAL_ID);
+            details.put("selected_credential_id", CREDENTIAL_ID);
+            details.put("credential_user_label", DEVICE);
+            details.put("public_key_credential_label", DEVICE);
+        }
+        event.setDetails(details);
         return event;
     }
 

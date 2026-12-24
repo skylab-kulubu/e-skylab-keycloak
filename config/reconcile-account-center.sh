@@ -315,6 +315,10 @@ ADMIN_PANEL_SCOPE_NAME=admin-panel-api-audience
 ADMIN_PANEL_CLIENT_SESSION_MAX_LIFESPAN=43200
 # The API clients whose every role the panel's token may carry (skycms reads the panel's own roles).
 ADMIN_PANEL_API_CLIENTS=(core forms)
+# Optional client scopes of the panel, for the panel server's token exchange to SkyNotify only (see
+# reconcile_admin_panel_skynotify_scopes): the audience, and the person's SkyNotify roles.
+ADMIN_PANEL_SKYNOTIFY_AUDIENCE_SCOPE_NAME=admin-panel-skynotify-audience
+ADMIN_PANEL_SKYNOTIFY_ROLES_SCOPE_NAME=admin-panel-skynotify-roles
 # An operator runs one step with a kcadm session they logged in themselves (the sandbox realm has no
 # reconciler identity): KEYCLOAK_RECONCILE_KCADM_CONFIG names that session's kcadm config file, which
 # is never deleted here, and KEYCLOAK_RECONCILE_ONLY the step. The whole reconciliation still runs
@@ -2697,11 +2701,12 @@ ensure_protocol_mappers() {
   log "protocol mappers of scope $scope_id: updated (${changed# })"
 }
 
-# Ensures one source-controlled client scope: attributes, allowlisted mappers, nothing else.
+# Ensures one source-controlled client scope: attributes, allowlisted mappers, nothing else. Without a
+# mappers file the scope carries no mapper at all (it only opens roles, reconcile_scope_mappings).
 # Leaves the scope id in ENSURED_SCOPE_ID (stdout carries the log lines).
 ensure_client_scope() {
   local scope_name=$1
-  local mappers_file=$2
+  local mappers_file=${2:-}
   local scope_id desired_file="$WORK_DIR/scope-$scope_name.json" allowed_names
   printf '{"name":"%s","protocol":"openid-connect","attributes":{"include.in.token.scope":"false","display.on.consent.screen":"false"}}\n' \
     "$scope_name" >"$desired_file"
@@ -2712,6 +2717,11 @@ ensure_client_scope() {
   fi
   apply_fields_if_changed "client scope $scope_name" "$desired_file" \
     "client-scopes/$scope_id" -r "$TARGET_REALM"
+  ENSURED_SCOPE_ID=$scope_id
+  if [[ -z $mappers_file ]]; then
+    prune_protocol_mappers "$scope_id"
+    return 0
+  fi
   allowed_names=$(json_tool names <"$mappers_file")
   [[ -n $allowed_names ]] || {
     printf 'No protocol mappers are declared in %s\n' "$mappers_file" >&2
@@ -2720,7 +2730,6 @@ ensure_client_scope() {
   # shellcheck disable=SC2086
   prune_protocol_mappers "$scope_id" $allowed_names
   ensure_protocol_mappers "$scope_id" "$mappers_file"
-  ENSURED_SCOPE_ID=$scope_id
 }
 
 ensure_default_client_scope() {
@@ -2916,7 +2925,8 @@ reconcile_skyapp_audience() {
   # same scope the SkyNotify UI's does (skynotify-api-audience: one Audience mapper, access token and
   # introspection only), kept among sky-app's default scopes. The scope is shared by skynotify and
   # skyapp from here on: a mapper added to config/skynotify-api-audience-mappers.json reaches sky-app's
-  # token too, so that file must stay the skynotify audience alone.
+  # token too, so that file must stay the skynotify audience alone. The admin panel's
+  # admin-panel-skynotify-audience scope takes its mapper from the same file.
   ensure_default_audience_scope "$SKYAPP_CLIENT_ID" "$skyapp_client_uuid" "$SKYNOTIFY_SCOPE_NAME" \
     "$CONFIG_DIR/skynotify-api-audience-mappers.json"
   # core: sky-app's own scope (SKYAPP_CORE_SCOPE_NAME), one Audience mapper, access token and
@@ -2967,6 +2977,34 @@ ensure_default_audience_scope() {
     log "client $client_id: detached optional scope $scope_name (it must be a default scope)"
   fi
   ensure_default_client_scope "$client_uuid" "$scope_uuid" "$scope_name"
+}
+
+# ensure_optional_client_scope CLIENT UUID SCOPE_UUID SCOPE: the scope among the client's optional
+# scopes only, so that a token carries it only when the request names it (scope=...).
+ensure_optional_client_scope() {
+  local client_id=$1 client_uuid=$2 scope_uuid=$3 scope_name=$4 linked
+  linked=$(kcadm get "clients/$client_uuid/default-client-scopes" \
+    -r "$TARGET_REALM" \
+    --fields id,name \
+    --format csv \
+    --noquotes)
+  if grep -Eq "^$scope_uuid," <<<"$linked"; then
+    kcadm delete "clients/$client_uuid/default-client-scopes/$scope_uuid" \
+      -r "$TARGET_REALM" >/dev/null
+    log "client $client_id: detached default scope $scope_name (it must be an optional scope)"
+  fi
+  linked=$(kcadm get "clients/$client_uuid/optional-client-scopes" \
+    -r "$TARGET_REALM" \
+    --fields id,name \
+    --format csv \
+    --noquotes)
+  if ! grep -Eq "^$scope_uuid," <<<"$linked"; then
+    kcadm update "clients/$client_uuid/optional-client-scopes/$scope_uuid" \
+      -r "$TARGET_REALM" \
+      -n \
+      -b '{}' >/dev/null
+    log "client $client_id: attached optional scope $scope_name"
+  fi
 }
 
 # Login clients narrowed to the APIs their app calls, so a token holds only what the app needs
@@ -3212,7 +3250,7 @@ remove_groups_claim() {
 # is not refused (the reason of reconcile_login_client_audience). realm_access disappears; groups and
 # the client's own mappers stay. Standard Token Exchange is on, so the panel's server can trade its
 # token for a token of one of the three APIs (Keycloak lets a confidential client exchange a token
-# issued to itself). The order keeps the live panel working during the run: audiences and API roles
+# issued to itself), or of SkyNotify (reconcile_admin_panel_skynotify_scopes). The order keeps the live panel working during the run: audiences and API roles
 # first, full scope off last. A role made on core or forms outside the reconciler reaches the panel's
 # token with the next run.
 #
@@ -3255,10 +3293,48 @@ reconcile_admin_panel_client() {
   ensure_default_audience_scope "$ADMIN_PANEL_CLIENT_ID" "$client_uuid" "$ADMIN_PANEL_SCOPE_NAME" \
     "$CONFIG_DIR/admin-panel-api-audience-mappers.json"
   reconcile_role_scope "$ADMIN_PANEL_CLIENT_ID" "$client_uuid" "${ADMIN_PANEL_API_CLIENTS[@]}"
+  reconcile_admin_panel_skynotify_scopes "$client_uuid"
   printf '{"fullScopeAllowed":false,"attributes":{"standard.token.exchange.enabled":"true","client.session.max.lifespan":"%s"}}\n' \
     "$ADMIN_PANEL_CLIENT_SESSION_MAX_LIFESPAN" >"$desired_file"
   apply_fields_if_changed "client $ADMIN_PANEL_CLIENT_ID (no full scope, standard token exchange)" \
     "$desired_file" "clients/$client_uuid" -r "$TARGET_REALM"
+}
+
+# The panel's token for SkyNotify, whose admin screens the panel shows: the panel's server exchanges the
+# person's panel token with audience=skynotify and
+#   scope=openid profile email admin-panel-skynotify-audience admin-panel-skynotify-roles
+# Standard Token Exchange cuts aud and resource_access to the audience asked for, but it builds the new
+# token from the client's default scopes and the optional scopes the request names, so an optional scope
+# can add an API that the panel's own token does not carry. Both scopes are optional on the panel's
+# client: the panel's login asks for neither, so its own token (and the core, forms and skycms ones
+# made from it) stays as it is and does not grow with SkyNotify's roles. In production no other client
+# has them; in the sandbox realm admin-local, a copy of the panel's client, has them too. Keycloak
+# gives a role only to a person who holds it, so the scopes grant nothing.
+#   - admin-panel-skynotify-audience: aud skynotify (the same mapper as the SkyNotify UI's scope).
+#     It has no role mapping on purpose: Keycloak drops a scope with role mappings for a person who
+#     holds none of them, and a Leader without a SkyNotify role still calls SkyNotify's Team mail
+#     routes, which ask for aud skynotify (SkyNotify asks core whether they lead a Team).
+#   - admin-panel-skynotify-roles: every role of skynotify in its role scope, no mapper; the default
+#     scope roles writes them into resource_access. Left out for a person without a SkyNotify role.
+# A role made on skynotify outside the reconciler reaches the exchanged token with the next run.
+reconcile_admin_panel_skynotify_scopes() {
+  local client_uuid=$1 skynotify_uuid
+  if ! skynotify_uuid=$(optional_lookup client_id_by_client_id "$SKYNOTIFY_CLIENT_ID"); then
+    return 2
+  fi
+  if [[ -z $skynotify_uuid ]]; then
+    warn "client $SKYNOTIFY_CLIENT_ID does not exist in realm $TARGET_REALM; skipped the SkyNotify scopes of $ADMIN_PANEL_CLIENT_ID"
+    return 0
+  fi
+  ensure_client_scope "$ADMIN_PANEL_SKYNOTIFY_AUDIENCE_SCOPE_NAME" "$CONFIG_DIR/skynotify-api-audience-mappers.json"
+  reconcile_scope_mappings "$ADMIN_PANEL_SKYNOTIFY_AUDIENCE_SCOPE_NAME" "client-scopes/$ENSURED_SCOPE_ID" none
+  ensure_optional_client_scope "$ADMIN_PANEL_CLIENT_ID" "$client_uuid" "$ENSURED_SCOPE_ID" \
+    "$ADMIN_PANEL_SKYNOTIFY_AUDIENCE_SCOPE_NAME"
+  ensure_client_scope "$ADMIN_PANEL_SKYNOTIFY_ROLES_SCOPE_NAME"
+  reconcile_scope_mappings "$ADMIN_PANEL_SKYNOTIFY_ROLES_SCOPE_NAME" "client-scopes/$ENSURED_SCOPE_ID" none \
+    "$SKYNOTIFY_CLIENT_ID"
+  ensure_optional_client_scope "$ADMIN_PANEL_CLIENT_ID" "$client_uuid" "$ENSURED_SCOPE_ID" \
+    "$ADMIN_PANEL_SKYNOTIFY_ROLES_SCOPE_NAME"
 }
 
 # {"id":…,"name":…} of one role; role names are free text (a quote or backslash stays JSON).
@@ -3275,23 +3351,32 @@ role_reference() {
 reconcile_role_scope() {
   local client_id=$1 client_uuid=$2
   shift 2
+  reconcile_scope_mappings "$client_id" "clients/$client_uuid" 'none: only its own roles' "$@"
+}
+
+# reconcile_scope_mappings NAME PATH NONE API...: the role scope mappings of the client or client scope
+# NAME at PATH (clients/<uuid>, client-scopes/<uuid>) are exactly every role of the API clients; NONE
+# is what the log says when no API is given.
+reconcile_scope_mappings() {
+  local owner_name=$1 owner_path=$2 none=$3
+  shift 3
   local apis=("$@")
   local live_file mapped api api_uuid roles_csv role_id role_name body owner owner_uuid is_api
   local changed='' label
   if [[ ${#apis[@]} -gt 0 ]]; then
-    label="role scope mappings of $client_id (every role of $(printf '%s, ' "${apis[@]}" | sed 's/, $//'))"
+    label="role scope mappings of $owner_name (every role of $(printf '%s, ' "${apis[@]}" | sed 's/, $//'))"
   else
-    label="role scope mappings of $client_id (none: only its own roles)"
+    label="role scope mappings of $owner_name ($none)"
   fi
   live_file=$(mktemp "$WORK_DIR/role-scope.XXXXXX")
-  kcadm_json "clients/$client_uuid/scope-mappings" -r "$TARGET_REALM" >"$live_file"
+  kcadm_json "$owner_path/scope-mappings" -r "$TARGET_REALM" >"$live_file"
   mapped=$(json_tool scope-mappings <"$live_file")
   for api in ${apis[@]+"${apis[@]}"}; do
     if ! api_uuid=$(optional_lookup client_id_by_client_id "$api"); then
       return 2
     fi
     if [[ -z $api_uuid ]]; then
-      warn "client $api does not exist in realm $TARGET_REALM; no $api role is in the scope of $client_id"
+      warn "client $api does not exist in realm $TARGET_REALM; no $api role is in the scope of $owner_name"
       continue
     fi
     roles_csv=$(kcadm get "clients/$api_uuid/roles" -r "$TARGET_REALM" \
@@ -3307,7 +3392,7 @@ reconcile_role_scope() {
       fi
     done <<<"$roles_csv"
     if [[ -n $body ]]; then
-      kcadm create "clients/$client_uuid/scope-mappings/clients/$api_uuid" \
+      kcadm create "$owner_path/scope-mappings/clients/$api_uuid" \
         -r "$TARGET_REALM" \
         -b "[${body#,}]" >/dev/null
     fi
@@ -3321,10 +3406,10 @@ reconcile_role_scope() {
     [[ $is_api == false ]] || continue
     body="[$(role_reference "$role_id" "$role_name")]"
     if [[ $owner == - ]]; then
-      kcadm delete "clients/$client_uuid/scope-mappings/realm" -r "$TARGET_REALM" -b "$body" >/dev/null
+      kcadm delete "$owner_path/scope-mappings/realm" -r "$TARGET_REALM" -b "$body" >/dev/null
       changed="$changed -realm/$role_name"
     else
-      kcadm delete "clients/$client_uuid/scope-mappings/clients/$owner_uuid" -r "$TARGET_REALM" -b "$body" >/dev/null
+      kcadm delete "$owner_path/scope-mappings/clients/$owner_uuid" -r "$TARGET_REALM" -b "$body" >/dev/null
       changed="$changed -$owner/$role_name"
     fi
   done <<<"$mapped"
@@ -3357,6 +3442,11 @@ reconcile_role_scope() {
 # YK, never to DK, which reads everything and writes nothing (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md; config/dk-read-only.sh
 # counts them as write roles) and never to a Leader
 # group (a Leader's News rights come from core's leadership answer, not from a role).
+# workspace:manage (every Team's workspace: meetings, attendance, tasks, as the Team's own Leaders manage
+# theirs; https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md) is a write role in the same way:
+# ADMIN and YK, never DK (it reads through global:read) and never a Leader group.
+# subject-request:manage (the record of the personal data requests the club gets) is one too: ADMIN and
+# YK. core decides its reads as writes, so DK does not read that record through global:read either.
 # DK reads and does not write (https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md; core-backend #244): the write roles go
 # to ADMIN and YK only, DK gets global:read (Entra's Global Reader), audit:read (Reports Reader, with
 # ADMIN and YK) and keeps url:access (its own short links, with ADMIN and YK). The write roles DK got before this change are marked as seeded, so no run takes
@@ -3382,6 +3472,8 @@ CORE_ROLE_DEFINITIONS=(
   'github:activity:read|Kulübün GitHub etkinliğini (özel depolar dahil) görür (ADR-0059)'
   'news:approve|Haber onayı: her ekibin ve kulübün haberini onaylar, geri gönderir, reddeder; yüzeyini daraltır, öne çıkarır (YK; ADR 0099)'
   'news:manage|Her ekibin ve kulübün haberini yazar, arşivler, arşivden geri getirir (YK; ADR 0099)'
+  'subject-request:manage|Kişisel veri başvurularının kaydını görür ve yönetir (ADMIN ve YK)'
+  'workspace:manage|Her ekibin çalışma alanını yönetir: toplantı, yoklama, görev ve değerlendirme (ADMIN ve YK)'
   'url:moderator|Her kısa linki ve form bağlantısını görür ve yönetir'
   'url:access|Kısa link oluşturur, kendi linklerini görür ve yönetir'
   'global:read|Privileged okumaların hepsini yapar, hiçbir şeyi değiştirmez (DK; Entra Global Reader, grup-yonetimi 08)'

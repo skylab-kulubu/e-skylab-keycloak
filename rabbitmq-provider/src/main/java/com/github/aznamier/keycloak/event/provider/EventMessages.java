@@ -1,10 +1,16 @@
 package com.github.aznamier.keycloak.event.provider;
 
+import org.keycloak.events.Details;
 import org.keycloak.events.Event;
+import org.keycloak.events.EventType;
 import org.keycloak.events.admin.AdminEvent;
+import org.keycloak.models.credential.OTPCredentialModel;
+import org.keycloak.models.credential.PasswordCredentialModel;
+import org.keycloak.models.credential.WebAuthnCredentialModel;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -18,10 +24,18 @@ import java.util.UUID;
  */
 final class EventMessages {
 
+    /** The values of {@code credentialType}; Keycloak's name of any other type becomes {@link #OTHER_CREDENTIAL}. */
+    private static final Set<String> CREDENTIAL_TYPES = Set.of(PasswordCredentialModel.TYPE, OTPCredentialModel.TYPE,
+            WebAuthnCredentialModel.TYPE_PASSWORDLESS, WebAuthnCredentialModel.TYPE_TWOFACTOR);
+    static final String OTHER_CREDENTIAL = "other";
+
     private EventMessages() {
     }
 
-    /** {@code id, type, realmId, clientId, userId, time}; a field without a value is left out. */
+    /**
+     * {@code id, type, realmId, clientId, userId, time}, and for the two credential events
+     * {@code credentialType}; a field without a value is left out.
+     */
     static Map<String, Object> user(Event event, String id) {
         Map<String, Object> body = new LinkedHashMap<>();
         put(body, "id", id);
@@ -30,7 +44,21 @@ final class EventMessages {
         put(body, "clientId", event.getClientId());
         put(body, "userId", event.getUserId());
         put(body, "time", event.getTime());
+        if (event.getType() == EventType.UPDATE_CREDENTIAL || event.getType() == EventType.REMOVE_CREDENTIAL) {
+            put(body, "credentialType", credentialType(event));
+        }
         return body;
+    }
+
+    /**
+     * What kind of credential changed: {@code password}, {@code otp}, {@code webauthn-passwordless},
+     * {@code webauthn} or {@code other}. The only thing read from the details; the credential's id,
+     * its label (a device's name) and the authenticator's model stay in Keycloak. The detail's own
+     * text is never copied: a value outside the list, or none, is {@code other}.
+     */
+    private static String credentialType(Event event) {
+        String type = event.getDetails() == null ? null : event.getDetails().get(Details.CREDENTIAL_TYPE);
+        return type != null && CREDENTIAL_TYPES.contains(type) ? type : OTHER_CREDENTIAL;
     }
 
     /** {@code id, realmId, resourceType, operationType, resourcePath, time}, as {@link #user}. */

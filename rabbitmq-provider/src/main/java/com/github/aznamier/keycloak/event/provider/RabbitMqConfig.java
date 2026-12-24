@@ -24,11 +24,16 @@ final class RabbitMqConfig {
     static final String ROUTING_KEY_PREFIX = "KK.EVENT";
 
     /**
-     * The user events of the event catalog (ADR-0071): what core wakes its user
-     * sync for. No other type ever leaves Keycloak; KK_TO_RMQ_EVENT_TYPES can only narrow it.
+     * The user events of the event catalog (ADR-0071): what core wakes its user sync for, and the
+     * two credential events, from which core tells the person that a password, an authenticator app
+     * or a passkey of theirs changed. Keycloak sends each credential change twice, as
+     * UPDATE_CREDENTIAL or REMOVE_CREDENTIAL and as its deprecated twin (UPDATE_PASSWORD,
+     * UPDATE_TOTP, REMOVE_TOTP); the twin is not here, so one change is one event. No other type
+     * ever leaves Keycloak; KK_TO_RMQ_EVENT_TYPES can only narrow it.
      */
     static final Set<EventType> CATALOG_EVENT_TYPES = Collections.unmodifiableSet(new LinkedHashSet<>(List.of(
-            EventType.REGISTER, EventType.UPDATE_EMAIL, EventType.UPDATE_PROFILE, EventType.DELETE_ACCOUNT)));
+            EventType.REGISTER, EventType.UPDATE_EMAIL, EventType.UPDATE_PROFILE, EventType.DELETE_ACCOUNT,
+            EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL)));
 
     /**
      * The admin events of the catalog: each resource type with its own operations. USER: every write

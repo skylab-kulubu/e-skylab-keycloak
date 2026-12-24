@@ -1689,8 +1689,9 @@ person_removes_sign_in_account() { # person_removes_sign_in_account ACCESS_TOKEN
     -s config.clientId=integration-client -s config.clientSecret=integration-secret >/dev/null
   kcadm create "users/$fixture_user_uuid/federated-identity/OBS" -r e-skylab-test \
     -b '{"identityProvider":"OBS","userId":"ms-object-id-removed","userName":"removed.link@example.invalid"}' >/dev/null
+  # Without the Accept header Keycloak answers from the account console, not the account API.
   curl --fail --silent --show-error --request DELETE --header "Authorization: Bearer $1" \
-    http://localhost:18080/realms/e-skylab-test/account/linked-accounts/OBS >/dev/null \
+    --header 'Accept: application/json' http://localhost:18080/realms/e-skylab-test/account/linked-accounts/OBS >/dev/null \
     || fail 'the person could not remove the linked account'
   json_assert "$(kcadm get "users/$fixture_user_uuid/federated-identity" -r e-skylab-test -c)" 'length == 0' \
     'the linked account is still there'

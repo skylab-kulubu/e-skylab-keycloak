@@ -10,8 +10,20 @@
 #
 # Usage (inside the Keycloak image, after the reconciler has applied the new relying party id):
 #   cleanup-legacy-passkeys.sh                                        # dry run (default)
-#   cleanup-legacy-passkeys.sh --apply                                # deletes
-#   cleanup-legacy-passkeys.sh --cutover 2026-10-01T00:00:00Z [--apply]   # earlier cutover only
+#   cleanup-legacy-passkeys.sh --apply --notices-off                  # deletes
+#   cleanup-legacy-passkeys.sh --cutover 2026-10-01T00:00:00Z [...]   # earlier cutover only
+#
+# Before --apply, turn the account security notices off. core-backend reads Keycloak's admin
+# events and tells a person when an administrator removes one of their passkeys: every deletion
+# here would send its owner a notice of its own, with no upper limit.
+#   1. Set SECURITY_NOTIFICATION=off on core-backend and wait until it runs with it. Leave
+#      KEYCLOAK_CONSOLE_AUDIT on: turned off as well, or turned off instead, core reads the last
+#      24 hours of events later and tells them then.
+#   2. Run this script with --apply --notices-off. The flag states that step 1 is done; the
+#      script cannot see core's settings, and without the flag it refuses to delete.
+#   3. Wait at least two minutes after it ends, so the console audit reads the deletions while
+#      the notices are off, then turn SECURITY_NOTIFICATION on again. Account changes made in
+#      between are not told later.
 #
 # Environment:
 #   KEYCLOAK_ADMIN_URL               Keycloak base URL (default http://keycloak:8080)
@@ -40,6 +52,7 @@ KCADM_CONFIG=$(mktemp /tmp/legacy-passkey-cleanup-kcadm.XXXXXX)
 CUTOVER=''
 CUTOVER_SOURCE=''
 MODE=dry-run
+NOTICES_OFF=0
 
 cleanup() {
   rm -f "$KCADM_CONFIG"
@@ -47,7 +60,7 @@ cleanup() {
 trap cleanup EXIT
 
 usage() {
-  printf 'usage: %s [--cutover YYYY-MM-DDTHH:MM:SSZ] [--apply]\n' "${BASH_SOURCE[0]##*/}" >&2
+  printf 'usage: %s [--cutover YYYY-MM-DDTHH:MM:SSZ] [--apply --notices-off]\n' "${BASH_SOURCE[0]##*/}" >&2
   exit 2
 }
 
@@ -81,11 +94,20 @@ while [[ $# -gt 0 ]]; do
       MODE=dry-run
       shift
       ;;
+    --notices-off)
+      NOTICES_OFF=1
+      shift
+      ;;
     *)
       usage
       ;;
   esac
 done
+
+if [[ $MODE == apply && $NOTICES_OFF != 1 ]]; then
+  printf 'Every deleted passkey sends its owner a security notice while core-backend has SECURITY_NOTIFICATION=on. Set it to off, leave KEYCLOAK_CONSOLE_AUDIT on, then re-run with --apply --notices-off. Nothing was deleted.\n' >&2
+  exit 2
+fi
 
 if [[ -n $CUTOVER ]] && ! cutover_seconds=$(iso_to_seconds "$CUTOVER"); then
   printf 'The cutover must be an ISO-8601 UTC timestamp such as 2026-10-01T00:00:00Z\n' >&2
@@ -235,10 +257,13 @@ printf 'usersScanned=%s usersWithPasskeys=%s usersWithLegacyPasskeys=%s usersLef
   "$users_scanned" "$users_with_passkeys" "$users_with_legacy_passkeys" "$users_left_without_passkeys"
 printf 'passkeysTotal=%s passkeysBeforeCutover=%s passkeysDeleted=%s passkeysDeleteFailed=%s\n' \
   "$passkeys_total" "$passkeys_legacy" "$passkeys_deleted" "$passkeys_delete_failed"
+if [[ $MODE == apply ]]; then
+  printf 'Keep SECURITY_NOTIFICATION off on core-backend for at least two more minutes, then turn it on again.\n'
+fi
 if [[ $MODE == dry-run ]]; then
-  printf 'Dry run: nothing was deleted. Re-run with --apply after the database backup and restore test.\n'
+  printf 'Dry run: nothing was deleted. Re-run with --apply --notices-off after the database backup and restore test, with SECURITY_NOTIFICATION off on core-backend.\n'
 elif (( passkeys_delete_failed > 0 )); then
-  printf 'Legacy passkey cleanup is incomplete: %s deletion(s) failed. Check that the administrator holds manage-users for realm %s and re-run with --apply; already deleted passkeys are not counted again.\n' \
+  printf 'Legacy passkey cleanup is incomplete: %s deletion(s) failed. Check that the administrator holds manage-users for realm %s and re-run with --apply --notices-off; already deleted passkeys are not counted again.\n' \
     "$passkeys_delete_failed" "$TARGET_REALM" >&2
   exit 1
 else

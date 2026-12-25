@@ -66,7 +66,7 @@ public final class SignUpCredentialsRequiredAction implements RequiredActionProv
         if (state == null || state.stage() != AfterSignUpState.Stage.CREDENTIALS
                 || context.getAuthenticationSession().getClientNote(Constants.KC_ACTION) != null
                 || !AfterSignUpState.supportedRelyingParty(context.getRealm(), auth, context.getUser())) {
-            context.failure(Errors.INVALID_REQUEST);
+            refuse(context);
             return;
         }
         String choice = SkyAfterLoginAuthenticator.choice(context.getHttpRequest().getDecodedFormParameters(), CHOICE);
@@ -83,11 +83,22 @@ public final class SignUpCredentialsRequiredAction implements RequiredActionProv
             return;
         }
         if (AfterSignUpState.move(context.getSession(), auth, state, AfterSignUpState.Stage.DONE, clock) == null) {
-            context.failure(Errors.INVALID_REQUEST);
+            refuse(context);
             return;
         }
         if (nextAction != null) auth.addRequiredAction(nextAction);
         context.success();
+    }
+
+    /** context.failure ends the whole sign-in, so a request that only came second goes to the current step. */
+    private void refuse(RequiredActionContext context) {
+        var auth = context.getAuthenticationSession();
+        if (validState(context) != null && AfterSignUpState.overtaken(context.getSession(), context.getRealm(), auth,
+                context.getUser(), AfterSignUpState.Stage.CREDENTIALS, clock)) {
+            context.challenge(AfterSignUpState.currentStep(context.getSession(), context.getRealm(), auth, context.getUriInfo()));
+        } else {
+            context.failure(Errors.INVALID_REQUEST);
+        }
     }
 
     private AfterSignUpState.State validState(RequiredActionContext context) {

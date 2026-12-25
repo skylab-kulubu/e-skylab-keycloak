@@ -77,6 +77,63 @@ class SkyAfterLoginAuthenticatorTest {
         verify(f.flow).failure(AuthenticationFlowError.GENERIC_AUTHENTICATION_ERROR);
         verify(f.form,never()).createForm("passkey-offer.ftl");assertTrue(f.actions.isEmpty());
     }
+    @ParameterizedTest @ValueSource(strings={"skip","link"})
+    void overlappingSchoolChoicesKeepTheFirstAndShowTheCurrentStep(String second) {
+        String first=second.equals("skip")?"link":"skip";
+        var f=new AfterSignUpFixture();f.start();f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,second);
+        f.store.onNextClaim.set(()->{f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,first);f.authenticator.action(f.flow);});
+        var answer=assertThrows(jakarta.ws.rs.WebApplicationException.class,()->f.authenticator.action(f.flow));
+        f.assertCurrentStep(answer.getResponse());assertFirstChoiceStands(f,first);
+    }
+    @ParameterizedTest @ValueSource(strings={"skip","link"})
+    void aSchoolChoiceAfterTheStageMovedKeepsTheFirst(String first) {
+        var f=new AfterSignUpFixture();f.start();f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,first);f.authenticator.action(f.flow);
+        f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,first.equals("skip")?"link":"skip");
+        var answer=assertThrows(jakarta.ws.rs.WebApplicationException.class,()->f.authenticator.action(f.flow));
+        f.assertCurrentStep(answer.getResponse());assertFirstChoiceStands(f,first);
+    }
+    @ParameterizedTest @ValueSource(strings={"skip","link"})
+    void aTakenSchoolChoiceWithNoResultShowsItsPageForAShortWhileThenIsRefused(String choice) {
+        var f=new AfterSignUpFixture();f.start();String page=f.authNotes.get(AfterSignUpState.NOTE);
+        f.stage(AfterSignUpState.Stage.CREDENTIALS);f.authNotes.put(AfterSignUpState.NOTE,page);
+        f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,choice);
+        for(int i=0;i<2;i++) {
+            var answer=assertThrows(jakarta.ws.rs.WebApplicationException.class,()->f.authenticator.action(f.flow));
+            assertSame(f.response,answer.getResponse());
+        }
+        verify(f.form,times(2)).createForm(SkyAfterLoginAuthenticator.TEMPLATE);
+        verify(f.flow,never()).failure(any());verify(f.flow,never()).challenge(any());
+        verify(f.session.getTransactionManager(),never()).setRollbackOnly();
+        f.store.endOvertaken();f.authenticator.action(f.flow);
+        verify(f.flow).failure(AuthenticationFlowError.GENERIC_AUTHENTICATION_ERROR);
+        verify(f.flow,never()).success();assertTrue(f.actions.isEmpty());assertEquals(AfterSignUpState.Stage.SCHOOL,f.state().stage());
+    }
+    private static void assertFirstChoiceStands(AfterSignUpFixture f,String first) {
+        boolean link=first.equals("link");
+        assertEquals(link?AfterSignUpState.Stage.LINK_PENDING:AfterSignUpState.Stage.CREDENTIALS,f.state().stage());
+        assertEquals(link?"idp_link":null,f.clientNotes.get(Constants.KC_ACTION));
+        assertEquals(link?java.util.Set.of():java.util.Set.of(SignUpCredentialsRequiredAction.PROVIDER_ID),f.actions);
+        // Neither a refusal nor a challenge: both would write over the step the first choice opened.
+        verify(f.flow,times(1)).success();verify(f.flow,never()).failure(any());verify(f.flow,never()).challenge(any());
+    }
+    @ParameterizedTest @ValueSource(strings={"expired","another-person","another-session","another-tab","another-client","altered"})
+    void anInvalidSchoolChoiceIsRefusedEvenAfterAnotherChoiceWon(String how) {
+        for(boolean decided:new boolean[]{false,true}) {
+            var f=new AfterSignUpFixture();f.start();if(decided)f.stage(AfterSignUpState.Stage.CREDENTIALS);
+            f.invalidate(how);f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,"skip");f.authenticator.action(f.flow);
+            assertRefused(f);
+        }
+    }
+    @Test void aSchoolChoiceDuringAnotherActionIsRefused() {
+        var f=new AfterSignUpFixture();f.start();f.clientNotes.put(Constants.KC_ACTION,"UPDATE_PASSWORD");
+        f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,"skip");f.authenticator.action(f.flow);assertRefused(f);
+        assertEquals("UPDATE_PASSWORD",f.clientNotes.get(Constants.KC_ACTION));
+    }
+    private static void assertRefused(AfterSignUpFixture f) {
+        verify(f.flow).failure(AuthenticationFlowError.GENERIC_AUTHENTICATION_ERROR);
+        verify(f.flow,never()).success();verify(f.flow,never()).challenge(any());assertTrue(f.actions.isEmpty());
+        verify(f.session.getTransactionManager(),never()).setRollbackOnly();
+    }
     @Test void doneInThisSignupDoesNotShowExistingOfferAgain() {
         var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.CREDENTIALS);f.stage(AfterSignUpState.Stage.DONE);
         f.authenticator.authenticate(f.flow);

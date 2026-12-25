@@ -1739,12 +1739,18 @@ stage_rabbitmq_credential_events() {
     'a credential event is not the body of the contract with its CloudEvents headers'
   json_assert "$messages" '[.[] | select(.routing_key | endswith("_CREDENTIAL") | not) | .payload | fromjson | has("credentialType")] | any | not' \
     'another user event carries credentialType'
-  json_assert "$messages" '[.[] | select(.routing_key | test("FEDERATED_IDENTITY")) | (.payload | fromjson) as $b
-      | {key: .routing_key, body: ($b | keys), user: $b.userId, id: ($b.id == .properties.message_id)}]
-      == [{key: "KK.EVENT.CLIENT.e-skylab-test.SUCCESS.account.REMOVE_FEDERATED_IDENTITY",
-          body: ["clientId", "id", "realmId", "time", "type", "userId"], user: $user, id: true}]' \
-    "not exactly one REMOVE_FEDERATED_IDENTITY, the person's own: $(jq -c '[.[].routing_key | select(test("FEDERATED_IDENTITY"))]' <<<"$messages")" \
-    --arg user "$fixture_user_uuid"
+  # The parts that differ, by name only: no id and no value of the body gets into the log.
+  value=$(jq -c --arg user "$fixture_user_uuid" '[.[] | select(.routing_key | test("FEDERATED_IDENTITY"))
+      | (.payload | fromjson) as $b | {
+          routing_key: (.routing_key == "KK.EVENT.CLIENT.e-skylab-test.SUCCESS.account.REMOVE_FEDERATED_IDENTITY"),
+          fields: (($b | keys) == ["clientId", "id", "realmId", "time", "type", "userId"]),
+          type: ($b.type == "REMOVE_FEDERATED_IDENTITY"),
+          clientId: ($b.clientId == "account"),
+          userId: ($b.userId == $user),
+          message_id: ($b.id == .properties.message_id)}
+      | [to_entries[] | select(.value | not) | .key]]' <<<"$messages")
+  [[ $value == '[[]]' ]] \
+    || fail "not exactly one REMOVE_FEDERATED_IDENTITY, the person's own; for each such message, the parts that differ: $value"
   # The label the account contract gives its authenticator app, an address and the callers' IPs.
   for value in Telefon example.invalid '"172.' 127.0.0.1 credential_id aaguid; do
     if jq -r '.[] | .payload, (.properties.headers | tostring)' <<<"$messages" | grep -Fq -- "$value"; then

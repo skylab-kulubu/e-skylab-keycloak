@@ -281,13 +281,14 @@ final class AfterSignUpFixture {
         jakarta.ws.rs.ext.RuntimeDelegate.setInstance(delegate);
     }
     /** The overtaken request's answer: the page of the current step, with this request's own writes dropped. */
-    void assertCurrentStep(Response answer) {
+    void assertCurrentStep(Response answer) {assertCurrentStep(answer,"required-action");}
+    void assertCurrentStep(Response answer,String path) {
         assertEquals(303,answer.getStatus());
         String location=answer.getLocation().toString();
-        assertTrue(location.contains("/required-action?client_id="+client.getClientId()+"&tab_id=tab&client_data="),location);
+        assertTrue(location.contains("/"+path+"?client_id="+client.getClientId()+"&tab_id=tab&client_data="),location);
         assertTrue(location.endsWith("#e-skylab"),location);
         assertFalse(location.contains("session_code")||location.contains("execution"),location);
-        verify(session.getTransactionManager()).setRollbackOnly();
+        verify(session.getTransactionManager(),atLeastOnce()).setRollbackOnly();
     }
     /** Makes the request's capsule invalid in one way; its stage may already be taken by another request. */
     void invalidate(String how) {
@@ -320,6 +321,10 @@ final class AfterSignUpMemoryStore implements org.keycloak.models.SingleUseObjec
     public boolean putIfAbsent(String key,long ttl) {
         beforeClaim.accept(key);Runnable hook=onNextClaim.getAndSet(null);if(hook!=null)hook.run();
         boolean added=values.putIfAbsent(key,Map.of())==null;if(added)lifespans.put(key,ttl);return added;
+    }
+    /** The short while after the first overtaken request is over. */
+    void endOvertaken() {
+        values.remove(lifespans.entrySet().stream().filter(e->e.getValue()==AfterSignUpState.OVERTAKEN_SECONDS).findFirst().orElseThrow().getKey());
     }
     public boolean contains(String key) {return values.containsKey(key);}
     public void close() {}

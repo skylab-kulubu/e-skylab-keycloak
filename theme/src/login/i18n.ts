@@ -231,7 +231,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     "skylabPageDesc.login-update-profile": "Devam etmeden önce hesap bilgilerini gözden geçir.",
     "skylabPageDesc.update-email":
       "Hesabının yeni e-posta adresini yaz; onaylaman için bir bağlantı göndereceğiz.",
-    "skylabPageDesc.login-page-expired": "Bu sayfa çok uzun süre açık kaldı.",
+    "skylabPageDesc.login-page-expired": "Bu sayfa artık geçerli değil.",
     "skylabPageDesc.error":
       "İşlem tamamlanamadı. Aşağıdaki ayrıntıya göz atıp tekrar deneyebilirsin.",
     "skylabPageDesc.delete-credential": "Bu işlem geri alınamaz.",
@@ -650,7 +650,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     "skylabPageDesc.login-update-profile": "Review your account details before continuing.",
     "skylabPageDesc.update-email":
       "Enter the new e-mail address for your account; we will send you a confirmation link.",
-    "skylabPageDesc.login-page-expired": "This page was left open for too long.",
+    "skylabPageDesc.login-page-expired": "This page is no longer valid.",
     "skylabPageDesc.error":
       "The request could not be completed. Check the detail below and try again.",
     "skylabPageDesc.delete-credential": "This action cannot be undone.",

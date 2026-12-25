@@ -12,6 +12,7 @@ import org.keycloak.models.Constants;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
+import org.keycloak.services.resources.LoginActionsService;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
 /** Registration-only questions; every ordinary login delegates to the unchanged passkey offer. */
@@ -113,8 +114,13 @@ public final class SkyAfterLoginAuthenticator implements Authenticator {
         var auth = context.getAuthenticationSession();
         if (AfterSignUpState.overtaken(context.getSession(), context.getRealm(), auth, context.getUser(),
                 AfterSignUpState.Stage.SCHOOL, clock)) {
+            var state = state(context);
+            // Still on this page: the sign-in has not reached the required actions, whose address would
+            // only answer "page expired".
+            String path = state != null && state.stage() == AfterSignUpState.Stage.SCHOOL
+                    ? LoginActionsService.AUTHENTICATE_PATH : LoginActionsService.REQUIRED_ACTION;
             throw new WebApplicationException(
-                    AfterSignUpState.currentStep(context.getSession(), context.getRealm(), auth, context.getUriInfo()));
+                    AfterSignUpState.currentStep(context.getSession(), context.getRealm(), auth, context.getUriInfo(), path));
         }
         reject(context);
     }

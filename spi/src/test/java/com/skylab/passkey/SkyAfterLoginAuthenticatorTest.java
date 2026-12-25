@@ -92,6 +92,20 @@ class SkyAfterLoginAuthenticatorTest {
         var answer=assertThrows(jakarta.ws.rs.WebApplicationException.class,()->f.authenticator.action(f.flow));
         f.assertCurrentStep(answer.getResponse());assertFirstChoiceStands(f,first);
     }
+    @ParameterizedTest @ValueSource(strings={"skip","link"})
+    void aTakenSchoolChoiceWithNoResultShowsItsPageForAShortWhileThenIsRefused(String choice) {
+        var f=new AfterSignUpFixture();f.start();String page=f.authNotes.get(AfterSignUpState.NOTE);
+        f.stage(AfterSignUpState.Stage.CREDENTIALS);f.authNotes.put(AfterSignUpState.NOTE,page);
+        f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,choice);
+        for(int i=0;i<2;i++) {
+            var answer=assertThrows(jakarta.ws.rs.WebApplicationException.class,()->f.authenticator.action(f.flow));
+            f.assertCurrentStep(answer.getResponse(),"authenticate");
+        }
+        verify(f.flow,never()).failure(any());
+        f.store.endOvertaken();f.authenticator.action(f.flow);
+        verify(f.flow).failure(AuthenticationFlowError.GENERIC_AUTHENTICATION_ERROR);
+        verify(f.flow,never()).success();assertTrue(f.actions.isEmpty());assertEquals(AfterSignUpState.Stage.SCHOOL,f.state().stage());
+    }
     private static void assertFirstChoiceStands(AfterSignUpFixture f,String first) {
         boolean link=first.equals("link");
         assertEquals(link?AfterSignUpState.Stage.LINK_PENDING:AfterSignUpState.Stage.CREDENTIALS,f.state().stage());

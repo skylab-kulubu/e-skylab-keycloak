@@ -33,7 +33,11 @@ final class AfterSignUpState {
     static final String NOTE = "sky-after-sign-up.state";
     static final String YTU_ALIAS = "OBS";
     static final long TTL_SECONDS = 600;
-    /** How long a taken stage whose result does not show up still counts as another request's work. */
+    /**
+     * How long a taken stage whose result does not show up still counts as another request's work, counted
+     * from the first request that finds it taken. Requests are expected to share one Keycloak node, where
+     * the new stage shows up at once.
+     */
     static final long OVERTAKEN_SECONDS = 10;
     private static final Set<String> FIELDS = Set.of("stage", "realmId", "userId", "rootId", "tabId", "clientId", "nonce", "issuedAt", "expiresAt");
 
@@ -134,13 +138,14 @@ final class AfterSignUpState {
     }
 
     /**
-     * The answer to an overtaken request: Keycloak's own page for the step the sign-up is on now. The
-     * request's transaction is rolled back, so its older copy of the authentication session cannot
-     * replace the one the other request wrote.
+     * The answer to an overtaken request: Keycloak's own page for the step the sign-up is on now, under
+     * {@code path}. The request's transaction is rolled back, so its older copy of the authentication
+     * session cannot replace the one the other request wrote. That also drops the session's active code: a
+     * form open elsewhere may be answered with "page expired" once.
      */
-    static Response currentStep(KeycloakSession session, RealmModel realm, AuthenticationSessionModel auth, UriInfo uriInfo) {
+    static Response currentStep(KeycloakSession session, RealmModel realm, AuthenticationSessionModel auth, UriInfo uriInfo, String path) {
         session.getTransactionManager().setRollbackOnly();
-        return Response.seeOther(LoginActionsService.loginActionsBaseUrl(uriInfo).path(LoginActionsService.REQUIRED_ACTION)
+        return Response.seeOther(LoginActionsService.loginActionsBaseUrl(uriInfo).path(path)
                 .queryParam(Constants.CLIENT_ID, auth.getClient().getClientId())
                 .queryParam(Constants.TAB_ID, auth.getTabId())
                 .queryParam(Constants.CLIENT_DATA, AuthenticationProcessor.getClientData(session, auth))

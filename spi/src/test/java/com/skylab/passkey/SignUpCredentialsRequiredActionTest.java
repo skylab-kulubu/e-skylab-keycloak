@@ -127,12 +127,20 @@ class SignUpCredentialsRequiredActionTest {
         verify(f.user,never()).grantRole(any());verify(f.auth,never()).setRedirectUri(anyString());
     }
 
-    @Test void reentrantOverlappingChoicesCannotAddBothNativeActions() {
+    @ParameterizedTest @ValueSource(strings={"password passkey","passkey password","password skip","passkey skip","skip password","skip passkey"})
+    void overlappingChoicesKeepOnlyTheFirst(String order) {
+        String first=order.split(" ")[0],second=order.split(" ")[1];
+        var expected=switch(first) {
+            case "password" -> java.util.Set.of("UPDATE_PASSWORD");
+            case "passkey" -> java.util.Set.of("webauthn-register-passwordless");
+            default -> java.util.Set.<String>of();
+        };
         var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.CREDENTIALS);
-        f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,"password");
-        f.store.onNextClaim.set(()->{f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,"passkey");f.credentials.processAction(f.required);});
+        // The second request has read its page when the first one takes it.
+        f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,second);
+        f.store.onNextClaim.set(()->{f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,first);f.credentials.processAction(f.required);});
         f.credentials.processAction(f.required);
-        assertEquals(java.util.Set.of("webauthn-register-passwordless"),f.actions);
+        assertEquals(expected,f.actions);
         assertEquals(AfterSignUpState.Stage.DONE,f.state().stage());verify(f.required,times(1)).success();
         f.assertCurrentStep(challenge(f));verify(f.required,never()).failure(any());
     }
@@ -149,8 +157,7 @@ class SignUpCredentialsRequiredActionTest {
         // The stage stays taken with no result: for a short while that is another request still at work, then a refusal.
         f.store.beforeClaim=key->{};f.credentials.processAction(f.required);f.credentials.processAction(f.required);
         assertTrue(f.actions.isEmpty());verify(f.required,times(2)).challenge(any());verify(f.required,never()).failure(any());
-        String recent=f.store.lifespans.entrySet().stream().filter(e->e.getValue()==AfterSignUpState.OVERTAKEN_SECONDS).findFirst().orElseThrow().getKey();
-        f.store.values.remove(recent);
+        f.store.endOvertaken();
         f.credentials.processAction(f.required);
         assertTrue(f.actions.isEmpty());verify(f.required).failure(anyString());verify(f.required,times(2)).challenge(any());
     }

@@ -470,3 +470,56 @@ test("parallel different school choices keep the first one, and the sign-in goes
     expect((await person(context, email)).links).toBe(0);
   }, [() => context.close()]);
 });
+
+// The probe answers the open page as another request would, so the page's own answer always comes second.
+const answeredFirst = async (page: Page, context: BrowserContext, mode: "taken" | "first-password" | "first-skip") => {
+  const tab = new URL(page.url()).searchParams.get("tab_id");
+  expect((await context.request.post(`${probe}/continuation?tab=${tab}&mode=${mode}`)).status()).toBe(204);
+};
+
+test("a second credential choice opens the first one's step", async ({ browser }) => {
+  const { context, page } = await fixture(browser, false);
+  await withCleanup(page, async () => {
+    const { auth } = await signup(page, context, "second-password");
+    await credentials(page);
+    await answeredFirst(page, context, "first-password");
+    await page.locator('[name="sky-sign-up-credential-choice"][value="passkey"]').click();
+    await expect(page.locator("#kc-passwd-update-form")).toBeVisible();
+    await page.locator("#password-new").fill(strongPassword); await page.locator("#password-confirm").fill(strongPassword);
+    await page.locator('#kc-passwd-update-form input[type="submit"], #kc-passwd-update-form button[type="submit"]').first().click();
+    await callback(page, context, auth);
+  }, [() => context.close()]);
+});
+
+test("a second choice after skip completes the sign-in without a credential", async ({ browser }) => {
+  const { context, page } = await fixture(browser, false);
+  await withCleanup(page, async () => {
+    const { email, auth } = await signup(page, context, "second-skip");
+    await credentials(page);
+    await answeredFirst(page, context, "first-skip");
+    await page.locator('[name="sky-sign-up-credential-choice"][value="password"]').click();
+    await callback(page, context, auth);
+    const stored = await person(context, email);
+    expect(stored.credentials).toEqual([]); expect(stored.requiredActions).toEqual([]);
+  }, [() => context.close()]);
+});
+
+test("a school choice taken without a result shows its page again, then is refused", async ({ browser }) => {
+  const { context, page } = await fixture(browser, false);
+  await withCleanup(page, async () => {
+    const { email } = await signup(page, context, "second-school");
+    await answeredFirst(page, context, "taken");
+    const form = page.locator("#kc-after-sign-up-school-form");
+    const skip = page.locator('[name="sky-sign-up-school-choice"][value="skip"]');
+    const again = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/login-actions/authenticate")
+      && response.request().method() === "GET" && response.status() === 200);
+    await skip.click();
+    await again;
+    await expect(form).toBeVisible();
+    await page.waitForTimeout(11_000);
+    await skip.click();
+    await expect(form).toHaveCount(0);
+    await expect(page.locator("#kc-after-sign-up-credentials-form, #loginContinueLink")).toHaveCount(0);
+    expect((await person(context, email)).credentials).toEqual([]);
+  }, [() => context.close()]);
+});

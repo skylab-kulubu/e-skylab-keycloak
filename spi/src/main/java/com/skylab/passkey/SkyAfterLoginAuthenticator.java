@@ -3,6 +3,7 @@ package com.skylab.passkey;
 import com.skylab.account.EmailCodeSignUp;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MultivaluedMap;
+import jakarta.ws.rs.core.Response;
 import java.util.function.LongSupplier;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
@@ -12,7 +13,6 @@ import org.keycloak.models.Constants;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
-import org.keycloak.services.resources.LoginActionsService;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
 /** Registration-only questions; every ordinary login delegates to the unchanged passkey offer. */
@@ -115,23 +115,25 @@ public final class SkyAfterLoginAuthenticator implements Authenticator {
         if (AfterSignUpState.overtaken(context.getSession(), context.getRealm(), auth, context.getUser(),
                 AfterSignUpState.Stage.SCHOOL, clock)) {
             var state = state(context);
-            // Still on this page: the sign-in has not reached the required actions, whose address would
-            // only answer "page expired".
-            String path = state != null && state.stage() == AfterSignUpState.Stage.SCHOOL
-                    ? LoginActionsService.AUTHENTICATE_PATH : LoginActionsService.REQUIRED_ACTION;
-            throw new WebApplicationException(
-                    AfterSignUpState.currentStep(context.getSession(), context.getRealm(), auth, context.getUriInfo(), path));
+            // Taken, but no result yet: this page is still the current step, and no address leads back to it.
+            boolean unanswered = state != null && state.stage() == AfterSignUpState.Stage.SCHOOL;
+            throw new WebApplicationException(unanswered ? schoolForm(context, false)
+                    : AfterSignUpState.currentStep(context.getSession(), context.getRealm(), auth, context.getUriInfo()));
         }
         reject(context);
     }
 
     private static void schoolPage(AuthenticationFlowContext context, boolean error) {
+        context.challenge(schoolForm(context, error));
+    }
+
+    private static Response schoolForm(AuthenticationFlowContext context, boolean error) {
         boolean available = AfterSignUpState.nativeLinkSupported(context.getSession(), context.getRealm(),
                 context.getAuthenticationSession(), context.getUser());
         var form = context.form().setAttribute(LINK_AVAILABLE, available)
                 .setAttribute(LINK_DEFERRED, available ? "" : DEFERRED_COPY);
         if (error) form.setError(available ? "afterSignUpChooseAgain" : "afterSignUpSchoolDeferred");
-        context.challenge(form.createForm(TEMPLATE));
+        return form.createForm(TEMPLATE);
     }
 
     private boolean ordinaryLogin(AuthenticationFlowContext context) {

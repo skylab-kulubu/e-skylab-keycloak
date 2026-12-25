@@ -12,7 +12,6 @@ import org.keycloak.events.Errors;
 import org.keycloak.models.Constants;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
-import org.keycloak.services.resources.LoginActionsService;
 
 /** Session-only credential choices, scheduled after an optional native link has finished. */
 public final class SignUpCredentialsRequiredAction implements RequiredActionProvider, RequiredActionFactory {
@@ -96,8 +95,7 @@ public final class SignUpCredentialsRequiredAction implements RequiredActionProv
         var auth = context.getAuthenticationSession();
         if (validState(context) != null && AfterSignUpState.overtaken(context.getSession(), context.getRealm(), auth,
                 context.getUser(), AfterSignUpState.Stage.CREDENTIALS, clock)) {
-            context.challenge(AfterSignUpState.currentStep(context.getSession(), context.getRealm(), auth,
-                    context.getUriInfo(), LoginActionsService.REQUIRED_ACTION));
+            context.challenge(AfterSignUpState.currentStep(context.getSession(), context.getRealm(), auth, context.getUriInfo()));
         } else {
             context.failure(Errors.INVALID_REQUEST);
         }

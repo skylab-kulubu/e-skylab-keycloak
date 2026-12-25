@@ -99,9 +99,11 @@ class SkyAfterLoginAuthenticatorTest {
         f.body.putSingle(SkyAfterLoginAuthenticator.CHOICE,choice);
         for(int i=0;i<2;i++) {
             var answer=assertThrows(jakarta.ws.rs.WebApplicationException.class,()->f.authenticator.action(f.flow));
-            f.assertCurrentStep(answer.getResponse(),"authenticate");
+            assertSame(f.response,answer.getResponse());
         }
-        verify(f.flow,never()).failure(any());
+        verify(f.form,times(2)).createForm(SkyAfterLoginAuthenticator.TEMPLATE);
+        verify(f.flow,never()).failure(any());verify(f.flow,never()).challenge(any());
+        verify(f.session.getTransactionManager(),never()).setRollbackOnly();
         f.store.endOvertaken();f.authenticator.action(f.flow);
         verify(f.flow).failure(AuthenticationFlowError.GENERIC_AUTHENTICATION_ERROR);
         verify(f.flow,never()).success();assertTrue(f.actions.isEmpty());assertEquals(AfterSignUpState.Stage.SCHOOL,f.state().stage());

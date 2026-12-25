@@ -232,7 +232,7 @@ final class AfterSignUpFixture {
         when(required.getAuthenticationSession()).thenReturn(auth);when(required.getUser()).thenReturn(user);
         when(required.form()).thenReturn(form);when(required.getHttpRequest()).thenReturn(request);
         when(request.getDecodedFormParameters()).thenReturn(body);
-        when(form.createForm(anyString())).thenReturn(response);
+        when(form.createForm(anyString())).thenReturn(response);when(response.getStatusInfo()).thenReturn(Response.Status.OK);
         when(required.getEvent()).thenReturn(mock(EventBuilder.class,RETURNS_SELF));
         when(user.credentialManager().getStoredCredentialsByTypeStream(anyString())).thenAnswer(i->Stream.empty());
         when(realm.getName()).thenReturn("e-skylab");when(auth.getProtocol()).thenReturn("openid-connect");
@@ -281,14 +281,13 @@ final class AfterSignUpFixture {
         jakarta.ws.rs.ext.RuntimeDelegate.setInstance(delegate);
     }
     /** The overtaken request's answer: the page of the current step, with this request's own writes dropped. */
-    void assertCurrentStep(Response answer) {assertCurrentStep(answer,"required-action");}
-    void assertCurrentStep(Response answer,String path) {
+    void assertCurrentStep(Response answer) {
         assertEquals(303,answer.getStatus());
         String location=answer.getLocation().toString();
-        assertTrue(location.contains("/"+path+"?client_id="+client.getClientId()+"&tab_id=tab&client_data="),location);
+        assertTrue(location.contains("/required-action?client_id="+client.getClientId()+"&tab_id=tab&client_data="),location);
         assertTrue(location.endsWith("#e-skylab"),location);
         assertFalse(location.contains("session_code")||location.contains("execution"),location);
-        verify(session.getTransactionManager(),atLeastOnce()).setRollbackOnly();
+        verify(session.getTransactionManager()).setRollbackOnly();
     }
     /** Makes the request's capsule invalid in one way; its stage may already be taken by another request. */
     void invalidate(String how) {

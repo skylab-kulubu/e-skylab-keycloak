@@ -74,7 +74,7 @@ oradan sürer. İkinci istek ilki bittikten sonra gelirse aynı sayfayı Keycloa
 ikinci yanıt sayılmaz, aşağıdaki gibi reddedilir.
 
 Claim sonrası publish/cache hatasında claim geri açılmaz; belirsiz ikinci eylem yerine failclosed
-kalır. Sonraki istekler ikinci yanıt gibi yönlenir; claim'i dolu bulan ilk istekten 10 saniye sonra
+kalır. Sonraki istekler ikinci yanıt sayılır ve aynı sayfayı yeniden açar; claim'i dolu bulan ilk istekten 10 saniye sonra
 reddedilir. Kural tek Keycloak düğümü varsayar: yeni aşama öbür isteklere anında görünür. Kişi yeni giriş başlatabilir, hesabı ve adları korunur. Başlatılmış native AIA/credential action
 kendi Keycloak yaşam döngüsünü sürdürür; B10 kapsülü onun yerine geçen bir Sudo/bearer proof değildir.
 

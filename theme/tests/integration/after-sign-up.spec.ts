@@ -511,10 +511,10 @@ test("a school choice taken without a result shows its page again, then is refus
     await answeredFirst(page, context, "taken");
     const form = page.locator("#kc-after-sign-up-school-form");
     const skip = page.locator('[name="sky-sign-up-school-choice"][value="skip"]');
-    const again = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/login-actions/authenticate")
-      && response.request().method() === "GET" && response.status() === 200);
+    const answered = page.waitForResponse(response => response.request().method() === "POST"
+      && new URL(response.url()).pathname.endsWith("/login-actions/authenticate"));
     await skip.click();
-    await again;
+    await answered;
     await expect(form).toBeVisible();
     await page.waitForTimeout(11_000);
     await skip.click();

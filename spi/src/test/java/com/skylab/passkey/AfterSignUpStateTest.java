@@ -232,9 +232,75 @@ final class AfterSignUpFixture {
         when(required.getAuthenticationSession()).thenReturn(auth);when(required.getUser()).thenReturn(user);
         when(required.form()).thenReturn(form);when(required.getHttpRequest()).thenReturn(request);
         when(request.getDecodedFormParameters()).thenReturn(body);
-        when(form.createForm(anyString())).thenReturn(response);
+        when(form.createForm(anyString())).thenReturn(response);when(response.getStatusInfo()).thenReturn(Response.Status.OK);
         when(required.getEvent()).thenReturn(mock(EventBuilder.class,RETURNS_SELF));
         when(user.credentialManager().getStoredCredentialsByTypeStream(anyString())).thenAnswer(i->Stream.empty());
+        when(realm.getName()).thenReturn("e-skylab");when(auth.getProtocol()).thenReturn("openid-connect");
+        var protocol=mock(org.keycloak.protocol.LoginProtocol.class);
+        when(protocol.getClientData(auth)).thenReturn(new org.keycloak.protocol.ClientData("https://rp.example/callback","code",null,"rp-state"));
+        doReturn(protocol).when(session).getProvider(eq(org.keycloak.protocol.LoginProtocol.class),any(String.class));
+        var uri=mock(org.keycloak.models.KeycloakUriInfo.class);
+        when(uri.getBaseUriBuilder()).thenAnswer(i->uriBuilder());recordRedirects();
+        when(flow.getUriInfo()).thenReturn(uri);when(required.getUriInfo()).thenReturn(uri);
+    }
+    /** The SPI's tests run without a JAX-RS runtime: records the path, the query and, after "#", the realm of a link. */
+    private static jakarta.ws.rs.core.UriBuilder uriBuilder() {
+        var path=new StringBuilder("https://id.example");var query=new StringBuilder();
+        var self=new jakarta.ws.rs.core.UriBuilder[1];
+        self[0]=mock(jakarta.ws.rs.core.UriBuilder.class,call->switch(call.getMethod().getName()) {
+            case "path" -> {
+                if(call.getRawArguments().length==1&&call.getArgument(0) instanceof String part)path.append('/').append(part);
+                yield self[0];
+            }
+            case "queryParam" -> {
+                query.append(query.isEmpty()?'?':'&').append((String)call.getArgument(0)).append('=').append(((Object[])call.getRawArguments()[1])[0]);
+                yield self[0];
+            }
+            case "build" -> java.net.URI.create(path+query.toString()+"#"+((Object[])call.getRawArguments()[0])[0]);
+            default -> throw new UnsupportedOperationException(call.getMethod().toString());
+        });
+        return self[0];
+    }
+    private static void recordRedirects() {
+        var delegate=mock(jakarta.ws.rs.ext.RuntimeDelegate.class);
+        when(delegate.createResponseBuilder()).thenAnswer(i->{
+            var answer=mock(Response.class);
+            return mock(Response.ResponseBuilder.class,call->{
+                switch(call.getMethod().getName()) {
+                    case "status" -> {
+                        Response.StatusType status=call.getArgument(0) instanceof Response.StatusType type?type:Response.Status.fromStatusCode(call.getArgument(0));
+                        doReturn(status.getStatusCode()).when(answer).getStatus();doReturn(status).when(answer).getStatusInfo();
+                    }
+                    case "location" -> doReturn(call.getArgument(0)).when(answer).getLocation();
+                    case "build" -> {return answer;}
+                    default -> throw new UnsupportedOperationException(call.getMethod().toString());
+                }
+                return call.getMock();
+            });
+        });
+        jakarta.ws.rs.ext.RuntimeDelegate.setInstance(delegate);
+    }
+    /** The overtaken request's answer: the page of the current step, with this request's own writes dropped. */
+    void assertCurrentStep(Response answer) {
+        assertEquals(303,answer.getStatus());
+        String location=answer.getLocation().toString();
+        assertTrue(location.contains("/required-action?client_id="+client.getClientId()+"&tab_id=tab&client_data="),location);
+        assertTrue(location.endsWith("#e-skylab"),location);
+        assertFalse(location.contains("session_code")||location.contains("execution"),location);
+        verify(session.getTransactionManager()).setRollbackOnly();
+    }
+    /** Makes the request's capsule invalid in one way; its stage may already be taken by another request. */
+    void invalidate(String how) {
+        switch(how) {
+            case "expired" -> now.addAndGet(600);
+            case "another-person" -> when(user.getId()).thenReturn("other");
+            case "another-session" -> when(auth.getParentSession().getId()).thenReturn("other");
+            case "another-tab" -> when(auth.getTabId()).thenReturn("other");
+            case "another-client" -> when(client.getClientId()).thenReturn("other");
+            case "altered" -> authNotes.computeIfPresent(AfterSignUpState.NOTE,(k,v)->v.replace("\"nonce\":\"","\"nonce\":\"!"));
+            case "missing" -> authNotes.remove(AfterSignUpState.NOTE);
+            default -> throw new IllegalArgumentException(how);
+        }
     }
     void start() {assertNotNull(AfterSignUpState.begin(session,realm,auth,user,now::get));}
     AfterSignUpState.State state() {return AfterSignUpState.read(realm,auth,user,now.get());}
@@ -254,6 +320,10 @@ final class AfterSignUpMemoryStore implements org.keycloak.models.SingleUseObjec
     public boolean putIfAbsent(String key,long ttl) {
         beforeClaim.accept(key);Runnable hook=onNextClaim.getAndSet(null);if(hook!=null)hook.run();
         boolean added=values.putIfAbsent(key,Map.of())==null;if(added)lifespans.put(key,ttl);return added;
+    }
+    /** The short while after the first overtaken request is over. */
+    void endOvertaken() {
+        values.remove(lifespans.entrySet().stream().filter(e->e.getValue()==AfterSignUpState.OVERTAKEN_SECONDS).findFirst().orElseThrow().getKey());
     }
     public boolean contains(String key) {return values.containsKey(key);}
     public void close() {}

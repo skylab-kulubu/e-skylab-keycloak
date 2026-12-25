@@ -29,6 +29,11 @@ Leader gruplarına da verilmez (lider kendi ekibini core'un liderlik cevabıyla 
 `subject-request:manage` (kişisel veri başvurularının kaydını görür ve yönetir) da öyle: yalnız `ADMIN` ve
 `YK`'ya bir kez tohumlanır. core bu kaydın okunmasını da yazma sayar; bu yüzden DK onu `global:read` ile de
 okumaz ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md), runbook §19).
+Yıllık üyeliğin iki rolü vardır. `membership:manage` (kaydeder, iptal eder, yıl ayarını yapar) aynı
+kalıptadır: yalnız `ADMIN` ve `YK`'ya bir kez tohumlanır. `membership:record` (kaydeder ve kayıtları okur,
+iptal edemez) hiçbir gruba tohumlanmaz: kişi onu yalnız yetki paketi `/ROLLER/CORE-UYELIK-KAYIT`'a ("Üyelik
+kaydı") üye olarak alır, üyelik panelden verilir. İkisi de yazma rolüdür: DK almaz, kayıtları `global:read`
+ile okur. İkisi de yalnız kişiler içindir, servis hesabına verilmez (runbook §19, §26).
 
 ## Haber yayıncısı `core-news-publisher`
 

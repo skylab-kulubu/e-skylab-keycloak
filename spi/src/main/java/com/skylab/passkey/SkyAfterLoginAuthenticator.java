@@ -1,7 +1,9 @@
 package com.skylab.passkey;
 
 import com.skylab.account.EmailCodeSignUp;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MultivaluedMap;
+import jakarta.ws.rs.core.Response;
 import java.util.function.LongSupplier;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
@@ -75,7 +77,7 @@ public final class SkyAfterLoginAuthenticator implements Authenticator {
         }
         var state = state(context);
         if (state == null || state.stage() != AfterSignUpState.Stage.SCHOOL || !noActionInProgress(auth)) {
-            reject(context);
+            refuseSchoolChoice(context);
             return;
         }
         String choice = choice(context.getHttpRequest().getDecodedFormParameters(), CHOICE);
@@ -85,7 +87,7 @@ public final class SkyAfterLoginAuthenticator implements Authenticator {
                 return;
             }
             if (AfterSignUpState.move(context.getSession(), auth, state, AfterSignUpState.Stage.LINK_PENDING, clock) == null) {
-                reject(context);
+                refuseSchoolChoice(context);
                 return;
             }
             auth.setClientNote(Constants.KC_ACTION, "idp_link");
@@ -94,7 +96,7 @@ public final class SkyAfterLoginAuthenticator implements Authenticator {
             context.success();
         } else if ("skip".equals(choice)) {
             if (AfterSignUpState.move(context.getSession(), auth, state, AfterSignUpState.Stage.CREDENTIALS, clock) == null) {
-                reject(context);
+                refuseSchoolChoice(context);
                 return;
             }
             AfterSignUpState.scheduleCredentials(auth);
@@ -104,13 +106,34 @@ public final class SkyAfterLoginAuthenticator implements Authenticator {
         }
     }
 
+    /**
+     * A refusal ends the whole sign-in, so a request that only came second goes to the current step. The
+     * answer is thrown: a challenge would make this page the current step again.
+     */
+    private void refuseSchoolChoice(AuthenticationFlowContext context) {
+        var auth = context.getAuthenticationSession();
+        if (AfterSignUpState.overtaken(context.getSession(), context.getRealm(), auth, context.getUser(),
+                AfterSignUpState.Stage.SCHOOL, clock)) {
+            var state = state(context);
+            // Taken, but no result yet: this page is still the current step, and no address leads back to it.
+            boolean unanswered = state != null && state.stage() == AfterSignUpState.Stage.SCHOOL;
+            throw new WebApplicationException(unanswered ? schoolForm(context, false)
+                    : AfterSignUpState.currentStep(context.getSession(), context.getRealm(), auth, context.getUriInfo()));
+        }
+        reject(context);
+    }
+
     private static void schoolPage(AuthenticationFlowContext context, boolean error) {
+        context.challenge(schoolForm(context, error));
+    }
+
+    private static Response schoolForm(AuthenticationFlowContext context, boolean error) {
         boolean available = AfterSignUpState.nativeLinkSupported(context.getSession(), context.getRealm(),
                 context.getAuthenticationSession(), context.getUser());
         var form = context.form().setAttribute(LINK_AVAILABLE, available)
                 .setAttribute(LINK_DEFERRED, available ? "" : DEFERRED_COPY);
         if (error) form.setError(available ? "afterSignUpChooseAgain" : "afterSignUpSchoolDeferred");
-        context.challenge(form.createForm(TEMPLATE));
+        return form.createForm(TEMPLATE);
     }
 
     private boolean ordinaryLogin(AuthenticationFlowContext context) {

@@ -132,7 +132,7 @@ kimliklerdir; sağlayıcının adı ve bağlanan hesabın kullanıcı adı (okul
 | İlk Microsoft girişi var olan hesaba bağlandı ("Zaten hesabın var mı?" ya da parolayla doğrulama) | bir `FEDERATED_IDENTITY_LINK` |
 | Kişi açık hesabına bağladı (Hesap Merkezi ve kayıttan sonraki öneri, `kc_action=idp_link`) | bir `FEDERATED_IDENTITY_LINK` |
 | Bağlı hesapla yeniden giriş | yok |
-| Kişi bağı kaldırdı (hesap API'si, `DELETE /account/linked-accounts/{sağlayıcı}`) | bir `REMOVE_FEDERATED_IDENTITY` |
+| Kişi bağı kaldırdı (hesap API'si, `DELETE /account/linked-accounts/{sağlayıcı}`) | bir `REMOVE_FEDERATED_IDENTITY`; istemcisi isteği yapan uygulama değil, Keycloak'ın `account` istemcisidir |
 | Yöneticinin konsoldan ya da Admin API'siyle bağlaması, kaldırması | kullanıcı olayı yok: yönetici olayı `USER` `CREATE` / `DELETE`, `resourcePath` = `users/<id>/federated-identity/<sağlayıcı>` |
 
 Kayıttan hemen sonraki bağlamayı "yeni hesap" sayıp ayıklamak tüketicinin işidir. Keycloak'ın akış

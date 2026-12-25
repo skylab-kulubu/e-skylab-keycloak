@@ -777,7 +777,7 @@ for _ in $(seq 1 10); do
 done
 messages=$(rabbit_api -X POST -H 'content-type: application/json' \
   -d '{"count":200,"ackmode":"ack_requeue_false","encoding":"auto"}' "$RABBITMQ_URL/api/queues/%2F/$RABBITMQ_QUEUE/get")
-jq -e 'all(.[]; .routing_key | test("^KK\\.EVENT\\.CLIENT\\.e-skylab\\.SUCCESS\\.[^.]+\\.(REGISTER|UPDATE_EMAIL|UPDATE_PROFILE|DELETE_ACCOUNT|UPDATE_CREDENTIAL|REMOVE_CREDENTIAL)$"))' \
+jq -e 'all(.[]; .routing_key | test("^KK\\.EVENT\\.CLIENT\\.e-skylab\\.SUCCESS\\.[^.]+\\.(REGISTER|UPDATE_EMAIL|UPDATE_PROFILE|DELETE_ACCOUNT|UPDATE_CREDENTIAL|REMOVE_CREDENTIAL|FEDERATED_IDENTITY_LINK|REMOVE_FEDERATED_IDENTITY)$"))' \
   <<<"$messages" >/dev/null || fail "a user event outside the catalog reached the broker: $(jq -c '[.[].routing_key]' <<<"$messages")"
 jq -e --arg user "$new_id" --arg id "$register_id" --arg client "$APP" '
     [.[] | select(.routing_key | endswith(".REGISTER"))] as $registers

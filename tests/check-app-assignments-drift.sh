@@ -41,7 +41,10 @@ seed skynotify skynotify:mails:approve 'YK'
 core_roles=()
 for definition in "${CORE_ROLE_DEFINITIONS[@]}"; do
   core_roles+=("${definition%%|*}")
-  seed core "${definition%%|*}" "$(core_role_seed_names "${definition%%|*}")"
+  # A role seeded to no group (a permission package's) is in no Privileged expectation.
+  names=$(core_role_seed_names "${definition%%|*}")
+  [[ -n $names ]] || continue
+  seed core "${definition%%|*}" "$names"
 done
 seed skynotify skynotify:mails:write 'ADMIN YK'
 seed admin content:read 'ADMIN YK DK'
@@ -115,10 +118,13 @@ fazla drift /UYELER/DK admin content:write
 fazla drift /DK/ALT admin content:write
 fazla drift /UYELER/DK skynotify skynotify:mails:write
 # core's roles for ADMIN and YK, by name: a role the reconciler does not seed there is drift on them.
-for role in news:approve news:manage subject-request:manage workspace:manage; do
+for role in news:approve news:manage subject-request:manage workspace:manage membership:manage; do
   fazla BILGI /ADMIN core "$role"
   fazla BILGI /UYELER/YK core "$role"
 done
+# The permission package's role belongs on its /ROLLER leaf only: on ADMIN or YK it is drift.
+fazla drift /ADMIN core membership:record
+fazla drift /UYELER/YK core membership:record
 # On DK core's read roles and the holder's own short links are the panel's; every other core role the
 # reconciler makes is a write role, always drift there.
 for role in "${core_roles[@]}"; do

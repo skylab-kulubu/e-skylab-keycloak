@@ -89,9 +89,11 @@ CORE_SEEDED_ROLES=(event:manage season:manage ticket:manage ticket:validate comp
 CORE_REMOVED_ROLES=(event:manage season:manage ticket:manage ticket:validate competitor:manage
   competition:manage media:manage media:private:read certificate:manage users:manage groups:manage
   github:activity:read url:moderator)
-# The News roles (icerik-platformu ticket 06), subject-request:manage and workspace:manage as the core-roles step seeds them: to
+# The News roles (icerik-platformu ticket 06), subject-request:manage, workspace:manage and membership:manage as the core-roles step seeds them: to
 # ADMIN and YK, never to DK (write roles, config/dk-read-only.sh lists them).
-CORE_ADMIN_YK_ROLES=(news:approve news:manage subject-request:manage workspace:manage)
+CORE_ADMIN_YK_ROLES=(news:approve news:manage subject-request:manage workspace:manage membership:manage)
+# The permission package's role: in the realm, seeded to no group (the step leaves it unmarked).
+CORE_PACKAGE_ROLE=membership:record
 # DK's direct mappings once the step has run (the realm role DK stays: rol-temizligi F3).
 DK_AFTER='["core/audit:read","core/global:read","core/url:access","forms/skyforms:*","forms/skyforms:access","forms/skyforms:read-all","frontend-artlab/content:read","realm/DK","skynotify/skynotify:access","skynotify/skynotify:audit:read","skynotify/skynotify:mails:read","skynotify/skynotify:system-mails:read"]'
 OLD_MARK='2026-10-04T09:00:00Z /ADMIN,/UYELER/YK,/UYELER/DK'
@@ -296,7 +298,7 @@ for client in core forms frontend-artlab; do
     -s serviceAccountsEnabled=true >/dev/null
 done
 kcadm create clients -r "$REALM" -s clientId=skynotify -s publicClient=true >/dev/null
-for role in "${CORE_SEEDED_ROLES[@]}" "${CORE_ADMIN_YK_ROLES[@]}" url:create; do
+for role in "${CORE_SEEDED_ROLES[@]}" "${CORE_ADMIN_YK_ROLES[@]}" "$CORE_PACKAGE_ROLE" url:create; do
   kcadm create "clients/$(client_uuid "$REALM" core)/roles" -r "$REALM" -s "name=$role" >/dev/null
 done
 for role in skynotify:access skynotify:mails:read skynotify:system-mails:read skynotify:announcements:send skynotify:mails:approve \
@@ -371,7 +373,7 @@ printf '    before the core-roles step: PROBLEM (no core/global:read on DK), exi
 CURRENT_STAGE='the core-roles step seeds DK'"'"'s read roles'
 dk_skynotify_before=$(group_roles "$DK" | jq -c 'map(select(startswith("skynotify/")))')
 seeded=$(core_roles_step)
-expect_line "$seeded" '[reconcile] client roles of core (20 resource roles): created (global:read, audit:read)' 'the core read roles were not created'
+expect_line "$seeded" '[reconcile] client roles of core (22 resource roles): created (global:read, audit:read)' 'the core read roles were not created'
 expect_line "$seeded" "[reconcile] core role global:read: seeded once to $DK (granted to: $DK)" 'global:read was not seeded to DK alone'
 expect_line "$seeded" "[reconcile] core role audit:read: seeded once to /ADMIN,/UYELER/YK,$DK (granted to: /ADMIN, /UYELER/YK, $DK)" 'audit:read was not seeded to ADMIN, YK and DK'
 expect_line "$seeded" '[reconcile] Privileged roles of forms (3): created (skyforms:read-all)' 'skyforms:read-all was not created'
@@ -400,6 +402,8 @@ for path in /ADMIN /UYELER/YK; do
     || fail "the seed addition granted $path (DK alone was added): $(group_roles "$path")"
 done
 reject_line "$seeded" 'core role event:manage' 'a marked write role was seeded again'
+reject_line "$seeded" "core role $CORE_PACKAGE_ROLE" 'the permission package'"'"'s role was seeded to a group'
+[[ -z $(seed_mark core "$CORE_PACKAGE_ROLE") ]] || fail "$CORE_PACKAGE_ROLE was marked: $(seed_mark core "$CORE_PACKAGE_ROLE")"
 reject_line "$seeded" 'WARNING: no Privileged group' 'a Privileged group was reported missing'
 [[ $(seed_mark core global:read) =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ /UYELER/DK$ ]] \
   || fail "global:read lacks its mark: $(seed_mark core global:read)"

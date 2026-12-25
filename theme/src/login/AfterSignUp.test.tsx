@@ -1,7 +1,8 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { getDevKcContextForPage } from "../devKcContext";
 import KcPage from "./KcPage";
+import { installNavigationLoading } from "./navigationLoading";
 
 afterEach(cleanup);
 
@@ -44,6 +45,20 @@ describe("registration-only native choices", () => {
     expect(view.container.querySelector('input[type="password"], input[name="redirect_uri"], input[name="state"]')).toBeNull();
     expect(view.getByText(/Kodla girmeye devam edebilirsin/)).toBeVisible();
   });
+  it.each(["sky-after-sign-up-school.ftl", "sky-after-sign-up-credentials.ftl"] as const)(
+    "%s sends only the first choice, and takes one again after the back button", async pageId => {
+      const uninstall = installNavigationLoading();
+      try {
+        const view = await page(pageId, true);
+        const form = view.container.querySelector("form")!;
+        expect(fireEvent.submit(form)).toBe(true);
+        expect(fireEvent.submit(form)).toBe(false);
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+        expect(fireEvent.submit(form)).toBe(true);
+      } finally {
+        uninstall();
+      }
+    });
   it("translates both page copy and credential choices into English", async () => {
     const view = await page("sky-after-sign-up-credentials.ftl", undefined, "en");
     expect(view.getByRole("heading", { name: "Make signing in easier" })).toBeVisible();

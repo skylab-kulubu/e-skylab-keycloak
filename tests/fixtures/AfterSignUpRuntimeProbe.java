@@ -154,6 +154,7 @@ public final class AfterSignUpRuntimeProbe implements RealmResourceProviderFacto
         @POST @Path("continuation") public Response fault(@QueryParam("tab") String tab, @QueryParam("mode") String mode) throws Exception {
             var auth = auth(tab);
             if (auth == null || auth.getAuthNote(AfterSignUpState.NOTE) == null) return Response.status(404).build();
+            if (List.of("taken", "first-password", "first-skip").contains(mode)) return another(auth, mode);
             var tree = (com.fasterxml.jackson.databind.node.ObjectNode) JsonSerialization.mapper.readTree(auth.getAuthNote(AfterSignUpState.NOTE));
             if ("expire".equals(mode)) {
                 long now = org.keycloak.common.util.Time.currentTime();
@@ -161,6 +162,25 @@ public final class AfterSignUpRuntimeProbe implements RealmResourceProviderFacto
             } else if ("wrong-tab".equals(mode)) tree.put("tabId", "another-fixture-tab");
             else return Response.status(400).build();
             auth.setAuthNote(AfterSignUpState.NOTE, tree.toString());
+            return Response.noContent().build();
+        }
+
+        /**
+         * Another request answered the open page first. "taken": it has the page but no result yet;
+         * "first-…": its credential choice is written, the open form's own code still works.
+         */
+        private Response another(AuthenticationSessionModel auth, String mode) {
+            String raw = auth.getAuthNote(AfterSignUpState.NOTE);
+            var state = AfterSignUpState.read(session.getContext().getRealm(), auth, auth.getAuthenticatedUser(),
+                    org.keycloak.common.util.Time.currentTime());
+            var next = state != null && state.stage() == AfterSignUpState.Stage.SCHOOL
+                    ? AfterSignUpState.Stage.CREDENTIALS : AfterSignUpState.Stage.DONE;
+            if (state == null || AfterSignUpState.move(session, auth, state, next, org.keycloak.common.util.Time::currentTime) == null) {
+                return Response.status(409).build();
+            }
+            if ("taken".equals(mode)) auth.setAuthNote(AfterSignUpState.NOTE, raw);
+            else auth.removeRequiredAction(SignUpCredentialsRequiredAction.PROVIDER_ID);
+            if ("first-password".equals(mode)) auth.addRequiredAction("UPDATE_PASSWORD");
             return Response.noContent().build();
         }
     }

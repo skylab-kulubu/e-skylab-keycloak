@@ -52,7 +52,10 @@ class SignUpCredentialsRequiredActionTest {
         String expected=choice.equals("passkey")?"webauthn-register-passwordless":choice.equals("password")?"UPDATE_PASSWORD":null;
         if(expected==null)assertTrue(f.actions.isEmpty());else assertEquals(java.util.Set.of(expected),f.actions);
         verify(f.user,never()).addRequiredAction(anyString());verify(f.user,never()).setSingleAttribute(anyString(),anyString());
-        f.credentials.processAction(f.required);verify(f.required).failure(anyString());
+        // Once more: the choice stands, nothing is added and the sign-in goes on at its current step.
+        var before=java.util.Set.copyOf(f.actions);f.credentials.processAction(f.required);
+        assertEquals(before,f.actions);assertEquals(AfterSignUpState.Stage.DONE,f.state().stage());
+        f.assertCurrentStep(challenge(f));verify(f.required,never()).failure(any());verify(f.required,times(1)).success();
     }
     @Test void wrongStageOrExpiredStateCannotAddCredential() {
         var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.CREDENTIALS);f.now.addAndGet(600);
@@ -130,7 +133,8 @@ class SignUpCredentialsRequiredActionTest {
         f.store.onNextClaim.set(()->{f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,"passkey");f.credentials.processAction(f.required);});
         f.credentials.processAction(f.required);
         assertEquals(java.util.Set.of("webauthn-register-passwordless"),f.actions);
-        assertEquals(AfterSignUpState.Stage.DONE,f.state().stage());verify(f.required,times(1)).success();verify(f.required,times(1)).failure(anyString());
+        assertEquals(AfterSignUpState.Stage.DONE,f.state().stage());verify(f.required,times(1)).success();
+        f.assertCurrentStep(challenge(f));verify(f.required,never()).failure(any());
     }
     @Test void deadlineDuringAtomicClaimCannotPublishCredentialAction() {
         var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.CREDENTIALS);
@@ -142,8 +146,44 @@ class SignUpCredentialsRequiredActionTest {
         f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,"password");
         f.store.beforeClaim=key->{f.store.values.put(key,java.util.Map.of());throw new IllegalStateException("store unavailable");};
         assertThrows(IllegalStateException.class,()->f.credentials.processAction(f.required));assertTrue(f.actions.isEmpty());
-        f.store.beforeClaim=key->{};f.credentials.processAction(f.required);
+        // The stage stays taken with no result: for a short while that is another request still at work, then a refusal.
+        f.store.beforeClaim=key->{};f.credentials.processAction(f.required);f.credentials.processAction(f.required);
+        assertTrue(f.actions.isEmpty());verify(f.required,times(2)).challenge(any());verify(f.required,never()).failure(any());
+        String recent=f.store.lifespans.entrySet().stream().filter(e->e.getValue()==AfterSignUpState.OVERTAKEN_SECONDS).findFirst().orElseThrow().getKey();
+        f.store.values.remove(recent);
+        f.credentials.processAction(f.required);
+        assertTrue(f.actions.isEmpty());verify(f.required).failure(anyString());verify(f.required,times(2)).challenge(any());
+    }
+    @ParameterizedTest @ValueSource(strings={"expired","another-person","another-session","another-tab","another-client","altered","missing"})
+    void anInvalidRequestIsRefusedEvenAfterAnotherChoiceWon(String how) {
+        for(boolean decided:new boolean[]{false,true}) {
+            var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.CREDENTIALS);if(decided)f.stage(AfterSignUpState.Stage.DONE);
+            f.invalidate(how);f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,"password");
+            f.credentials.processAction(f.required);
+            assertRefused(f);
+        }
+    }
+    @Test void anotherActionOrAnUnsupportedClientIsRefusedNotTreatedAsOvertaken() {
+        var action=new AfterSignUpFixture();action.start();action.stage(AfterSignUpState.Stage.CREDENTIALS);action.clientNotes.put(Constants.KC_ACTION,"UPDATE_PASSWORD");
+        var client=new AfterSignUpFixture();client.start();client.stage(AfterSignUpState.Stage.CREDENTIALS);client.stage(AfterSignUpState.Stage.DONE);when(client.client.isEnabled()).thenReturn(false);
+        for(var f:java.util.List.of(action,client)) {
+            f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,"password");f.credentials.processAction(f.required);assertRefused(f);
+        }
+    }
+    @ParameterizedTest @ValueSource(strings={"SCHOOL","LINK_PENDING"})
+    void aChoiceBeforeItsPageIsRefused(String stage) {
+        var f=new AfterSignUpFixture();f.start();if(stage.equals("LINK_PENDING"))f.stage(AfterSignUpState.Stage.LINK_PENDING);
+        f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,"password");f.credentials.processAction(f.required);assertRefused(f);
+        assertEquals(stage,f.state().stage().name());
+    }
+    private static void assertRefused(AfterSignUpFixture f) {
         assertTrue(f.actions.isEmpty());verify(f.required).failure(anyString());
+        verify(f.required,never()).challenge(any());verify(f.required,never()).success();
+        verify(f.session.getTransactionManager(),never()).setRollbackOnly();
+    }
+    private static jakarta.ws.rs.core.Response challenge(AfterSignUpFixture f) {
+        var answer=org.mockito.ArgumentCaptor.forClass(jakarta.ws.rs.core.Response.class);
+        verify(f.required).challenge(answer.capture());return answer.getValue();
     }
     @Test void challengeRequiresBoundCredentialStage() {
         var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.CREDENTIALS);

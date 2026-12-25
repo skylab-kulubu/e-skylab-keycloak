@@ -404,24 +404,69 @@ for (const mode of ["expire", "wrong-tab"] as const) {
   });
 }
 
-test("parallel different credential choices produce at most one native challenge and cannot reopen DONE", async ({ browser }) => {
+type Answer = { status: number; location: string; body: string };
+// Two answers to the same page at the same moment, from two tabs or a double click.
+async function answerTogether(page: Page, context: BrowserContext, form: string, field: string, choices: string[]) {
+  const action = await page.locator(form).getAttribute("action");
+  const answers: Answer[] = await Promise.all(choices.map(async choice => {
+    const response = await context.request.post(action!, { form: { [field]: choice }, maxRedirects: 0 });
+    return { status: response.status(), location: response.headers()["location"] ?? "", body: await response.text() };
+  }));
+  // Neither answer ends the sign-in with an error at the app.
+  for (const { location } of answers) expect(location.startsWith(config.callbackUrl)).toBe(false);
+  console.log("B10 parallel answers:", JSON.stringify({ form, answers: answers.map(({ status, location }) =>
+    ({ status, path: location ? new URL(location).pathname.split("/").pop() : "" })) }));
+  return { action: action!, answers };
+}
+async function currentStep(page: Page) {
+  const url = new URL(page.url());
+  url.pathname = url.pathname.replace(/[^/]+$/, "required-action");
+  for (const parameter of ["execution", "session_code"]) url.searchParams.delete(parameter);
+  await page.goto(url.href);
+}
+const continuation = async (context: BrowserContext, tab: string | null) =>
+  await (await context.request.get(`${probe}/continuation?tab=${tab}`)).json() as
+    { found: boolean; stage: string; requiredActions: string[] };
+
+test("parallel different credential choices keep the first one, and the sign-in goes on at its step", async ({ browser }) => {
   const { context, page } = await fixture(browser, false);
   await withCleanup(page, async () => {
-    const { email } = await signup(page, context, "race");
+    const { email } = await signup(page, context, `race-${test.info().repeatEachIndex}`);
     await credentials(page);
-    const action = await page.locator("#kc-after-sign-up-credentials-form").getAttribute("action");
     const tab = new URL(page.url()).searchParams.get("tab_id");
-    const responses = await Promise.all(["password", "passkey"].map(choice => context.request.post(action!, {
-      form: { "sky-sign-up-credential-choice": choice }, maxRedirects: 0
-    })));
-    const bodies = await Promise.all(responses.map(r => r.text()));
-    const nativeChallenges = bodies.filter(body => body.includes('"login-update-password.ftl"') || body.includes('"webauthn-register.ftl"'));
-    expect(nativeChallenges.length).toBe(1);
-    const state = await (await context.request.get(`${probe}/continuation?tab=${tab}`)).json();
+    const native = { password: '"login-update-password.ftl"', passkey: '"webauthn-register.ftl"' };
+    const { action, answers } = await answerTogether(page, context, "#kc-after-sign-up-credentials-form",
+      "sky-sign-up-credential-choice", Object.keys(native));
+    const opened = Object.values(native).filter(template => answers.some(({ body }) => body.includes(template)));
+    expect(opened.length).toBe(1);
+    const nativeActions = ["UPDATE_PASSWORD", "webauthn-register-passwordless"];
+    const chosen = opened[0] === native.password ? nativeActions[0] : nativeActions[1];
+    const state = await continuation(context, tab);
+    expect(state.found).toBe(true);
     expect(state.stage).toBe("DONE");
-    expect(state.requiredActions.filter((a: string) => a === "UPDATE_PASSWORD" || a === "webauthn-register-passwordless").length).toBeLessThanOrEqual(1);
-    const replay = await context.request.post(action!, { form: { "sky-sign-up-credential-choice": "password" }, maxRedirects: 0 });
+    expect(state.requiredActions.filter(a => nativeActions.includes(a))).toEqual([chosen]);
+    await currentStep(page);
+    expect((await page.content()).includes(opened[0])).toBe(true);
+    const replay = await context.request.post(action, { form: { "sky-sign-up-credential-choice": "password" }, maxRedirects: 0 });
     expect((await replay.text()).includes('"sky-after-sign-up-credentials.ftl"')).toBe(false);
+    expect((await continuation(context, tab)).requiredActions.filter(a => nativeActions.includes(a))).toEqual([chosen]);
     expect((await person(context, email)).credentials).toEqual([]);
+  }, [() => context.close()]);
+});
+
+test("parallel different school choices keep the first one, and the sign-in goes on at its step", async ({ browser }) => {
+  const { context, page } = await fixture(browser, true);
+  await withCleanup(page, async () => {
+    const { email } = await signup(page, context, `school-race-${test.info().repeatEachIndex}`);
+    const tab = new URL(page.url()).searchParams.get("tab_id");
+    await answerTogether(page, context, "#kc-after-sign-up-school-form", "sky-sign-up-school-choice", ["link", "skip"]);
+    const state = await continuation(context, tab);
+    expect(state.found).toBe(true);
+    expect(["LINK_PENDING", "CREDENTIALS"]).toContain(state.stage);
+    await currentStep(page);
+    if (state.stage === "LINK_PENDING") await nativeConfirmation(page);
+    else await expect(page.locator("#kc-after-sign-up-credentials-form")).toBeVisible();
+    expect((await continuation(context, tab)).stage).toBe(state.stage);
+    expect((await person(context, email)).links).toBe(0);
   }, [() => context.close()]);
 });

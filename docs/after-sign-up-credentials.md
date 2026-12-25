@@ -67,8 +67,12 @@ eder, deadline/current note'u tekrar kontrol eder. Farklı password/passkey seç
 claim'inde tek kazanana iner; stale DONE eski sayfayı yeniden açamaz. Başlangıç için ayrı binding
 claim'i iki authenticate'ın farklı nonce yazmasını önler. Auth-note API'sinin CAS olduğu iddia edilmez.
 
+Aynı sayfaya aynı anda iki yanıt gelirse (çift tıklama, iki sekme) ilki geçerlidir. İkincisi hiçbir şey
+yazmaz, oturumu kapatmaz ve o anki adıma yönlenir. Kapsül geçerli ve bu oturuma bağlı değilse istek
+ikinci yanıt sayılmaz, aşağıdaki gibi reddedilir.
+
 Claim sonrası publish/cache hatasında claim geri açılmaz; belirsiz ikinci eylem yerine failclosed
-kalır. Kişi yeni giriş başlatabilir, hesabı ve adları korunur. Başlatılmış native AIA/credential action
+kalır. Sonraki istekler 10 saniye boyunca ikinci yanıt gibi yönlenir, sonra reddedilir. Kişi yeni giriş başlatabilir, hesabı ve adları korunur. Başlatılmış native AIA/credential action
 kendi Keycloak yaşam döngüsünü sürdürür; B10 kapsülü onun yerine geçen bir Sudo/bearer proof değildir.
 
 Credential seçim POST'unda geçersiz kapsül `RequiredActionContext.failure(INVALID_REQUEST)`

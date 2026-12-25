@@ -3,16 +3,21 @@ package com.skylab.passkey;
 import com.skylab.account.EmailCodeSignUp;
 import com.skylab.broker.SkyMicrosoftIdentityProvider;
 import org.keycloak.services.resources.IdentityBrokerService;
+import org.keycloak.services.resources.LoginActionsService;
 import java.util.Set;
 import java.util.List;
 import java.util.HexFormat;
 import java.security.MessageDigest;
 import java.util.function.LongSupplier;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
+import org.keycloak.authentication.AuthenticationProcessor;
 import org.keycloak.common.util.SecretGenerator;
 import org.keycloak.common.util.Base64Url;
 import org.keycloak.models.AccountRoles;
 import org.keycloak.models.AuthenticationExecutionModel;
 import org.keycloak.models.ClientModel;
+import org.keycloak.models.Constants;
 import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
@@ -28,6 +33,8 @@ final class AfterSignUpState {
     static final String NOTE = "sky-after-sign-up.state";
     static final String YTU_ALIAS = "OBS";
     static final long TTL_SECONDS = 600;
+    /** How long a taken stage whose result does not show up still counts as another request's work. */
+    static final long OVERTAKEN_SECONDS = 10;
     private static final Set<String> FIELDS = Set.of("stage", "realmId", "userId", "rootId", "tabId", "clientId", "nonce", "issuedAt", "expiresAt");
 
     enum Stage { SCHOOL, LINK_PENDING, CREDENTIALS, DONE }
@@ -96,13 +103,48 @@ final class AfterSignUpState {
                 || state.stage() == Stage.CREDENTIALS && next == Stage.DONE;
         if (!allowed) throw new IllegalArgumentException("Invalid sign-up stage transition");
         if (!encoded(state).equals(auth.getAuthNote(NOTE))) return null;
-        String key = "sky-auth:after-sign-up:claim:" + digest(List.of(state.realmId(), state.userId(), state.rootId(),
-                state.tabId(), state.clientId(), state.nonce(), state.stage().name()));
-        if (!claim(session, key, state.expiresAt(), clock) || !encoded(state).equals(auth.getAuthNote(NOTE))) return null;
+        if (!claim(session, claimKey(state), state.expiresAt(), clock) || !encoded(state).equals(auth.getAuthNote(NOTE))) return null;
         State moved = new State(next, state.realmId(), state.userId(), state.rootId(), state.tabId(),
                 state.clientId(), state.nonce(), state.issuedAt(), state.expiresAt());
         store(auth, moved);
         return moved;
+    }
+
+    /**
+     * True when another request of this same sign-up answered the page of {@code expected} first: the
+     * capsule is valid and bound here, and its stage is already past that page or taken. An expired,
+     * altered or foreign capsule is never overtaken; its request is refused as before.
+     */
+    static boolean overtaken(KeycloakSession session, RealmModel realm, AuthenticationSessionModel auth, UserModel user,
+                             Stage expected, LongSupplier clock) {
+        long now = clock.getAsLong();
+        State current = read(realm, auth, user, now);
+        if (current == null) return false;
+        if (current.stage() != expected) return current.stage().compareTo(expected) > 0;
+        var store = session.singleUseObjects();
+        String key = claimKey(current);
+        if (store == null || !store.contains(key)) return false;
+        // Taken, but the new stage is not visible yet. If the other request failed halfway it never will
+        // be, and the same page would come back until the capsule expires: so only for a short while.
+        String seen = key + ":overtaken", recent = key + ":overtaken-recently";
+        if (store.contains(seen)) return store.contains(recent);
+        store.putIfAbsent(recent, OVERTAKEN_SECONDS);
+        store.putIfAbsent(seen, current.expiresAt() - now);
+        return true;
+    }
+
+    /**
+     * The answer to an overtaken request: Keycloak's own page for the step the sign-up is on now. The
+     * request's transaction is rolled back, so its older copy of the authentication session cannot
+     * replace the one the other request wrote.
+     */
+    static Response currentStep(KeycloakSession session, RealmModel realm, AuthenticationSessionModel auth, UriInfo uriInfo) {
+        session.getTransactionManager().setRollbackOnly();
+        return Response.seeOther(LoginActionsService.loginActionsBaseUrl(uriInfo).path(LoginActionsService.REQUIRED_ACTION)
+                .queryParam(Constants.CLIENT_ID, auth.getClient().getClientId())
+                .queryParam(Constants.TAB_ID, auth.getTabId())
+                .queryParam(Constants.CLIENT_DATA, AuthenticationProcessor.getClientData(session, auth))
+                .build(realm.getName())).build();
     }
 
     /** Credential offers are sign-up actions, independent of Account API and IdP-link scopes. */
@@ -184,6 +226,11 @@ final class AfterSignUpState {
         long remaining = expiresAt - clock.getAsLong();
         if (session == null || remaining <= 0 || remaining > TTL_SECONDS || session.singleUseObjects() == null) return false;
         return session.singleUseObjects().putIfAbsent(key, remaining) && clock.getAsLong() < expiresAt;
+    }
+
+    private static String claimKey(State state) {
+        return "sky-auth:after-sign-up:claim:" + digest(List.of(state.realmId(), state.userId(), state.rootId(),
+                state.tabId(), state.clientId(), state.nonce(), state.stage().name()));
     }
 
     private static String digest(List<String> binding) {

@@ -168,7 +168,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  docker exec -i "$CONTAINER" /opt/keycloak/bin/kcadm.sh "$command" --config "$ADMIN_CONFIG" "$@" \
+  kcadm_call "$CONTAINER" "$command" --config "$ADMIN_CONFIG" "$@" \
     2> >(grep -v -e '^Created new ' -e '^$' >&2 || true)
 }
 
@@ -559,6 +559,7 @@ done
 curl -fsS "$BASE_URL/realms/master" >/dev/null || { docker logs "$CONTAINER" 2>&1 | tail -n 40 >&2; fail "Keycloak did not start ($IMAGE)"; }
 sessions_login
 kcadm_jvm_dump "$CONTAINER" "$ADMIN_CONFIG"
+kcadm_resident_start "$CONTAINER"
 docker logs "$CONTAINER" >"$STATE_DIR/server.log" 2>&1
 grep -Fq 'skynotify_enabled client=keycloak-mailer' "$STATE_DIR/server.log" || fail 'the SkyNotify provider is not on'
 printf '    stock Keycloak in dev mode with the SPI jar (%s), daily limit %s, SkyNotify fixture\n' "$(basename -- "$SPI_JAR")" "$DAILY_LIMIT"

@@ -86,7 +86,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  docker exec -i "$CONTAINER" /opt/keycloak/bin/kcadm.sh "$command" --config "$ADMIN_CONFIG" "$@" \
+  kcadm_call "$CONTAINER" "$command" --config "$ADMIN_CONFIG" "$@" \
     2> >(grep -v -e '^Created new ' -e '^$' >&2 || true)
 }
 
@@ -202,6 +202,7 @@ start_keycloak() {
     --server http://localhost:8080 --realm master --user admin --password "$ADMIN_PASSWORD" >/dev/null 2>&1 \
     || fail 'kcadm login failed'
   kcadm_jvm_dump "$CONTAINER" "$ADMIN_CONFIG"
+  kcadm_resident_start "$CONTAINER"
 
   kcadm create realms -s "realm=$REALM" -s enabled=true >/dev/null
   kcadm create clients -r "$REALM" -s "clientId=$APP" -s publicClient=true -s standardFlowEnabled=true \

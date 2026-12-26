@@ -2214,8 +2214,14 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  "${KCADM[@]}" "$command" --config "$ADMIN_CONFIG" "$@"
+  kcadm_call "$KCADM_CONTAINER" "$command" --config "$ADMIN_CONFIG" "$@"
 }
+# The harness's own writes and the contract scripts' run in one resident JVM (tests/kcadm-resident.sh);
+# the reconciler, the operator scripts and the session comparisons start kcadm.sh as production does.
+KCADM_CONTAINER=$("${COMPOSE[@]}" ps -q keycloak)
+[[ -n $KCADM_CONTAINER ]] || fail 'the Keycloak container has no id'
+export KCADM_CONTAINER
+kcadm_resident_start "$KCADM_CONTAINER"
 
 CURRENT_STAGE='scoped reconciler bootstrap'
 "${COMPOSE[@]}" run --rm --no-deps keycloak-bootstrap >/dev/null
@@ -2288,6 +2294,62 @@ if group_runs erasure; then
   grep -qi 'not found' "$TEST_STATE_DIR/kcadm-rest-404.log" \
     || fail 'kcadm REST read of a missing client did not say "not found"'
   unset -f kcadm_rest_same
+fi
+
+# A call in the resident JVM prints and does what a kcadm.sh of its own does (tests/kcadm-resident.sh):
+# the same fixture life (a client, its role, a group; writes, reads kcadm_rest_get does not take, stdin,
+# non-ASCII text, refusals) once through each, every status, stdout and stderr compared with the ids
+# hidden. It leaves the realm as it was. In the erasure group and in a full run, as above.
+if group_runs erasure && [[ ${KCADM_RESIDENT:-1} != 0 ]]; then
+  CURRENT_STAGE='resident kcadm calls equal kcadm.sh calls'
+  docker exec "$KCADM_CONTAINER" bash /tmp/kcadm-resident/container.sh ready \
+    || fail 'the resident kcadm JVM does not run'
+  resident_step() { # resident_step ARG...: one call of $resident_runner, recorded in $resident_log
+    local status=0 command=$1
+    shift
+    "${resident_runner[@]}" "$command" --config "$ADMIN_CONFIG" "$@" \
+      <"$TEST_STATE_DIR/resident-stdin" >"$TEST_STATE_DIR/resident-out" 2>"$TEST_STATE_DIR/resident-err" || status=$?
+    {
+      printf '== %s %s\n-- status %s\n' "$command" "$*" "$status"
+      cat "$TEST_STATE_DIR/resident-out"
+      printf -- '-- stderr\n'
+      cat "$TEST_STATE_DIR/resident-err"
+    } | sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/ID/g' >>"$resident_log"
+  }
+  for resident_way in jvm-per-call resident; do
+    resident_log=$TEST_STATE_DIR/resident-$resident_way.log
+    : >"$resident_log"
+    : >"$TEST_STATE_DIR/resident-stdin"
+    resident_runner=("${KCADM[@]}")
+    [[ $resident_way == jvm-per-call ]] || resident_runner=(kcadm_call "$KCADM_CONTAINER")
+    resident_step create clients -r e-skylab-test -s clientId=resident-check -s 'name=Öğrenci kaydı' -i
+    resident_client=$(<"$TEST_STATE_DIR/resident-out")
+    [[ $resident_client =~ ^[0-9a-f-]{36}$ ]] || { cat "$resident_log" >&2; fail "no client id ($resident_way)"; }
+    resident_step create clients -r e-skylab-test -s clientId=resident-check
+    resident_step get "clients/$resident_client" -r e-skylab-test --fields clientId,name,enabled
+    printf '{"description":"şifre: ışık","enabled":false}' >"$TEST_STATE_DIR/resident-stdin"
+    resident_step update "clients/$resident_client" -r e-skylab-test -m -f -
+    : >"$TEST_STATE_DIR/resident-stdin"
+    resident_step get "clients/$resident_client" -r e-skylab-test --fields name,description,enabled --format csv
+    resident_step create "clients/$resident_client/roles" -r e-skylab-test -s name=resident-role
+    resident_step create groups -r e-skylab-test -s name=resident-group -i
+    resident_group=$(<"$TEST_STATE_DIR/resident-out")
+    [[ $resident_group =~ ^[0-9a-f-]{36}$ ]] || { cat "$resident_log" >&2; fail "no group id ($resident_way)"; }
+    resident_step add-roles -r e-skylab-test --gid "$resident_group" --cclientid resident-check --rolename resident-role
+    resident_step get-roles -r e-skylab-test --gid "$resident_group" --cclientid resident-check --fields name,clientRole
+    resident_step remove-roles -r e-skylab-test --gid "$resident_group" --cclientid resident-check --rolename resident-role
+    resident_step get-roles -r e-skylab-test --gid "$resident_group" --cclientid resident-check --fields name
+    resident_step set-password -r e-skylab-test --username resident-nobody --new-password resident-check-1
+    resident_step delete "groups/$resident_group" -r e-skylab-test
+    resident_step delete "clients/$resident_client" -r e-skylab-test
+    resident_step delete "clients/$resident_client" -r e-skylab-test
+    resident_step get "clients/$resident_client" -r e-skylab-test --fields id
+    resident_step get clients -r e-skylab-test --no-such-option
+  done
+  diff "$TEST_STATE_DIR/resident-jvm-per-call.log" "$TEST_STATE_DIR/resident-resident.log" >&2 \
+    || fail 'a call in the resident kcadm JVM differs from the same call with kcadm.sh'
+  grep -q 'ışık' "$TEST_STATE_DIR/resident-resident.log" || fail 'the comparison read no non-ASCII text back'
+  unset -f resident_step
 fi
 
 # Reproduce the production drift that originally caused every Account REST

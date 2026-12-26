@@ -25,15 +25,18 @@ final class RabbitMqConfig {
 
     /**
      * The user events of the event catalog (ADR-0071): what core wakes its user sync for, and the
-     * two credential events, from which core tells the person that a password, an authenticator app
+     * credential events, from which core tells the person that a password, an authenticator app
      * or a passkey of theirs changed. Keycloak sends each credential change twice, as
      * UPDATE_CREDENTIAL or REMOVE_CREDENTIAL and as its deprecated twin (UPDATE_PASSWORD,
-     * UPDATE_TOTP, REMOVE_TOTP); the twin is not here, so one change is one event. No other type
-     * ever leaves Keycloak; KK_TO_RMQ_EVENT_TYPES can only narrow it.
+     * UPDATE_TOTP, REMOVE_TOTP); the twin is not here, so one change is one event. The last two say
+     * that a sign-in account of an identity provider was linked to an account that already existed
+     * (a first sign-in that opens a new account is REGISTER alone) or removed by its owner; core
+     * tells the person. No other type ever leaves Keycloak; KK_TO_RMQ_EVENT_TYPES can only narrow it.
      */
     static final Set<EventType> CATALOG_EVENT_TYPES = Collections.unmodifiableSet(new LinkedHashSet<>(List.of(
             EventType.REGISTER, EventType.UPDATE_EMAIL, EventType.UPDATE_PROFILE, EventType.DELETE_ACCOUNT,
-            EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL)));
+            EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL,
+            EventType.FEDERATED_IDENTITY_LINK, EventType.REMOVE_FEDERATED_IDENTITY)));
 
     /**
      * The admin events of the catalog: each resource type with its own operations. USER: every write

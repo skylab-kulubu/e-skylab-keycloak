@@ -1,7 +1,7 @@
 # Keycloak olayları RabbitMQ'ya ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md))
 
 İmajdaki `keycloak-to-rabbitmq` olay dinleyicisi (`rabbitmq-provider/`,
-`keycloak-to-rabbit-3.7.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
+`keycloak-to-rabbit-3.8.0.jar`) Keycloak'ın kullanıcı ve yönetici olaylarından
 **yalnız olay kataloğundakileri**, **yalnız kimliklerle** RabbitMQ'ya yayımlar
 (giriş bilgisi olaylarında bir de türü: parola, doğrulama uygulaması, geçiş anahtarı).
 Olay, onu doğuran Keycloak işleminde giden kutusuna yazılır ve broker onaylayana
@@ -10,7 +10,7 @@ Tüketici core'dur: hesap olaylarında (`REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROF
 `DELETE_ACCOUNT`) ve yönetici `USER` olaylarında `usersync.Wake()` çağırır, verinin
 kendisini Keycloak'tan okur ([ADR 0008](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0008-jit-local-users.md), core-backend #270). Olay yalnız
 eşitlemeyi hızlandırır; 5 dakikalık tur kaçanı yine yakalar. Giriş bilgisi olayları
-(3.7.0) ayrıdır: eşitleme için değil, kişiye haber vermek içindir ve kaçanı
+(3.7.0) ve giriş hesabı olayları (3.8.0) ayrıdır: eşitleme için değil, kişiye haber vermek içindir ve kaçanı
 yakalayan bir tur yoktur.
 
 ## Ne yayımlanır
@@ -23,6 +23,8 @@ yakalayan bir tur yoktur.
 | `DELETE_ACCOUNT` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.DELETE_ACCOUNT` | Hesap konsolundan silme (bizde kapalı olmalı; gelirse core uyarı yazar) |
 | `UPDATE_CREDENTIAL` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.UPDATE_CREDENTIAL` | Kişi parolasını koydu ya da değiştirdi, doğrulama uygulaması ya da geçiş anahtarı ekledi (aşağıda "Giriş bilgisi olayları") |
 | `REMOVE_CREDENTIAL` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.REMOVE_CREDENTIAL` | Kişi doğrulama uygulamasını ya da geçiş anahtarını kaldırdı |
+| `FEDERATED_IDENTITY_LINK` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.FEDERATED_IDENTITY_LINK` | Var olan hesaba kimlik sağlayıcının (YTÜ Microsoft) bir giriş hesabı bağlandı (aşağıda "Giriş hesabı olayları") |
+| `REMOVE_FEDERATED_IDENTITY` | `KK.EVENT.CLIENT.<realm>.SUCCESS.<clientId>.REMOVE_FEDERATED_IDENTITY` | Kişi bağlı giriş hesabını kaldırdı |
 | admin `USER` `CREATE`, `UPDATE`, `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.USER.<CREATE\|UPDATE\|DELETE>` | Admin API'siyle kullanıcı yazımı |
 | admin `GROUP` yalnız `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP.DELETE` | Konsoldan ya da Admin API'siyle grup (alt grup dahil) silindi |
 | admin `GROUP_MEMBERSHIP` `CREATE`, `DELETE` | `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.<CREATE\|DELETE>` | Konsoldan ya da Admin API'siyle kullanıcı gruba eklendi ya da gruptan çıkarıldı |
@@ -106,7 +108,7 @@ deneme (`*_ERROR`, hata taşıyan olay) de düşer.
 | Geçiş anahtarının adını değiştirme, giriş, parola özetinin girişte yenilenmesi | yok |
 
 **Sözleşme sürümü.** Alan ve tür eklemek eski tüketiciyi kırmaz: şema sürümü `:1` kalır
-(alan çıkarmak ya da anlamını değiştirmek artırır), belge sürümü 3.7.0'dır. Türü tanımayan core
+(alan çıkarmak ya da anlamını değiştirmek artırır), belge sürümü sağlayıcınınkidir. Türü tanımayan core
 mesajı alır, onaylar ve yok sayar.
 
 **Yayından önce bağ.** Katalog koddadır ve `KK_TO_RMQ_EVENT_TYPES` production'da ayarlı değildir:
@@ -117,6 +119,33 @@ mesajlar `unrouted`'a düşer ve alarmı çalar:
 - `KK.EVENT.CLIENT.{keycloak_realm}.SUCCESS.*.REMOVE_CREDENTIAL` → `core.keycloak`
 
 Olayları kapatmak gerekirse `KK_TO_RMQ_EVENT_TYPES=REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT`.
+
+## Giriş hesabı olayları (3.8.0)
+
+Hesabına bir giriş hesabı (YTÜ Microsoft) bağlanan ya da bağı kaldırılan kişiye core haber versin
+diye `FEDERATED_IDENTITY_LINK` ve `REMOVE_FEDERATED_IDENTITY` yayımlanır. Gövde ötekiler gibi yalnız
+kimliklerdir; sağlayıcının adı ve bağlanan hesabın kullanıcı adı (okul adresi) gitmez.
+
+| Yol | Olay |
+| --- | --- |
+| İlk Microsoft girişi yeni hesap açtı | yalnız `REGISTER` |
+| İlk Microsoft girişi var olan hesaba bağlandı ("Zaten hesabın var mı?" ya da parolayla doğrulama) | bir `FEDERATED_IDENTITY_LINK` |
+| Kişi açık hesabına bağladı (Hesap Merkezi ve kayıttan sonraki öneri, `kc_action=idp_link`) | bir `FEDERATED_IDENTITY_LINK` |
+| Bağlı hesapla yeniden giriş | yok |
+| Kişi bağı kaldırdı (hesap API'si, `DELETE /account/linked-accounts/{sağlayıcı}`) | bir `REMOVE_FEDERATED_IDENTITY`; istemcisi isteği yapan uygulama değil, Keycloak'ın `account` istemcisidir |
+| Yöneticinin konsoldan ya da Admin API'siyle bağlaması, kaldırması | kullanıcı olayı yok: yönetici olayı `USER` `CREATE` / `DELETE`, `resourcePath` = `users/<id>/federated-identity/<sağlayıcı>` |
+
+Kayıttan hemen sonraki bağlamayı "yeni hesap" sayıp ayıklamak tüketicinin işidir. Keycloak'ın akış
+olayları (`IDENTITY_PROVIDER_FIRST_LOGIN`, `IDENTITY_PROVIDER_LINK_ACCOUNT`,
+`FEDERATED_IDENTITY_OVERRIDE_LINK`) katalogda değildir: bağın kendisini söylemezler.
+
+Önce iki bağ kurulur, sonra imaj yayınlanır (yukarıdaki kural):
+
+- `KK.EVENT.CLIENT.{keycloak_realm}.SUCCESS.*.FEDERATED_IDENTITY_LINK` → `core.keycloak`
+- `KK.EVENT.CLIENT.{keycloak_realm}.SUCCESS.*.REMOVE_FEDERATED_IDENTITY` → `core.keycloak`
+
+Yalnız bu iki olayı kapatmak gerekirse
+`KK_TO_RMQ_EVENT_TYPES=REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT,UPDATE_CREDENTIAL,REMOVE_CREDENTIAL`.
 
 ## Zarf: CloudEvents 1.0, ikili kip (3.4.0)
 
@@ -369,7 +398,7 @@ yayımlayacağını bir satırda söyler.
 | `KK_TO_RMQ_CA_CERT_FILE` | boş | Geçişten sonra konteynere bağlanan kök CA dosyasının yolu | Bir ya da daha çok sertifikalı PEM; doluysa trust store kullanılmaz |
 | `KK_TO_RMQ_TRUST_STORE`, `KK_TO_RMQ_TRUST_STORE_PASS` | boş | — | Yalnız TLS ile ve `KK_TO_RMQ_CA_CERT_FILE` boşken (JKS); ikisi de boşsa JVM'in varsayılan güven deposu |
 | `KK_TO_RMQ_KEY_STORE`, `KK_TO_RMQ_KEY_STORE_PASS` | boş | — | Yalnız TLS istemci sertifikasıyla (PKCS12) |
-| `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT,UPDATE_CREDENTIAL,REMOVE_CREDENTIAL` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
+| `KK_TO_RMQ_EVENT_TYPES` | katalog: `REGISTER,UPDATE_EMAIL,UPDATE_PROFILE,DELETE_ACCOUNT,UPDATE_CREDENTIAL,REMOVE_CREDENTIAL,FEDERATED_IDENTITY_LINK,REMOVE_FEDERATED_IDENTITY` | ayarlanmaz | Virgüllü liste katalogu **daraltır**; boş değer hiçbir kullanıcı olayı göndermez; katalog dışı ad hata satırıyla yok sayılır |
 | `KK_TO_RMQ_ADMIN_RESOURCES` | katalog: `USER,GROUP,GROUP_MEMBERSHIP` | Bugün `USER,GROUP`; `GROUP_MEMBERSHIP` bağı production'da kurulunca `USER,GROUP,GROUP_MEMBERSHIP` | Aynı kural (`USER`: yalnız kullanıcı olayları); işlemler kaynağın katalogdaki kümesidir, ayarlanmaz. Varsayılan bütün katalog olduğu için ayarsız açılan dinleyici `GROUP.DELETE` ve `GROUP_MEMBERSHIP` de yayımlar; bağı yokken o mesaj `unrouted`'a düşer (`unrouted` alarmı). Açık liste yeni kaynağı kendiliğinden almaz: `USER,GROUP` yazılı ortamda üyelik olayı, değer değişene kadar çıkmaz |
 
 Production Keycloak bir Dokploy Application'dır: değerler env sekmesine
@@ -551,7 +580,11 @@ eler). Tabloları silmek gerekmez.
   sıfırlama, hesap SPI'si ve geçiş anahtarı töreni boyunca depolanan her `UPDATE_CREDENTIAL` ve
   `REMOVE_CREDENTIAL` broker'a kendi kimliğiyle ve türüyle tam bir kez gelir; eskimiş eşler,
   reddedilen denemeler ve Admin API'siyle konan parola gelmez; gövdede etiket, giriş bilgisi
-  kimliği, adres ve IP yoktur.
+  kimliği, adres ve IP yoktur. Aynı kuyrukta (3.8.0): kişinin hesap API'siyle kaldırdığı giriş
+  hesabı tek bir `REMOVE_FEDERATED_IDENTITY` olarak gelir; Admin API'siyle bağlama ve kaldırma
+  hiçbir giriş hesabı olayı üretmez.
+- `tests/ytu-first-login.sh` (3.8.0): yeni hesap açan ilk giriş ve bağlı hesapla yeniden giriş
+  `FEDERATED_IDENTITY_LINK` üretmez; var olan hesaba bağlanma ve `kc_action=idp_link` birer tane üretir.
 - `tests/sign-up-by-email-code.sh`: e-posta koduyla kayıt ([ADR 0063](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0063-email-code-sign-in-and-self-registration-ytu-optional.md)) tek bir
   `REGISTER` mesajı üretir (`KK.EVENT.CLIENT.e-skylab.SUCCESS.<istemci>.REGISTER`,
   `message-id` = depolanan `REGISTER` olayının kimliği); kayıttan sonraki

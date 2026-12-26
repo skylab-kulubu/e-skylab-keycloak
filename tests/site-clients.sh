@@ -118,7 +118,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  docker exec -i "$CONTAINER" /opt/keycloak/bin/kcadm.sh "$command" --config "$KCADM_CONFIG" "$@" \
+  kcadm_call "$CONTAINER" "$command" --config "$KCADM_CONFIG" "$@" \
     2> >(grep -v -e '^Created new ' -e '^$' >&2 || true)
 }
 
@@ -229,6 +229,7 @@ docker exec "$CONTAINER" /opt/keycloak/bin/kcadm.sh config credentials --config 
   --server http://localhost:8080 --realm master --user admin --password "$ADMIN_PASSWORD" >/dev/null 2>&1 \
   || fail 'kcadm login failed'
 kcadm_jvm_dump "$CONTAINER" "$KCADM_CONFIG"
+kcadm_resident_start "$CONTAINER"
 docker exec -i "$CONTAINER" sh -c 'cat > /tmp/site-clients.sh' <"$CLIENTS_SCRIPT"
 docker exec -i "$CONTAINER" sh -c 'cat > /tmp/site-editor-grants.sh' <"$GRANTS_SCRIPT"
 docker exec -i "$CONTAINER" sh -c 'cat > /tmp/inscribed-cms-roles.sh' <"$ROLES_SCRIPT"
@@ -679,16 +680,26 @@ secret=''
 site_parity_drift() {
   kcadm update "clients/$(client_uuid frontend-artlab)" -r "$REALM" -s "redirectUris=[\"$CALLBACK\",\"http://localhost:3000/*\"]" >/dev/null
 }
-session_parity 'site-clients --check' : -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
+# The three checks write nothing and run at once; the apply below repairs its own drift, so they read
+# the realm it leaves too.
+session_parity_begin 'site-clients --check' -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
   bash /tmp/site-clients.sh --kcadm-config "$KCADM_CONFIG" --check
-cat "$SESSION_PARITY_LOG" >>"$OUTPUTS"
+parity_check_log=$SESSION_PARITY_LOG
+session_parity_begin 'site-editor-grants --check' -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
+  bash /tmp/site-editor-grants.sh --kcadm-config "$KCADM_CONFIG" --check
+parity_grants_log=$SESSION_PARITY_LOG
+session_parity_begin 'inscribed-cms-roles --check' -e "KEYCLOAK_REALM=$REALM" -- \
+  bash /tmp/inscribed-cms-roles.sh --kcadm-config "$KCADM_CONFIG" --check
+parity_roles_log=$SESSION_PARITY_LOG
+session_parity_end
+cat "$parity_check_log" "$parity_grants_log" "$parity_roles_log" >>"$OUTPUTS"
 # A copy of the script alone (a wizard runs main's copy from /tmp) has no session beside it: with on, a
 # JVM per call and the same bytes; with required it stops before a login (exit 2).
 docker exec "$CONTAINER" sh -c 'mkdir -p /tmp/alone && cp /tmp/site-clients.sh /tmp/alone/'
 session_parity_run on "$SESSION_PARITY_DIR/alone.log" -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
   bash /tmp/alone/site-clients.sh --kcadm-config "$KCADM_CONFIG" --check
-cmp -s "$SESSION_PARITY_LOG" "$SESSION_PARITY_DIR/alone.log" \
-  || { diff "$SESSION_PARITY_LOG" "$SESSION_PARITY_DIR/alone.log" >&2 || true; fail 'site-clients.sh copied alone printed other bytes'; }
+cmp -s "$parity_check_log" "$SESSION_PARITY_DIR/alone.log" \
+  || { diff "$parity_check_log" "$SESSION_PARITY_DIR/alone.log" >&2 || true; fail 'site-clients.sh copied alone printed other bytes'; }
 printf '    site-clients.sh copied alone (no session beside it): the same bytes, %ds\n' "$SESSION_PARITY_SECONDS"
 session_parity_run required "$SESSION_PARITY_DIR/alone-required.log" -e KEYCLOAK_ADMIN_URL=http://localhost:8080 \
   -e "KEYCLOAK_REALM=$REALM" -- bash /tmp/alone/site-clients.sh --kcadm-config "$KCADM_CONFIG" --check
@@ -700,12 +711,6 @@ printf '    site-clients.sh copied alone with KEYCLOAK_RECONCILE_SESSION=require
 session_parity 'site-clients --apply (a redirect URI repaired)' site_parity_drift -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
   bash /tmp/site-clients.sh --kcadm-config "$KCADM_CONFIG" --apply --site artlab
 expect_line "$(cat "$SESSION_PARITY_LOG")" 'set the redirect URIs of frontend-artlab to exactly' 'the compared apply did not repair the drift'
-cat "$SESSION_PARITY_LOG" >>"$OUTPUTS"
-session_parity 'site-editor-grants --check' : -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
-  bash /tmp/site-editor-grants.sh --kcadm-config "$KCADM_CONFIG" --check
-cat "$SESSION_PARITY_LOG" >>"$OUTPUTS"
-session_parity 'inscribed-cms-roles --check' : -e "KEYCLOAK_REALM=$REALM" -- \
-  bash /tmp/inscribed-cms-roles.sh --kcadm-config "$KCADM_CONFIG" --check
 cat "$SESSION_PARITY_LOG" >>"$OUTPUTS"
 
 printf 'site-clients.sh and site-editor-grants.sh contract holds against %s.\n' "$IMAGE"

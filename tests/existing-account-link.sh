@@ -66,7 +66,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  docker exec -i "$CONTAINER" /opt/keycloak/bin/kcadm.sh "$command" --config "$ADMIN_CONFIG" "$@" \
+  kcadm_call "$CONTAINER" "$command" --config "$ADMIN_CONFIG" "$@" \
     2> >(grep -v -e '^Created new ' -e '^$' >&2 || true)
 }
 
@@ -255,6 +255,7 @@ done
 curl -fsS "$BASE_URL/realms/master" >/dev/null || fail 'Keycloak did not start'
 sessions_login
 kcadm_jvm_dump "$CONTAINER" "$ADMIN_CONFIG"
+kcadm_resident_start "$CONTAINER"
 stage 'local realms'
 kcadm create realms -s "realm=$REALM" -s enabled=true -s loginWithEmailAllowed=true -s duplicateEmailsAllowed=false \
   -s registrationAllowed=false -s verifyEmail=true -s eventsEnabled=true -s defaultLocale=tr >/dev/null

@@ -110,11 +110,13 @@ stage_group_overage_mapper() {
   if kcadm create "clients/$client_uuid/protocol-mappers/models" -r "$GO_REALM" \
     -b '{"name":"bad-threshold","protocol":"openid-connect","protocolMapper":"sky-group-overage-mapper","config":{"overage.threshold":"many"}}' \
     >/dev/null 2>&1; then
-    status=accepted
+    status=0
   else
-    status=refused
+    status=$?
   fi
-  [[ $status == refused ]] || fail 'the admin API accepted a group overage threshold that is not a whole number'
+  [[ $status != 0 ]] || fail 'the admin API accepted a group overage threshold that is not a whole number'
+  # kcadm's own status for an error answer; another one is the test's call, not Keycloak's refusal.
+  [[ $status == 1 ]] || fail "the call with a bad group overage threshold ended with status $status, not with Keycloak's refusal"
 
   kcadm delete "realms/$GO_REALM" >/dev/null
 }

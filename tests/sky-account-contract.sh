@@ -55,7 +55,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  "${COMPOSE[@]}" exec -T keycloak /opt/keycloak/bin/kcadm.sh "$command" --config "$ADMIN_CONFIG" "$@"
+  kcadm_call "$KCADM_CONTAINER" "$command" --config "$ADMIN_CONFIG" "$@"
 }
 
 json_assert() {

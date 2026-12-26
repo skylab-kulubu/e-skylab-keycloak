@@ -146,7 +146,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  docker exec -i "$CONTAINER" /opt/keycloak/bin/kcadm.sh "$command" --config "$KCADM_CONFIG" "$@" \
+  kcadm_call "$CONTAINER" "$command" --config "$KCADM_CONFIG" "$@" \
     2> >(grep -v -e '^Created new ' -e '^$' >&2 || true)
 }
 
@@ -334,6 +334,7 @@ docker exec "$CONTAINER" /opt/keycloak/bin/kcadm.sh config credentials --config 
   --server http://localhost:8080 --realm master --user admin --password "$ADMIN_PASSWORD" >/dev/null 2>&1 \
   || fail 'kcadm login failed'
 kcadm_jvm_dump "$CONTAINER" "$KCADM_CONFIG"
+kcadm_resident_start "$CONTAINER"
 docker cp "$REPOSITORY_ROOT/config/." "$CONTAINER:$IN_CONTAINER_CONFIG/" >/dev/null
 docker exec -i "$CONTAINER" sh -c 'cat > /tmp/kcadm-fail.sh && chmod 755 /tmp/kcadm-fail.sh' \
   <"$SCRIPT_DIR/kcadm-core-roles-failure.sh"
@@ -1267,18 +1268,23 @@ role_groups_parity_drift() {
   kcadm update "groups/$(group_id "$REALM" /ROLLER/PLACE-ADMIN)" -r "$REALM" -s 'attributes.display_name_tr=["eski"]' >/dev/null
 }
 parity_options=(-e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM")
-session_parity_slow 'app-assignments --check (KEYCLOAK_RECONCILE_ONLY=app-assignments)' : "${parity_options[@]}" \
+# The four that write nothing run at once (tests/session-parity.sh).
+session_parity_begin --slow 'app-assignments --check (KEYCLOAK_RECONCILE_ONLY=app-assignments)' "${parity_options[@]}" \
   -e KEYCLOAK_RECONCILE_ONLY=app-assignments -e "KEYCLOAK_RECONCILE_KCADM_CONFIG=$KCADM_CONFIG" -- \
   bash "$IN_CONTAINER_CONFIG/reconcile-account-center.sh"
-expect_line "$(cat "$SESSION_PARITY_LOG")" '[app-assignments] SAPMA: S1=' 'the compared check did not reach its drift summary'
-session_parity 'app-assignments --seed (dry run)' : "${parity_options[@]}" -- \
-  bash "$IN_CONTAINER_CONFIG/app-assignments.sh" --kcadm-config "$KCADM_CONFIG" --seed
-expect_line "$(cat "$SESSION_PARITY_LOG")" 'YENI ATAMA ' 'the compared seed planned nothing'
-session_parity_slow 'role-groups --audit' : "${parity_options[@]}" -- \
+parity_check_log=$SESSION_PARITY_LOG
+session_parity_begin --slow 'role-groups --audit' "${parity_options[@]}" -- \
   bash "$IN_CONTAINER_CONFIG/role-groups.sh" --kcadm-config "$KCADM_CONFIG" --audit
-expect_line "$(cat "$SESSION_PARITY_LOG")" 'audit K1: ' 'the compared audit did not count'
-session_parity 'leader-app-roles --check' : "${parity_options[@]}" -- \
+parity_audit_log=$SESSION_PARITY_LOG
+session_parity_begin 'app-assignments --seed (dry run)' "${parity_options[@]}" -- \
+  bash "$IN_CONTAINER_CONFIG/app-assignments.sh" --kcadm-config "$KCADM_CONFIG" --seed
+parity_seed_log=$SESSION_PARITY_LOG
+session_parity_begin 'leader-app-roles --check' "${parity_options[@]}" -- \
   bash "$IN_CONTAINER_CONFIG/leader-app-roles.sh" --kcadm-config "$KCADM_CONFIG" --check
+session_parity_end
+expect_line "$(cat "$parity_check_log")" '[app-assignments] SAPMA: S1=' 'the compared check did not reach its drift summary'
+expect_line "$(cat "$parity_seed_log")" 'YENI ATAMA ' 'the compared seed planned nothing'
+expect_line "$(cat "$parity_audit_log")" 'audit K1: ' 'the compared audit did not count'
 session_parity 'role-groups --apply (a mapping and an attribute repaired)' role_groups_parity_drift "${parity_options[@]}" -- \
   bash "$IN_CONTAINER_CONFIG/role-groups.sh" --kcadm-config "$KCADM_CONFIG" --apply
 expect_line "$(cat "$SESSION_PARITY_LOG")" 'applied 2 change(s), ' 'the compared apply did not repair the drift'

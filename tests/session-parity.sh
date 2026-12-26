@@ -25,6 +25,16 @@
 # role-groups --audit): whole only in the nightly and manual full runs (GITHUB_EVENT_NAME schedule
 # or workflow_dispatch) and locally; a pull request's or a push's run makes the run with the session
 # alone (SESSION_PARITY_LOG, its time). SESSION_PARITY_SLOW=1 or 0 overrides.
+#
+#   session_parity_begin [--slow] LABEL EXEC_OPTION... -- COMMAND...
+#   session_parity_end
+# the same comparisons, their runs with a JVM per call at once: begin starts that run and returns; end
+# waits for those of every begin before it, then makes the runs with the session (seconds each) one
+# after another, as an operator does, and compares each pair. Only for runs that write nothing, and nothing
+# else may write between begin and end: every run reads the same realm. Each run gets a kcadm
+# configuration of its own (a copy of KCADM_CONFIG, which kcadm rewrites when it renews its token).
+# SESSION_PARITY_LOG after begin is the log its run with the session will write (read it after end).
+# --slow is session_parity_slow's rule.
 
 SESSION_PARITY_COUNT=0
 # Read by the tests that source this file.
@@ -54,6 +64,29 @@ session_parity_run() {
   SESSION_PARITY_SECONDS=$((SECONDS - started))
 }
 
+# session_parity_same LABEL OFF ON OFF_SECONDS ON_SECONDS: the two logs' bytes are equal; says so.
+session_parity_same() {
+  if ! cmp -s "$2" "$3"; then
+    diff "$2" "$3" >&2 || true
+    fail "$1 printed other bytes with the reconciliation session than with a JVM per call"
+  fi
+  printf '    session parity: %s: the same %s line(s), %s; %ds with a JVM per call, %ds with the session\n' \
+    "$1" "$(($(wc -l <"$3") - 1))" "$(tail -n 1 "$3")" "$4" "$5"
+}
+
+# session_parity_alone LABEL LOG SECONDS: the line of a slow comparison's run with the session alone.
+session_parity_alone() {
+  printf '    session parity: %s: %s line(s), %s; %ds with the session (the run with a JVM per call: nightly and manual full runs)\n' \
+    "$1" "$(($(wc -l <"$2") - 1))" "$(tail -n 1 "$2")" "$3"
+}
+
+# session_parity_slow_runs: whether this run makes the slow comparisons' run with a JVM per call.
+session_parity_slow_runs() {
+  case ${SESSION_PARITY_SLOW:-${GITHUB_EVENT_NAME:-}} in
+    0 | pull_request | push) return 1 ;;
+  esac
+}
+
 session_parity() {
   local label=$1 setup=$2 off on off_seconds
   shift 2
@@ -65,24 +98,13 @@ session_parity() {
   off_seconds=$SESSION_PARITY_SECONDS
   "$setup"
   session_parity_run required "$on" "$@"
-  if ! cmp -s "$off" "$on"; then
-    diff "$off" "$on" >&2 || true
-    fail "$label printed other bytes with the reconciliation session than with a JVM per call"
-  fi
   SESSION_PARITY_LOG=$on
-  printf '    session parity: %s: the same %s line(s), %s; %ds with a JVM per call, %ds with the session\n' \
-    "$label" "$(($(wc -l <"$on") - 1))" "$(tail -n 1 "$on")" "$off_seconds" "$SESSION_PARITY_SECONDS"
+  session_parity_same "$label" "$off" "$on" "$off_seconds" "$SESSION_PARITY_SECONDS"
 }
 
 session_parity_slow() {
-  local label=$1 setup=$2 slow=${SESSION_PARITY_SLOW:-}
-  if [[ -z $slow ]]; then
-    case ${GITHUB_EVENT_NAME:-} in
-      pull_request | push) slow=0 ;;
-      *) slow=1 ;;
-    esac
-  fi
-  if [[ $slow == 1 ]]; then
+  local label=$1 setup=$2
+  if session_parity_slow_runs; then
     session_parity "$@"
     return
   fi
@@ -91,6 +113,79 @@ session_parity_slow() {
   SESSION_PARITY_LOG="$SESSION_PARITY_DIR/parity-$SESSION_PARITY_COUNT-session.log"
   "$setup"
   session_parity_run required "$SESSION_PARITY_LOG" "$@"
-  printf '    session parity: %s: %s line(s), %s; %ds with the session (the run with a JVM per call: nightly and manual full runs)\n' \
-    "$label" "$(($(wc -l <"$SESSION_PARITY_LOG") - 1))" "$(tail -n 1 "$SESSION_PARITY_LOG")" "$SESSION_PARITY_SECONDS"
+  session_parity_alone "$label" "$SESSION_PARITY_LOG" "$SESSION_PARITY_SECONDS"
+}
+
+# The comparisons begun and not ended: label, log name without its ending, the process id of the run
+# with a JVM per call (empty when a slow comparison does not make it), and the options and command of
+# the run with the session (all of them in one array, each with its place and length).
+SESSION_PARITY_LABELS=()
+SESSION_PARITY_BASES=()
+SESSION_PARITY_OFF_PIDS=()
+SESSION_PARITY_ARGUMENTS=()
+SESSION_PARITY_PLACES=()
+SESSION_PARITY_LENGTHS=()
+
+# session_parity_own MODE BASE EXEC_OPTION... -- COMMAND...: one run with its own copy of KCADM_CONFIG;
+# its log is BASE-MODE.log, its time BASE-MODE.seconds.
+session_parity_own() {
+  local mode=$1 base=$2 config argument arguments=()
+  shift 2
+  config="$KCADM_CONFIG.${base##*/}-$mode"
+  docker exec "$CONTAINER" cp -p "$KCADM_CONFIG" "$config"
+  for argument in "$@"; do
+    arguments+=("${argument//"$KCADM_CONFIG"/$config}")
+  done
+  session_parity_run "$mode" "$base-$mode.log" "${arguments[@]}"
+  printf '%s\n' "$SESSION_PARITY_SECONDS" >"$base-$mode.seconds"
+}
+
+session_parity_begin() {
+  local slow=0 base off_pid=''
+  if [[ $1 == --slow ]]; then
+    slow=1
+    shift
+  fi
+  SESSION_PARITY_COUNT=$((SESSION_PARITY_COUNT + 1))
+  base="$SESSION_PARITY_DIR/parity-$SESSION_PARITY_COUNT"
+  SESSION_PARITY_LABELS+=("$1")
+  SESSION_PARITY_BASES+=("$base")
+  shift
+  if ((slow == 0)) || session_parity_slow_runs; then
+    session_parity_own off "$base" "$@" &
+    off_pid=$!
+  fi
+  SESSION_PARITY_OFF_PIDS+=("$off_pid")
+  SESSION_PARITY_PLACES+=("${#SESSION_PARITY_ARGUMENTS[@]}")
+  SESSION_PARITY_LENGTHS+=("$#")
+  SESSION_PARITY_ARGUMENTS+=("$@")
+  SESSION_PARITY_LOG="$base-required.log"
+}
+
+session_parity_end() {
+  local index label base off_pid
+  for index in "${!SESSION_PARITY_LABELS[@]}"; do
+    off_pid=${SESSION_PARITY_OFF_PIDS[$index]}
+    [[ -z $off_pid ]] || wait "$off_pid" \
+      || fail "${SESSION_PARITY_LABELS[$index]}: the run with a JVM per call did not end"
+  done
+  for index in "${!SESSION_PARITY_LABELS[@]}"; do
+    label=${SESSION_PARITY_LABELS[$index]}
+    base=${SESSION_PARITY_BASES[$index]}
+    off_pid=${SESSION_PARITY_OFF_PIDS[$index]}
+    session_parity_own required "$base" \
+      "${SESSION_PARITY_ARGUMENTS[@]:${SESSION_PARITY_PLACES[$index]}:${SESSION_PARITY_LENGTHS[$index]}}"
+    if [[ -z $off_pid ]]; then
+      session_parity_alone "$label" "$base-required.log" "$(<"$base-required.seconds")"
+      continue
+    fi
+    session_parity_same "$label" "$base-off.log" "$base-required.log" \
+      "$(<"$base-off.seconds")" "$(<"$base-required.seconds")"
+  done
+  SESSION_PARITY_LABELS=()
+  SESSION_PARITY_BASES=()
+  SESSION_PARITY_OFF_PIDS=()
+  SESSION_PARITY_ARGUMENTS=()
+  SESSION_PARITY_PLACES=()
+  SESSION_PARITY_LENGTHS=()
 }

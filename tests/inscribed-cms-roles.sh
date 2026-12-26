@@ -111,7 +111,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  docker exec -i "$CONTAINER" /opt/keycloak/bin/kcadm.sh "$command" --config "$KCADM_CONFIG" "$@" \
+  kcadm_call "$CONTAINER" "$command" --config "$KCADM_CONFIG" "$@" \
     2> >(grep -v '^Created new ' >&2 || true)
 }
 
@@ -265,6 +265,7 @@ docker exec "$CONTAINER" /opt/keycloak/bin/kcadm.sh config credentials --config 
   --server http://localhost:8080 --realm master --user admin --password "$ADMIN_PASSWORD" >/dev/null 2>&1 \
   || fail 'kcadm login failed'
 kcadm_jvm_dump "$CONTAINER" "$KCADM_CONFIG"
+kcadm_resident_start "$CONTAINER"
 docker exec -i "$CONTAINER" sh -c "cat > $IN_CONTAINER_SCRIPT" <"$OPERATOR_SCRIPT"
 session_files_to_tmp
 
@@ -578,8 +579,9 @@ expect_line "$sandbox" 'check: 0 change(s) pending, 0 warning(s), 0 problem(s)' 
 # runs on the realm the stages above left, once with a JVM per call and once with the session: the
 # same bytes and status (tests/session-parity.sh).
 for parity_realm in "$REALM" "$SANDBOX_REALM"; do
-  session_parity "inscribed-cms-roles --check ($parity_realm)" : -e "KEYCLOAK_REALM=$parity_realm" -- \
+  session_parity_begin "inscribed-cms-roles --check ($parity_realm)" -e "KEYCLOAK_REALM=$parity_realm" -- \
     bash "$IN_CONTAINER_SCRIPT" --kcadm-config "$KCADM_CONFIG" --check
 done
+session_parity_end
 
 printf 'inscribed-cms-roles.sh contract holds against %s.\n' "$IMAGE"

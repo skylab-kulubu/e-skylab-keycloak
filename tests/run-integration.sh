@@ -17,6 +17,7 @@ ADMIN_CONFIG=/tmp/integration-kcadm.config
 # first gets the state those stages leave (their writes, not their assertions), so it finds the
 # realm as the full run does. The order inside a group is the order of the full run. The prefix
 # ends with the mailer flag drift stage, which leaves the realm as it found it; only erasure runs it.
+# So does the injected reconciler read failure before the second reconciliation; only roles runs it.
 #   erasure         mailer flag drift, core-erasure client contract, legacy personal e-mail
 #                   adoption, erasure event PII
 #   roles           (core-erasure fixture) admin panel tokens, core resource roles, SkyNotify
@@ -37,7 +38,8 @@ ADMIN_CONFIG=/tmp/integration-kcadm.config
 # The session's byte equality is a roles-noop stage in the full run; its runs with a JVM per call
 # take about 5.5 minutes each, so CI makes one half in each of the two shortest groups (balance:
 # roles-noop took 23 of a full run's critical 27 minutes with them, login 9).
-# Every group ends with the RabbitMQ provider contract. tests/check-fresh-runner.sh keeps this
+# Every group ends with the RabbitMQ provider contract (roles, the shortest, also with the provider's
+# behaviour without a broker and with an outbox that takes no row). tests/check-fresh-runner.sh keeps this
 # list and the CI matrix equal; release.yml reads its matrix from this line, and its package job
 # requires a passed run of every group listed here.
 INTEGRATION_GROUPS=(erasure roles roles-noop login login-rollback spi)
@@ -58,6 +60,9 @@ group_runs() {
 }
 
 TEST_STATE_DIR=$(mktemp -d)
+# The second Keycloak of the login groups (start_session_parity_on_copy).
+PARITY_CONTAINER=e-skylab-keycloak-integration-parity
+PARITY_PID=''
 CURRENT_STAGE=startup
 export TEST_STATE_DIR
 
@@ -77,6 +82,8 @@ if [[ -n $HARNESS_PID ]]; then
 fi
 
 cleanup() {
+  [[ -z ${PARITY_PID:-} ]] || kill "$PARITY_PID" 2>/dev/null || true
+  docker rm -f -v "$PARITY_CONTAINER" >/dev/null 2>&1 || true
   "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$TEST_STATE_DIR"
 }
@@ -110,8 +117,11 @@ chmod 0777 "$TEST_STATE_DIR/kcadm-cds"
 KCADM_COMPOSE_KC_OPTS=$(kcadm_jvm_archive_options use)
 export KCADM_COMPOSE_KC_OPTS
 
-"$SCRIPT_DIR/check-version-consistency.sh"
-"$SCRIPT_DIR/check-fresh-runner.sh"
+# INTEGRATION_PINS_CHECKED=1: ci.yml's integration jobs ran these two in the step before.
+if [[ ${INTEGRATION_PINS_CHECKED:-} != 1 ]]; then
+  "$SCRIPT_DIR/check-version-consistency.sh"
+  "$SCRIPT_DIR/check-fresh-runner.sh"
+fi
 "$SCRIPT_DIR/check-production-preflight.sh"
 "$SCRIPT_DIR/check-account-center-origin.sh"
 "$SCRIPT_DIR/check-operator-login-prompts.sh"
@@ -967,6 +977,51 @@ stage_reconcile_session_parity() {
   fi
 }
 
+# start_session_parity_on_copy PART: stage_reconcile_session_parity PART in the background, against a
+# second Keycloak (the same image) on a copy of the realm's database as it is now, while the group's
+# own stages go on. The run with a JVM per call takes minutes and compares two runs with each other, so
+# nothing else may write to the realm they read; on a copy only this comparison does. The copy starts
+# without the first server's cluster address (jgroups_ping), so the two never form a cluster, and
+# without a broker, so its events reach neither the RabbitMQ contract's queues nor its connection count.
+# finish_session_parity_on_copy waits for it and fails when it failed.
+RECONCILE_SESSION_TARGET=()
+start_session_parity_on_copy() {
+  CURRENT_STAGE='reconciliation session: a second Keycloak on a copy of the database (group setup, no contract)'
+  "${COMPOSE[@]}" exec -T postgres sh -ec '
+    createdb -U keycloak keycloak_parity
+    pg_dump -U keycloak -f /tmp/keycloak.sql keycloak
+    psql -U keycloak -d keycloak_parity -q -v ON_ERROR_STOP=1 -f /tmp/keycloak.sql >/dev/null
+    psql -U keycloak -d keycloak_parity -q -v ON_ERROR_STOP=1 -c "TRUNCATE jgroups_ping"
+    rm /tmp/keycloak.sql'
+  "${COMPOSE[@]}" run -d --no-deps --name "$PARITY_CONTAINER" -p 127.0.0.1:18090:8080 -p 127.0.0.1:19090:9000 \
+    -e KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak_parity -e KK_TO_RMQ_URL=no-broker.invalid \
+    keycloak >/dev/null
+  (
+    wait_for_url http://localhost:19090/health/ready
+    docker exec "$PARITY_CONTAINER" /opt/keycloak/bin/kcadm.sh config credentials --config "$ADMIN_CONFIG" \
+      --server http://localhost:8080 --realm master --user admin --password integration-admin-password >/dev/null
+    kcadm_rest_setup http://localhost:18090 integration-admin-password "$TEST_STATE_DIR/parity-copy"
+    KCADM_CONTAINER=$PARITY_CONTAINER
+    kcadm_resident_start "$KCADM_CONTAINER"
+    RECONCILE_SESSION_TARGET=(-e "KEYCLOAK_ADMIN_URL=http://$PARITY_CONTAINER:8080")
+    stage_reconcile_session_parity "$@"
+    printf '[harness %s +%dm%02ds] %s: held (on the copy)\n' \
+      "$INTEGRATION_GROUP" $((SECONDS / 60)) $((SECONDS % 60)) "$CURRENT_STAGE" >&2
+  ) &
+  PARITY_PID=$!
+}
+
+finish_session_parity_on_copy() {
+  [[ -n $PARITY_PID ]] || return 0
+  CURRENT_STAGE='reconciliation session: the comparison on the copy ends'
+  wait "$PARITY_PID" || {
+    docker logs --tail 40 "$PARITY_CONTAINER" >&2 || true
+    fail 'the reconciliation session comparison on the copy of the realm failed (its lines are above)'
+  }
+  PARITY_PID=''
+  docker rm -f -v "$PARITY_CONTAINER" >/dev/null
+}
+
 # The four drifts of stage_reconcile_session_parity.
 reconcile_session_parity_drift() {
   local scope_uuid mapper_uuid
@@ -1021,7 +1076,7 @@ reconcile_session_run() {
   for assignment in "$@"; do
     environment+=(-e "$assignment")
   done
-  "${COMPOSE[@]}" run --rm --no-deps -T \
+  "${COMPOSE[@]}" run --rm --no-deps -T ${RECONCILE_SESSION_TARGET[@]+"${RECONCILE_SESSION_TARGET[@]}"} \
     -e "KEYCLOAK_RECONCILE_SESSION=$mode" -e "KEYCLOAK_RECONCILE_CHECK=$check" ${environment[@]+"${environment[@]}"} \
     --entrypoint bash keycloak-config \
     -c '/opt/keycloak/config/reconcile-account-center.sh 2>&1; printf "exit %s\n" "$?"' \
@@ -1945,9 +2000,10 @@ rabbit_user_update_ids() {
     -q "resourcePath=users/$1" -q max=200 -c | jq -r --argjson since "$2" '.[] | select(.time >= $since) | .id' | sort
 }
 
-stage_rabbitmq_unavailable_broker() {
-  CURRENT_STAGE='RabbitMQ provider: requests do not wait for the broker, events wait in the outbox'
-  local user_uuid attempt found metrics rows before expected arrived
+# At the end of every group, over all of its run: the outbox drains and the provider dropped nothing.
+stage_rabbitmq_outbox_drains() {
+  CURRENT_STAGE='RabbitMQ provider: the outbox drains, nothing was dropped or given up'
+  local user_uuid metrics
   user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
   [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
   rabbit_assert_fast "$user_uuid" 'broker running'
@@ -1961,7 +2017,17 @@ stage_rabbitmq_unavailable_broker() {
   fi
   grep -Eq '^keycloak_to_rabbitmq_events_published_total [1-9]' <<<"$metrics" \
     || fail 'Keycloak metrics do not count the confirmed events (keycloak_to_rabbitmq_events_published_total)'
+  if "${COMPOSE[@]}" logs --no-color keycloak 2>&1 | grep -F 'keycloak-to-rabbitmq dropped event' >/dev/null; then
+    fail 'the provider dropped an event'
+  fi
   printf '    broker running: the outbox drained, /metrics shows the outbox families\n'
+}
+
+stage_rabbitmq_unavailable_broker() {
+  CURRENT_STAGE='RabbitMQ provider: requests do not wait for the broker, events wait in the outbox'
+  local user_uuid attempt found rows before expected arrived
+  user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
+  [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
 
   "${COMPOSE[@]}" pause rabbitmq >/dev/null
   rabbit_assert_fast "$user_uuid" 'broker paused'
@@ -2124,8 +2190,14 @@ stage_rabbitmq_outbox_write_failure() {
 # group and of the full run.
 finish_group() {
   stage_rabbitmq_provider_contract
-  stage_rabbitmq_unavailable_broker
-  stage_rabbitmq_outbox_write_failure
+  stage_rabbitmq_outbox_drains
+  # These two test the provider on users and groups of their own, whatever the group ran before; the
+  # two above look at what the group's stages left behind, so every group makes them.
+  if group_runs roles; then
+    stage_rabbitmq_unavailable_broker
+    stage_rabbitmq_outbox_write_failure
+  fi
+  finish_session_parity_on_copy
   if [[ $INTEGRATION_GROUP == all ]]; then
     printf 'Keycloak 26.8.3 Account Center integration contract passed.\n'
   else
@@ -2214,8 +2286,14 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  "${KCADM[@]}" "$command" --config "$ADMIN_CONFIG" "$@"
+  kcadm_call "$KCADM_CONTAINER" "$command" --config "$ADMIN_CONFIG" "$@"
 }
+# The harness's own writes and the contract scripts' run in one resident JVM (tests/kcadm-resident.sh);
+# the reconciler, the operator scripts and the session comparisons start kcadm.sh as production does.
+KCADM_CONTAINER=$("${COMPOSE[@]}" ps -q keycloak)
+[[ -n $KCADM_CONTAINER ]] || fail 'the Keycloak container has no id'
+export KCADM_CONTAINER
+kcadm_resident_start "$KCADM_CONTAINER"
 
 CURRENT_STAGE='scoped reconciler bootstrap'
 "${COMPOSE[@]}" run --rm --no-deps keycloak-bootstrap >/dev/null
@@ -2288,6 +2366,62 @@ if group_runs erasure; then
   grep -qi 'not found' "$TEST_STATE_DIR/kcadm-rest-404.log" \
     || fail 'kcadm REST read of a missing client did not say "not found"'
   unset -f kcadm_rest_same
+fi
+
+# A call in the resident JVM prints and does what a kcadm.sh of its own does (tests/kcadm-resident.sh):
+# the same fixture life (a client, its role, a group; writes, reads kcadm_rest_get does not take, stdin,
+# non-ASCII text, refusals) once through each, every status, stdout and stderr compared with the ids
+# hidden. It leaves the realm as it was. In the erasure group and in a full run, as above.
+if group_runs erasure && [[ ${KCADM_RESIDENT:-1} != 0 ]]; then
+  CURRENT_STAGE='resident kcadm calls equal kcadm.sh calls'
+  docker exec "$KCADM_CONTAINER" bash /tmp/kcadm-resident/container.sh ready \
+    || fail 'the resident kcadm JVM does not run'
+  resident_step() { # resident_step ARG...: one call of $resident_runner, recorded in $resident_log
+    local status=0 command=$1
+    shift
+    "${resident_runner[@]}" "$command" --config "$ADMIN_CONFIG" "$@" \
+      <"$TEST_STATE_DIR/resident-stdin" >"$TEST_STATE_DIR/resident-out" 2>"$TEST_STATE_DIR/resident-err" || status=$?
+    {
+      printf '== %s %s\n-- status %s\n' "$command" "$*" "$status"
+      cat "$TEST_STATE_DIR/resident-out"
+      printf -- '-- stderr\n'
+      cat "$TEST_STATE_DIR/resident-err"
+    } | sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/ID/g' >>"$resident_log"
+  }
+  for resident_way in jvm-per-call resident; do
+    resident_log=$TEST_STATE_DIR/resident-$resident_way.log
+    : >"$resident_log"
+    : >"$TEST_STATE_DIR/resident-stdin"
+    resident_runner=("${KCADM[@]}")
+    [[ $resident_way == jvm-per-call ]] || resident_runner=(kcadm_call "$KCADM_CONTAINER")
+    resident_step create clients -r e-skylab-test -s clientId=resident-check -s 'name=Öğrenci kaydı' -i
+    resident_client=$(<"$TEST_STATE_DIR/resident-out")
+    [[ $resident_client =~ ^[0-9a-f-]{36}$ ]] || { cat "$resident_log" >&2; fail "no client id ($resident_way)"; }
+    resident_step create clients -r e-skylab-test -s clientId=resident-check
+    resident_step get "clients/$resident_client" -r e-skylab-test --fields clientId,name,enabled
+    printf '{"description":"şifre: ışık","enabled":false}' >"$TEST_STATE_DIR/resident-stdin"
+    resident_step update "clients/$resident_client" -r e-skylab-test -m -f -
+    : >"$TEST_STATE_DIR/resident-stdin"
+    resident_step get "clients/$resident_client" -r e-skylab-test --fields name,description,enabled --format csv
+    resident_step create "clients/$resident_client/roles" -r e-skylab-test -s name=resident-role
+    resident_step create groups -r e-skylab-test -s name=resident-group -i
+    resident_group=$(<"$TEST_STATE_DIR/resident-out")
+    [[ $resident_group =~ ^[0-9a-f-]{36}$ ]] || { cat "$resident_log" >&2; fail "no group id ($resident_way)"; }
+    resident_step add-roles -r e-skylab-test --gid "$resident_group" --cclientid resident-check --rolename resident-role
+    resident_step get-roles -r e-skylab-test --gid "$resident_group" --cclientid resident-check --fields name,clientRole
+    resident_step remove-roles -r e-skylab-test --gid "$resident_group" --cclientid resident-check --rolename resident-role
+    resident_step get-roles -r e-skylab-test --gid "$resident_group" --cclientid resident-check --fields name
+    resident_step set-password -r e-skylab-test --username resident-nobody --new-password resident-check-1
+    resident_step delete "groups/$resident_group" -r e-skylab-test
+    resident_step delete "clients/$resident_client" -r e-skylab-test
+    resident_step delete "clients/$resident_client" -r e-skylab-test
+    resident_step get "clients/$resident_client" -r e-skylab-test --fields id
+    resident_step get clients -r e-skylab-test --no-such-option
+  done
+  diff "$TEST_STATE_DIR/resident-jvm-per-call.log" "$TEST_STATE_DIR/resident-resident.log" >&2 \
+    || fail 'a call in the resident kcadm JVM differs from the same call with kcadm.sh'
+  grep -q 'ışık' "$TEST_STATE_DIR/resident-resident.log" || fail 'the comparison read no non-ASCII text back'
+  unset -f resident_step
 fi
 
 # Reproduce the production drift that originally caused every Account REST
@@ -2509,19 +2643,22 @@ kcadm create "clients/$client_uuid/scope-mappings/clients/$account_client_uuid" 
 
 # A failed security-state read must abort reconciliation. Process-substitution
 # readers can otherwise mask kcadm failures as an empty allowlist and continue.
-CURRENT_STAGE='injected reconciler read failure'
-if "${COMPOSE[@]}" run --rm --no-deps \
-  -e KCADM_BIN=/tmp/kcadm-read-failure.sh \
-  -v "$SCRIPT_DIR/kcadm-read-failure.sh:/tmp/kcadm-read-failure.sh:ro" \
-  keycloak-config >/dev/null 2>&1; then
-  fail "reconciliation succeeded after an injected protocol-mapper read failure"
+# It leaves the realm as it found it, so one group runs it (roles, the shortest).
+if group_runs roles; then
+  CURRENT_STAGE='injected reconciler read failure'
+  if "${COMPOSE[@]}" run --rm --no-deps \
+    -e KCADM_BIN=/tmp/kcadm-read-failure.sh \
+    -v "$SCRIPT_DIR/kcadm-read-failure.sh:/tmp/kcadm-read-failure.sh:ro" \
+    keycloak-config >/dev/null 2>&1; then
+    fail "reconciliation succeeded after an injected protocol-mapper read failure"
+  fi
+  unexpected_mapper_count=$(kcadm get \
+    "client-scopes/$drift_scope_uuid/protocol-mappers/models" \
+    -r e-skylab-test -c \
+    | jq '[.[] | select(.name == "unexpected-account-mapper")] | length')
+  [[ $unexpected_mapper_count == 1 ]] \
+    || fail "failed reconciliation mutated mapper state after its read failed"
 fi
-unexpected_mapper_count=$(kcadm get \
-  "client-scopes/$drift_scope_uuid/protocol-mappers/models" \
-  -r e-skylab-test -c \
-  | jq '[.[] | select(.name == "unexpected-account-mapper")] | length')
-[[ $unexpected_mapper_count == 1 ]] \
-  || fail "failed reconciliation mutated mapper state after its read failed"
 
 # The session drift is production's hand-made state before the session settings entered
 # config/account-center-realm.json: client sessions cut when idle (production's 30 minutes; 15 here,
@@ -2859,11 +2996,12 @@ elif group_runs login login-rollback spi; then
 fi
 
 # The reconciliation session's byte equality, a roles-noop stage of the full run (above): CI makes
-# one half in each login group, before their own stages (the order of the full run).
+# one half in each login group, on a copy of the realm as it is here (the order of the full run) while
+# their own stages go on.
 if [[ $INTEGRATION_GROUP == login ]]; then
-  stage_reconcile_session_parity check
+  start_session_parity_on_copy check
 elif [[ $INTEGRATION_GROUP == login-rollback ]]; then
-  stage_reconcile_session_parity apply
+  start_session_parity_on_copy apply
 fi
 
 if group_runs erasure; then

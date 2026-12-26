@@ -101,7 +101,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  docker exec -i "$CONTAINER" /opt/keycloak/bin/kcadm.sh "$command" --config "$KCADM_CONFIG" "$@" \
+  kcadm_call "$CONTAINER" "$command" --config "$KCADM_CONFIG" "$@" \
     2> >(grep -v -e '^Created new ' -e '^$' >&2 || true)
 }
 
@@ -236,6 +236,7 @@ docker exec "$CONTAINER" /opt/keycloak/bin/kcadm.sh config credentials --config 
   --server http://localhost:8080 --realm master --user admin --password "$ADMIN_PASSWORD" >/dev/null 2>&1 \
   || fail 'kcadm login failed'
 kcadm_jvm_dump "$CONTAINER" "$KCADM_CONFIG"
+kcadm_resident_start "$CONTAINER"
 docker exec -i "$CONTAINER" sh -c "cat > $IN_CONTAINER_SCRIPT" <"$OPERATOR_SCRIPT"
 docker exec -i "$CONTAINER" sh -c "cat > $IN_CONTAINER_ROLES" <"$ROLES_SCRIPT"
 session_files_to_tmp
@@ -487,11 +488,12 @@ expect_line "$check" 'check: 0 change(s) pending' 'a missing core client changed
 # KEYCLOAK_RECONCILE_SESSION=required, the session's files next to the scripts in /tmp). Here whole
 # runs on the realm the stages above left, once with a JVM per call and once with the session: the
 # same bytes and status (tests/session-parity.sh).
-session_parity 'sandbox-site-clients --check' : -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
+session_parity_begin 'sandbox-site-clients --check' -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
   bash "$IN_CONTAINER_SCRIPT" --kcadm-config "$KCADM_CONFIG" --check
-cat "$SESSION_PARITY_LOG" >>"$OUTPUTS"
-session_parity 'inscribed-cms-roles --check (sandbox)' : -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
+parity_clients_log=$SESSION_PARITY_LOG
+session_parity_begin 'inscribed-cms-roles --check (sandbox)' -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -e "KEYCLOAK_REALM=$REALM" -- \
   bash "$IN_CONTAINER_ROLES" --kcadm-config "$KCADM_CONFIG" --check
-cat "$SESSION_PARITY_LOG" >>"$OUTPUTS"
+session_parity_end
+cat "$parity_clients_log" "$SESSION_PARITY_LOG" >>"$OUTPUTS"
 
 printf 'sandbox-site-clients.sh contract holds against %s.\n' "$IMAGE"

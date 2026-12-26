@@ -287,6 +287,7 @@ session_call() {
   fi
   until IFS= read -r -t 1 -u "$done_fd" part; do
     status+=$part
+    part=''
     kill -0 "$SESSION_PID" 2>/dev/null || session_lost 'the session JVM exited during the call'
   done
   status+=$part

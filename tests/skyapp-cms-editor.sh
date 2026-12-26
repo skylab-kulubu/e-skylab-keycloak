@@ -109,7 +109,7 @@ kcadm() {
     kcadm_rest_get "$@"
     return
   fi
-  docker exec -i "$CONTAINER" /opt/keycloak/bin/kcadm.sh "$command" --config "$KCADM_CONFIG" "$@" \
+  kcadm_call "$CONTAINER" "$command" --config "$KCADM_CONFIG" "$@" \
     2> >(grep -v -e '^Created new ' -e '^$' >&2 || true)
 }
 
@@ -239,6 +239,7 @@ docker exec "$CONTAINER" /opt/keycloak/bin/kcadm.sh config credentials --config 
   --server http://localhost:8080 --realm master --user admin --password "$ADMIN_PASSWORD" >/dev/null 2>&1 \
   || fail 'kcadm login failed'
 kcadm_jvm_dump "$CONTAINER" "$KCADM_CONFIG"
+kcadm_resident_start "$CONTAINER"
 docker exec -i "$CONTAINER" sh -c 'cat > /tmp/skyapp-cms-editor.sh' <"$EDITOR_SCRIPT"
 docker exec -i "$CONTAINER" sh -c 'cat > /tmp/inscribed-cms-roles.sh' <"$ROLES_SCRIPT"
 docker exec -i "$CONTAINER" sh -c 'cat > /tmp/site-clients.sh' <"$CLIENTS_SCRIPT"

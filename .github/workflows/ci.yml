@@ -402,7 +402,8 @@ jobs:
   # 2026-12-05, 19 full runs: roles-noop 23 minutes (median; up to 29), 12 of them the reconciliation
   # session's byte equality (two whole reconciliations with a JVM per call, 5.5 minutes each); spi
   # 15, erasure 13, roles 11, login and login-rollback 9. The byte equality now runs as one half in
-  # each login group (tests/run-integration.sh), so no group needs much over 15 minutes. The longest
+  # each login group (tests/run-integration.sh), on a second Keycloak with a copy of the database while
+  # the group's own stages go on, so no group needs much over 15 minutes. The longest
   # groups come first: under a full queue (the organisation's 20 concurrent jobs) they start first.
   # Full runs (as candidate); every group tests candidate's bytes and records them in a receipt
   # that release.yml requires (of a full push, schedule or manual run).
@@ -444,7 +445,10 @@ jobs:
           bash tests/check-version-consistency.sh
           bash tests/check-fresh-runner.sh
 
+      # Node, the theme's packages and Chromium only for the group whose stages open a browser; the
+      # static job builds the theme and checks its contract in every run.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.group == 'spi'
         with:
           node-version: 22.22.1
           cache: npm
@@ -453,10 +457,12 @@ jobs:
       # Maven from the shared cache: keycloakify's theme jar runs mvn (run 47423822873: a group
       # failed on Maven Central's 429 for maven-clean-plugin).
       - uses: ./.github/actions/maven-repository
+        if: matrix.group == 'spi'
         with:
           uses: theme
 
       - name: Build the source-controlled login theme and check its contract
+        if: matrix.group == 'spi'
         working-directory: theme
         timeout-minutes: 20
         run: |
@@ -510,6 +516,8 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' "$KEYCLOAK_TEST_IMAGE")" = "$IMAGE_ID"
 
       - name: Run Keycloak, OIDC and RabbitMQ contracts
+        env:
+          INTEGRATION_PINS_CHECKED: "1"
         run: bash tests/run-integration.sh
 
       - name: Record the image this group tested
@@ -662,11 +670,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: event site clients and editor grants against a throwaway Keycloak
-        run: bash tests/site-clients.sh
-
-      - name: SkyApp CMS editing against a throwaway Keycloak
-        run: bash tests/skyapp-cms-editor.sh
+      # Each test starts its own Keycloak; side by side, each line with its test's name in front.
+      - name: event site clients and editor grants, SkyApp CMS editing, each against a throwaway Keycloak
+        run: |
+          source tests/side-by-side.sh
+          side_by_side site-clients bash tests/site-clients.sh
+          side_by_side skyapp-cms-editor bash tests/skyapp-cms-editor.sh
+          side_by_side_wait
 
   # The reconciler's login client step (frontend-main, frontend-arge, skynotify narrowed to the APIs
   # their apps call; KEYCLOAK_RECONCILE_ONLY=login-clients) with production-shaped full-scope clients,
@@ -685,20 +695,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: login client narrowing against a throwaway Keycloak
-        run: bash tests/login-clients.sh
-
-      - name: inscribed roles script against a throwaway Keycloak
-        run: bash tests/inscribed-cms-roles.sh
-
-      - name: sandbox admin-local client script against a throwaway Keycloak
-        run: bash tests/sandbox-admin-local-client.sh
-
-      - name: sandbox SkyApp local development client against a throwaway Keycloak
-        run: bash tests/sandbox-skyapp-client.sh
-
-      - name: retired clients' leftovers against a throwaway Keycloak
-        run: bash tests/retired-clients.sh
+      # Each test starts its own Keycloak; side by side, each line with its test's name in front.
+      - name: login client narrowing, inscribed roles, sandbox clients, retired clients, each against a throwaway Keycloak
+        run: |
+          source tests/side-by-side.sh
+          side_by_side login-clients bash tests/login-clients.sh
+          side_by_side inscribed-cms-roles bash tests/inscribed-cms-roles.sh
+          side_by_side sandbox-admin-local-client bash tests/sandbox-admin-local-client.sh
+          side_by_side retired-clients bash tests/retired-clients.sh
+          side_by_side sandbox-skyapp-client bash tests/sandbox-skyapp-client.sh
+          side_by_side_wait
 
   # The master realm's console (rol-temizligi 03): config/master-console.sh (console groups, brute
   # force, events, the passkey flow of the console) with people's own Admin REST tokens and the real
@@ -732,11 +738,13 @@ jobs:
           node -e 'const { chromium } = require("@playwright/test"); (async () => { for (const channel of [undefined, "chromium"]) await (await chromium.launch({ channel })).close(); })();' \
             || npx --no-install playwright install-deps chromium
 
-      - name: Master console groups, hardening and passkey sign-in against a throwaway Keycloak
-        run: bash tests/master-console.sh
-
-      - name: DK read-only roles against a throwaway Keycloak
-        run: bash tests/dk-read-only.sh
+      # Each test starts its own Keycloak; side by side, each line with its test's name in front.
+      - name: Master console with passkey sign-in, DK read-only roles, each against a throwaway Keycloak
+        run: |
+          source tests/side-by-side.sh
+          side_by_side master-console bash tests/master-console.sh
+          side_by_side dk-read-only bash tests/dk-read-only.sh
+          side_by_side_wait
 
       - name: Keep the console sign-in screenshots when it fails
         if: failure()
@@ -762,17 +770,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: sandbox site clients script against a throwaway Keycloak
-        run: bash tests/sandbox-site-clients.sh
-
-      - name: Place client script against a throwaway Keycloak
-        run: bash tests/place-client.sh
-
-      - name: Forms SkyNotify grants script against a throwaway Keycloak
-        run: bash tests/forms-skynotify-grants.sh
-
-      - name: Primary e-mail fill script against a throwaway Keycloak
-        run: bash tests/fill-missing-primary-from-school.sh
+      # Each test starts its own Keycloak; side by side, each line with its test's name in front.
+      - name: sandbox site clients, Place client, Forms SkyNotify grants, Primary e-mail fill, each against a throwaway Keycloak
+        run: |
+          source tests/side-by-side.sh
+          side_by_side fill-missing-primary-from-school bash tests/fill-missing-primary-from-school.sh
+          side_by_side sandbox-site-clients bash tests/sandbox-site-clients.sh
+          side_by_side place-client bash tests/place-client.sh
+          side_by_side forms-skynotify-grants bash tests/forms-skynotify-grants.sh
+          side_by_side_wait
 
   # config/skynotify-rename.sh (sky_lab_genel skynotify-ad 07: SkyMail's clients, roles, groups,
   # client scopes and mappers renamed to SkyNotify in place, and back with --reverse); the stock

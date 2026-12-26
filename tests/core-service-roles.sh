@@ -176,7 +176,7 @@ CSR_FLAGS_PRODUCTION='.standardFlowEnabled == true and .implicitFlowEnabled == f
 csr_operator() {
   "${COMPOSE[@]}" exec -T \
     -e "KEYCLOAK_REALM=$V2_REALM" \
-    -e "KEYCLOAK_RECONCILE_KCADM_CONFIG=$ADMIN_CONFIG" \
+    -e "KEYCLOAK_RECONCILE_KCADM_CONFIG=${CSR_OPERATOR_CONFIG:-$ADMIN_CONFIG}" \
     -e KEYCLOAK_RECONCILE_ONLY=service-roles \
     "$@" \
     keycloak /opt/keycloak/config/reconcile-account-center.sh 2>&1
@@ -349,17 +349,35 @@ csr_expect_lines() {
 }
 
 # The operator step with one kcadm read failing for another reason than "not found" (KCADM_BIN
-# injection): it must stop and write nothing. $1: the failing read, $2: the expected message.
-csr_injected_failure_refuses() {
-  local log="$TEST_STATE_DIR/service-roles-injected-failure.log" before
+# injection): it must stop and write nothing. Arguments: pairs of the failing read
+# and the expected message. The runs write nothing, so they go at once, each with its own copy of the
+# kcadm session (CSR_OPERATOR_CONFIG; kcadm rewrites it when it renews its token).
+csr_injected_failures_refuse() {
+  local log="$TEST_STATE_DIR/service-roles-injected-failure" before index=0 pids=() reads=() messages=()
   before=$(csr_newest_event)
-  if csr_operator -e KCADM_BIN=/tmp/kcadm-core-roles-failure.sh -e "KCADM_INJECT_FAIL=$1" >"$log"; then
-    cat "$log" >&2
-    fail "the service-roles step succeeded although reading $1 failed"
-  fi
-  grep -Fq "$2" "$log" || { cat "$log" >&2; fail "the service-roles step did not say why it stopped when reading $1 failed"; }
-  [[ $(csr_events_since "$before") == 0 ]] || fail "the service-roles step wrote something after reading $1 failed"
-  [[ $(csr_account_roles) == '[]' ]] || fail "the service-roles step granted a role after reading $1 failed"
+  while (($#)); do
+    reads+=("$1")
+    messages+=("$2")
+    shift 2
+    "${COMPOSE[@]}" exec -T keycloak cp -p "$ADMIN_CONFIG" "$ADMIN_CONFIG.refused-$index"
+    (
+      trap - ERR
+      CSR_OPERATOR_CONFIG="$ADMIN_CONFIG.refused-$index" csr_operator \
+        -e KCADM_BIN=/tmp/kcadm-core-roles-failure.sh -e "KCADM_INJECT_FAIL=${reads[$index]}" >"$log-$index.log"
+    ) &
+    pids+=("$!")
+    index=$((index + 1))
+  done
+  for index in "${!reads[@]}"; do
+    if wait "${pids[$index]}"; then
+      cat "$log-$index.log" >&2
+      fail "the service-roles step succeeded although reading ${reads[$index]} failed"
+    fi
+    grep -Fq "${messages[$index]}" "$log-$index.log" \
+      || { cat "$log-$index.log" >&2; fail "the service-roles step did not say why it stopped when reading ${reads[$index]} failed"; }
+  done
+  [[ $(csr_events_since "$before") == 0 ]] || fail "the service-roles step wrote something after a failed read (${reads[*]})"
+  [[ $(csr_account_roles) == '[]' ]] || fail "the service-roles step granted a role after a failed read (${reads[*]})"
 }
 
 # First reconciliation (the reconciler identity): the roles exist with their descriptions,
@@ -701,16 +719,19 @@ stage_core_service_roles_granted_by_operator() {
   "${COMPOSE[@]}" exec -T keycloak bash -c \
     'cat >/tmp/kcadm-core-roles-failure.sh && chmod 755 /tmp/kcadm-core-roles-failure.sh' \
     <"$SCRIPT_DIR/kcadm-core-roles-failure.sh"
-  csr_injected_failure_refuses "clients/$forms_uuid/default-client-scopes" \
-    "The default client scopes of $CSR_CLIENT could not be read in realm $V2_REALM; nothing was granted"
-  csr_injected_failure_refuses /role-mappings/clients/ \
-    "The core roles of $CSR_ACCOUNT could not be read in realm $V2_REALM; nothing was granted"
-  csr_injected_failure_refuses "roles/$CSR_NEW_ROLE/users" \
-    "The users holding $CSR_NEW_ROLE could not be read in realm $V2_REALM; nothing was granted"
-  csr_injected_failure_refuses composites/clients/ \
-    "The default role default-roles-$V2_REALM could not be read in realm $V2_REALM; nothing was granted"
-  # The composite scan (B2) reads every composite role's children by id; only it uses roles-by-id.
-  csr_injected_failure_refuses roles-by-id/ 'The composites of '
+  # The last read: the composite scan (B2) reads every composite role's children by id; only it uses
+  # roles-by-id.
+  csr_injected_failures_refuse \
+    "clients/$forms_uuid/default-client-scopes" \
+    "The default client scopes of $CSR_CLIENT could not be read in realm $V2_REALM; nothing was granted" \
+    /role-mappings/clients/ \
+    "The core roles of $CSR_ACCOUNT could not be read in realm $V2_REALM; nothing was granted" \
+    "roles/$CSR_NEW_ROLE/users" \
+    "The users holding $CSR_NEW_ROLE could not be read in realm $V2_REALM; nothing was granted" \
+    composites/clients/ \
+    "The default role default-roles-$V2_REALM could not be read in realm $V2_REALM; nothing was granted" \
+    roles-by-id/ \
+    'The composites of '
 
   CURRENT_STAGE='core service roles: the dry run plans only what is missing and writes nothing'
   # Production's shape before the step: users:read granted to forms by hand. A person and a group

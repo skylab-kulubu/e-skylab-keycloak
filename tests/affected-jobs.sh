@@ -89,9 +89,13 @@ PR_DEFERRED=(
 
 # Files a job's own workflow steps read that the scripts it runs do not reach. Job, then paths;
 # tests/check-fresh-runner.sh requires every tests/ and config/ path a ci.yml step names to reach
-# that step's job. Empty today: the steps that read the pinned Mailpit image from
-# tests/docker-compose.integration.yml run scripts that already reach that file.
+# that step's job. The steps that read the pinned Mailpit image from
+# tests/docker-compose.integration.yml are not here: they run scripts that already reach that file.
 STEP_READS=(
+  'site-editors tests/side-by-side.sh'
+  'client-scripts tests/side-by-side.sh'
+  'master-console-and-dk tests/side-by-side.sh'
+  'operator-scripts tests/side-by-side.sh'
 )
 
 # Scripts other workflows run that no ci.yml job runs (release.yml).

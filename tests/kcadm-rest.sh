@@ -20,6 +20,11 @@
 # indentation differs, so callers parse it, as they already do). On an HTTP error it prints a line
 # like kcadm's to stderr (404: "Resource not found for url: ...") and returns 1.
 
+# Every other call (writes, --fields and the like) is kcadm_call, tests/kcadm-resident.sh: kcadm in one
+# JVM the test keeps in its container.
+# shellcheck source=kcadm-resident.sh
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/tests/kcadm-resident.sh"
+
 # kcadm_rest_setup BASE_URL ADMIN_PASSWORD [STATE_DIR]: the master admin's password goes to a 0600
 # file under STATE_DIR (curl reads it from there; it is never an argument); KCADM_REST_USER is the
 # user name (default admin).

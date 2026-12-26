@@ -28,11 +28,12 @@
 #
 #   session_parity_begin [--slow] LABEL EXEC_OPTION... -- COMMAND...
 #   session_parity_end
-# the same comparisons, all at once: begin starts both runs of COMMAND and returns, end waits for the
-# runs of every begin before it and compares each pair. Only for runs that write nothing, and nothing
+# the same comparisons, their runs with a JVM per call at once: begin starts that run and returns; end
+# waits for those of every begin before it, then makes the runs with the session (seconds each) one
+# after another, as an operator does, and compares each pair. Only for runs that write nothing, and nothing
 # else may write between begin and end: every run reads the same realm. Each run gets a kcadm
 # configuration of its own (a copy of KCADM_CONFIG, which kcadm rewrites when it renews its token).
-# SESSION_PARITY_LOG after begin is the log its run with the session writes (read it after end).
+# SESSION_PARITY_LOG after begin is the log its run with the session will write (read it after end).
 # --slow is session_parity_slow's rule.
 
 SESSION_PARITY_COUNT=0
@@ -115,16 +116,19 @@ session_parity_slow() {
   session_parity_alone "$label" "$SESSION_PARITY_LOG" "$SESSION_PARITY_SECONDS"
 }
 
-# The comparisons begun and not ended: label, log name without its ending, and the runs' process ids
-# (the run with a JVM per call: empty when a slow comparison does not make it).
+# The comparisons begun and not ended: label, log name without its ending, the process id of the run
+# with a JVM per call (empty when a slow comparison does not make it), and the options and command of
+# the run with the session (all of them in one array, each with its place and length).
 SESSION_PARITY_LABELS=()
 SESSION_PARITY_BASES=()
 SESSION_PARITY_OFF_PIDS=()
-SESSION_PARITY_ON_PIDS=()
+SESSION_PARITY_ARGUMENTS=()
+SESSION_PARITY_PLACES=()
+SESSION_PARITY_LENGTHS=()
 
-# session_parity_start MODE BASE EXEC_OPTION... -- COMMAND...: one run in the background with its own
-# copy of KCADM_CONFIG; its log is BASE-MODE.log, its time BASE-MODE.seconds, its pid SESSION_PARITY_PID.
-session_parity_start() {
+# session_parity_own MODE BASE EXEC_OPTION... -- COMMAND...: one run with its own copy of KCADM_CONFIG;
+# its log is BASE-MODE.log, its time BASE-MODE.seconds.
+session_parity_own() {
   local mode=$1 base=$2 config argument arguments=()
   shift 2
   config="$KCADM_CONFIG.${base##*/}-$mode"
@@ -132,15 +136,12 @@ session_parity_start() {
   for argument in "$@"; do
     arguments+=("${argument//"$KCADM_CONFIG"/$config}")
   done
-  (
-    session_parity_run "$mode" "$base-$mode.log" "${arguments[@]}"
-    printf '%s\n' "$SESSION_PARITY_SECONDS" >"$base-$mode.seconds"
-  ) &
-  SESSION_PARITY_PID=$!
+  session_parity_run "$mode" "$base-$mode.log" "${arguments[@]}"
+  printf '%s\n' "$SESSION_PARITY_SECONDS" >"$base-$mode.seconds"
 }
 
 session_parity_begin() {
-  local slow=0 base
+  local slow=0 base off_pid=''
   if [[ $1 == --slow ]]; then
     slow=1
     shift
@@ -150,33 +151,41 @@ session_parity_begin() {
   SESSION_PARITY_LABELS+=("$1")
   SESSION_PARITY_BASES+=("$base")
   shift
-  SESSION_PARITY_PID=''
   if ((slow == 0)) || session_parity_slow_runs; then
-    session_parity_start off "$base" "$@"
+    session_parity_own off "$base" "$@" &
+    off_pid=$!
   fi
-  SESSION_PARITY_OFF_PIDS+=("$SESSION_PARITY_PID")
-  session_parity_start required "$base" "$@"
-  SESSION_PARITY_ON_PIDS+=("$SESSION_PARITY_PID")
+  SESSION_PARITY_OFF_PIDS+=("$off_pid")
+  SESSION_PARITY_PLACES+=("${#SESSION_PARITY_ARGUMENTS[@]}")
+  SESSION_PARITY_LENGTHS+=("$#")
+  SESSION_PARITY_ARGUMENTS+=("$@")
   SESSION_PARITY_LOG="$base-required.log"
 }
 
 session_parity_end() {
   local index label base off_pid
   for index in "${!SESSION_PARITY_LABELS[@]}"; do
+    off_pid=${SESSION_PARITY_OFF_PIDS[$index]}
+    [[ -z $off_pid ]] || wait "$off_pid" \
+      || fail "${SESSION_PARITY_LABELS[$index]}: the run with a JVM per call did not end"
+  done
+  for index in "${!SESSION_PARITY_LABELS[@]}"; do
     label=${SESSION_PARITY_LABELS[$index]}
     base=${SESSION_PARITY_BASES[$index]}
     off_pid=${SESSION_PARITY_OFF_PIDS[$index]}
-    wait "${SESSION_PARITY_ON_PIDS[$index]}" || fail "$label: the run with the session did not end"
+    session_parity_own required "$base" \
+      "${SESSION_PARITY_ARGUMENTS[@]:${SESSION_PARITY_PLACES[$index]}:${SESSION_PARITY_LENGTHS[$index]}}"
     if [[ -z $off_pid ]]; then
       session_parity_alone "$label" "$base-required.log" "$(<"$base-required.seconds")"
       continue
     fi
-    wait "$off_pid" || fail "$label: the run with a JVM per call did not end"
     session_parity_same "$label" "$base-off.log" "$base-required.log" \
       "$(<"$base-off.seconds")" "$(<"$base-required.seconds")"
   done
   SESSION_PARITY_LABELS=()
   SESSION_PARITY_BASES=()
   SESSION_PARITY_OFF_PIDS=()
-  SESSION_PARITY_ON_PIDS=()
+  SESSION_PARITY_ARGUMENTS=()
+  SESSION_PARITY_PLACES=()
+  SESSION_PARITY_LENGTHS=()
 }

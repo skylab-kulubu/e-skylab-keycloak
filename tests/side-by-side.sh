@@ -7,10 +7,11 @@
 #   side_by_side NAME bash tests/NAME.sh     starts it; every output line gets "[NAME] " in front
 #   side_by_side_wait                        waits for all and fails when one failed
 #
-# At most SIDE_BY_SIDE_JOBS (default 3) run at once, in the order given: the longest first. A failed
-# test does not stop the others, so one run shows every failure.
+# At most SIDE_BY_SIDE_JOBS (default 2: a runner has 4 CPUs, each test a Keycloak and a JVM per kcadm
+# call) run at once, in the order given: the longest first. A failed test does not stop the others, so
+# one run shows every failure.
 
-SIDE_BY_SIDE_JOBS=${SIDE_BY_SIDE_JOBS:-3}
+SIDE_BY_SIDE_JOBS=${SIDE_BY_SIDE_JOBS:-2}
 SIDE_BY_SIDE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/side-by-side.XXXXXX")
 SIDE_BY_SIDE_NAMES=()
 

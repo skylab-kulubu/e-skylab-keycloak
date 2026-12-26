@@ -911,7 +911,7 @@ stage_v2_reconcile_check() {
 # repairs the drifts the dry runs leave, so the group's later stages find a reconciled realm).
 stage_reconcile_session_parity() {
   CURRENT_STAGE="reconciliation session: the same bytes, status and writes as a JVM per call ($*)"
-  local dir="$TEST_STATE_DIR/session-parity" check off_pid parts=" $* "
+  local dir="$TEST_STATE_DIR/session-parity" check parts=" $* "
   mkdir -p "$dir"
   reconcile_session_parity_drift
   for check in true false; do
@@ -920,19 +920,13 @@ stage_reconcile_session_parity() {
     else
       [[ $parts == *' apply '* ]] || continue
     fi
-    if [[ $check == true ]]; then
-      # The dry runs write nothing: at once.
-      reconcile_session_run off true "$dir/check-true-off.log" &
-      off_pid=$!
-      reconcile_session_run required true "$dir/check-true-session.log"
-      wait "$off_pid" || fail 'the dry run with a JVM per call did not end'
-    else
-      reconcile_session_run off false "$dir/check-false-off.log"
-      # The real run repaired the drifts: the same ones again for the run with the session.
+    reconcile_session_run off "$check" "$dir/check-$check-off.log"
+    # The dry runs leave the drifts; the real run with a JVM per call repaired them.
+    if [[ $check == false ]]; then
       reconcile_session_parity_state >"$dir/state-off.json"
       reconcile_session_parity_drift
-      reconcile_session_run required false "$dir/check-false-session.log"
     fi
+    reconcile_session_run required "$check" "$dir/check-$check-session.log"
     if ! cmp -s "$dir/check-$check-off.log" "$dir/check-$check-session.log"; then
       diff "$dir/check-$check-off.log" "$dir/check-$check-session.log" >&2 || true
       fail "the reconciliation (KEYCLOAK_RECONCILE_CHECK=$check) printed other bytes with the session than with a JVM per call"

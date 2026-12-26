@@ -85,3 +85,8 @@ or a passkey of theirs changed. Their body has one more field,
 other `other`); the credential's id, its label and the device are not sent.
 The deprecated twins (`UPDATE_PASSWORD`, `UPDATE_TOTP`, `REMOVE_TOTP`) and
 refused tries are not published.
+
+3.8.0 adds Keycloak's `FEDERATED_IDENTITY_LINK` and `REMOVE_FEDERATED_IDENTITY`
+to the catalog, so that core can tell a person that a sign-in account of an
+identity provider was linked to their account or removed from it. Their body is
+the usual identifiers; the provider and the account's username are not sent.

@@ -38,7 +38,8 @@ ADMIN_CONFIG=/tmp/integration-kcadm.config
 # The session's byte equality is a roles-noop stage in the full run; its runs with a JVM per call
 # take about 5.5 minutes each, so CI makes one half in each of the two shortest groups (balance:
 # roles-noop took 23 of a full run's critical 27 minutes with them, login 9).
-# Every group ends with the RabbitMQ provider contract. tests/check-fresh-runner.sh keeps this
+# Every group ends with the RabbitMQ provider contract (roles, the shortest, also with the provider's
+# behaviour without a broker and with an outbox that takes no row). tests/check-fresh-runner.sh keeps this
 # list and the CI matrix equal; release.yml reads its matrix from this line, and its package job
 # requires a passed run of every group listed here.
 INTEGRATION_GROUPS=(erasure roles roles-noop login login-rollback spi)
@@ -910,7 +911,7 @@ stage_v2_reconcile_check() {
 # repairs the drifts the dry runs leave, so the group's later stages find a reconciled realm).
 stage_reconcile_session_parity() {
   CURRENT_STAGE="reconciliation session: the same bytes, status and writes as a JVM per call ($*)"
-  local dir="$TEST_STATE_DIR/session-parity" check parts=" $* "
+  local dir="$TEST_STATE_DIR/session-parity" check off_pid parts=" $* "
   mkdir -p "$dir"
   reconcile_session_parity_drift
   for check in true false; do
@@ -919,13 +920,19 @@ stage_reconcile_session_parity() {
     else
       [[ $parts == *' apply '* ]] || continue
     fi
-    reconcile_session_run off "$check" "$dir/check-$check-off.log"
-    # The dry runs leave the drifts; the real run with a JVM per call repaired them.
-    if [[ $check == false ]]; then
+    if [[ $check == true ]]; then
+      # The dry runs write nothing: at once.
+      reconcile_session_run off true "$dir/check-true-off.log" &
+      off_pid=$!
+      reconcile_session_run required true "$dir/check-true-session.log"
+      wait "$off_pid" || fail 'the dry run with a JVM per call did not end'
+    else
+      reconcile_session_run off false "$dir/check-false-off.log"
+      # The real run repaired the drifts: the same ones again for the run with the session.
       reconcile_session_parity_state >"$dir/state-off.json"
       reconcile_session_parity_drift
+      reconcile_session_run required false "$dir/check-false-session.log"
     fi
-    reconcile_session_run required "$check" "$dir/check-$check-session.log"
     if ! cmp -s "$dir/check-$check-off.log" "$dir/check-$check-session.log"; then
       diff "$dir/check-$check-off.log" "$dir/check-$check-session.log" >&2 || true
       fail "the reconciliation (KEYCLOAK_RECONCILE_CHECK=$check) printed other bytes with the session than with a JVM per call"
@@ -2178,8 +2185,12 @@ stage_rabbitmq_outbox_write_failure() {
 # group and of the full run.
 finish_group() {
   stage_rabbitmq_provider_contract
-  stage_rabbitmq_unavailable_broker
-  stage_rabbitmq_outbox_write_failure
+  # The two after the contract test the provider on users and groups of their own, whatever the group
+  # ran before; the contract itself counts what the group's stages left open, so every group makes it.
+  if group_runs roles; then
+    stage_rabbitmq_unavailable_broker
+    stage_rabbitmq_outbox_write_failure
+  fi
   finish_session_parity_on_copy
   if [[ $INTEGRATION_GROUP == all ]]; then
     printf 'Keycloak 26.8.3 Account Center integration contract passed.\n'

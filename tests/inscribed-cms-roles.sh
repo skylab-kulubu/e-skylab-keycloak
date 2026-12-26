@@ -579,8 +579,9 @@ expect_line "$sandbox" 'check: 0 change(s) pending, 0 warning(s), 0 problem(s)' 
 # runs on the realm the stages above left, once with a JVM per call and once with the session: the
 # same bytes and status (tests/session-parity.sh).
 for parity_realm in "$REALM" "$SANDBOX_REALM"; do
-  session_parity "inscribed-cms-roles --check ($parity_realm)" : -e "KEYCLOAK_REALM=$parity_realm" -- \
+  session_parity_begin "inscribed-cms-roles --check ($parity_realm)" -e "KEYCLOAK_REALM=$parity_realm" -- \
     bash "$IN_CONTAINER_SCRIPT" --kcadm-config "$KCADM_CONFIG" --check
 done
+session_parity_end
 
 printf 'inscribed-cms-roles.sh contract holds against %s.\n' "$IMAGE"

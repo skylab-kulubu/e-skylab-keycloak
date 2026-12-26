@@ -503,8 +503,14 @@ master_console_parity_drift() {
   kcadm update "realms/$MASTER" -s failureFactor=99 >/dev/null
 }
 parity_run=(bash "$IN_CONTAINER_CONFIG/master-console.sh" --kcadm-config "$KCADM_CONFIG")
-session_parity 'master-console --check' : -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -- "${parity_run[@]}"
-expect_line "$(cat "$SESSION_PARITY_LOG")" 'check: 0 change(s) pending, ' 'the compared check planned a change'
+session_parity_begin 'master-console --check' -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -- "${parity_run[@]}"
+parity_check_log=$SESSION_PARITY_LOG
+session_parity_begin 'master-console --remove-override (dry run)' -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -- \
+  "${parity_run[@]}" --remove-override
+parity_remove_log=$SESSION_PARITY_LOG
+session_parity_end
+expect_line "$(cat "$parity_check_log")" 'check: 0 change(s) pending, ' 'the compared check planned a change'
+expect_line "$(cat "$parity_remove_log")" 'would remove the browser flow override of account' 'the compared rollback dry run named nothing'
 session_parity 'master-console --apply (an override, the registration and brute force repaired)' master_console_parity_drift \
   -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -- "${parity_run[@]}" --apply
 for line in 'bind the browser sign-in of account-console to konsol-passkey' 'enable the required action webauthn-register' \
@@ -512,8 +518,5 @@ for line in 'bind the browser sign-in of account-console to konsol-passkey' 'ena
   expect_line "$(cat "$SESSION_PARITY_LOG")" "$line" 'the compared apply did not repair the drift'
 done
 [[ $(override_of account-console) == "$flow" ]] || fail 'the apply with the session did not bind account-console again'
-session_parity 'master-console --remove-override (dry run)' : -e KEYCLOAK_ADMIN_URL=http://localhost:8080 -- \
-  "${parity_run[@]}" --remove-override
-expect_line "$(cat "$SESSION_PARITY_LOG")" 'would remove the browser flow override of account' 'the compared rollback dry run named nothing'
 
 printf 'master-console contract passed\n'

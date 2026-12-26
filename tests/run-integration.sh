@@ -58,6 +58,9 @@ group_runs() {
 }
 
 TEST_STATE_DIR=$(mktemp -d)
+# The second Keycloak of the login groups (start_session_parity_on_copy).
+PARITY_CONTAINER=e-skylab-keycloak-integration-parity
+PARITY_PID=''
 CURRENT_STAGE=startup
 export TEST_STATE_DIR
 
@@ -77,6 +80,8 @@ if [[ -n $HARNESS_PID ]]; then
 fi
 
 cleanup() {
+  [[ -z ${PARITY_PID:-} ]] || kill "$PARITY_PID" 2>/dev/null || true
+  docker rm -f -v "$PARITY_CONTAINER" >/dev/null 2>&1 || true
   "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$TEST_STATE_DIR"
 }
@@ -967,6 +972,51 @@ stage_reconcile_session_parity() {
   fi
 }
 
+# start_session_parity_on_copy PART: stage_reconcile_session_parity PART in the background, against a
+# second Keycloak (the same image) on a copy of the realm's database as it is now, while the group's
+# own stages go on. The run with a JVM per call takes minutes and compares two runs with each other, so
+# nothing else may write to the realm they read; on a copy only this comparison does. The copy starts
+# without the first server's cluster address (jgroups_ping), so the two never form a cluster, and
+# without a broker, so its events reach neither the RabbitMQ contract's queues nor its connection count.
+# finish_session_parity_on_copy waits for it and fails when it failed.
+RECONCILE_SESSION_TARGET=()
+start_session_parity_on_copy() {
+  CURRENT_STAGE='reconciliation session: a second Keycloak on a copy of the database (group setup, no contract)'
+  "${COMPOSE[@]}" exec -T postgres sh -ec '
+    createdb -U keycloak keycloak_parity
+    pg_dump -U keycloak -f /tmp/keycloak.sql keycloak
+    psql -U keycloak -d keycloak_parity -q -v ON_ERROR_STOP=1 -f /tmp/keycloak.sql >/dev/null
+    psql -U keycloak -d keycloak_parity -q -v ON_ERROR_STOP=1 -c "TRUNCATE jgroups_ping"
+    rm /tmp/keycloak.sql'
+  "${COMPOSE[@]}" run -d --no-deps --name "$PARITY_CONTAINER" -p 127.0.0.1:18090:8080 -p 127.0.0.1:19090:9000 \
+    -e KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak_parity -e KK_TO_RMQ_URL=no-broker.invalid \
+    keycloak >/dev/null
+  (
+    wait_for_url http://localhost:19090/health/ready
+    docker exec "$PARITY_CONTAINER" /opt/keycloak/bin/kcadm.sh config credentials --config "$ADMIN_CONFIG" \
+      --server http://localhost:8080 --realm master --user admin --password integration-admin-password >/dev/null
+    kcadm_rest_setup http://localhost:18090 integration-admin-password "$TEST_STATE_DIR/parity-copy"
+    KCADM_CONTAINER=$PARITY_CONTAINER
+    kcadm_resident_start "$KCADM_CONTAINER"
+    RECONCILE_SESSION_TARGET=(-e "KEYCLOAK_ADMIN_URL=http://$PARITY_CONTAINER:8080")
+    stage_reconcile_session_parity "$@"
+    printf '[harness %s +%dm%02ds] %s: held (on the copy)\n' \
+      "$INTEGRATION_GROUP" $((SECONDS / 60)) $((SECONDS % 60)) "$CURRENT_STAGE" >&2
+  ) &
+  PARITY_PID=$!
+}
+
+finish_session_parity_on_copy() {
+  [[ -n $PARITY_PID ]] || return 0
+  CURRENT_STAGE='reconciliation session: the comparison on the copy ends'
+  wait "$PARITY_PID" || {
+    docker logs --tail 40 "$PARITY_CONTAINER" >&2 || true
+    fail 'the reconciliation session comparison on the copy of the realm failed (its lines are above)'
+  }
+  PARITY_PID=''
+  docker rm -f -v "$PARITY_CONTAINER" >/dev/null
+}
+
 # The four drifts of stage_reconcile_session_parity.
 reconcile_session_parity_drift() {
   local scope_uuid mapper_uuid
@@ -1021,7 +1071,7 @@ reconcile_session_run() {
   for assignment in "$@"; do
     environment+=(-e "$assignment")
   done
-  "${COMPOSE[@]}" run --rm --no-deps -T \
+  "${COMPOSE[@]}" run --rm --no-deps -T ${RECONCILE_SESSION_TARGET[@]+"${RECONCILE_SESSION_TARGET[@]}"} \
     -e "KEYCLOAK_RECONCILE_SESSION=$mode" -e "KEYCLOAK_RECONCILE_CHECK=$check" ${environment[@]+"${environment[@]}"} \
     --entrypoint bash keycloak-config \
     -c '/opt/keycloak/config/reconcile-account-center.sh 2>&1; printf "exit %s\n" "$?"' \
@@ -2126,6 +2176,7 @@ finish_group() {
   stage_rabbitmq_provider_contract
   stage_rabbitmq_unavailable_broker
   stage_rabbitmq_outbox_write_failure
+  finish_session_parity_on_copy
   if [[ $INTEGRATION_GROUP == all ]]; then
     printf 'Keycloak 26.8.3 Account Center integration contract passed.\n'
   else
@@ -2921,11 +2972,12 @@ elif group_runs login login-rollback spi; then
 fi
 
 # The reconciliation session's byte equality, a roles-noop stage of the full run (above): CI makes
-# one half in each login group, before their own stages (the order of the full run).
+# one half in each login group, on a copy of the realm as it is here (the order of the full run) while
+# their own stages go on.
 if [[ $INTEGRATION_GROUP == login ]]; then
-  stage_reconcile_session_parity check
+  start_session_parity_on_copy check
 elif [[ $INTEGRATION_GROUP == login-rollback ]]; then
-  stage_reconcile_session_parity apply
+  start_session_parity_on_copy apply
 fi
 
 if group_runs erasure; then

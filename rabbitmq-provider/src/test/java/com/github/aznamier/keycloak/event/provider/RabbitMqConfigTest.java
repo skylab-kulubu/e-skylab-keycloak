@@ -30,7 +30,8 @@ class RabbitMqConfigTest {
         RabbitMqConfig config = RabbitMqConfig.from(name -> null);
 
         assertEquals(List.of(EventType.REGISTER, EventType.UPDATE_EMAIL, EventType.UPDATE_PROFILE, EventType.DELETE_ACCOUNT,
-                        EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL),
+                        EventType.UPDATE_CREDENTIAL, EventType.REMOVE_CREDENTIAL,
+                        EventType.FEDERATED_IDENTITY_LINK, EventType.REMOVE_FEDERATED_IDENTITY),
                 List.copyOf(config.eventTypes()));
         assertEquals(List.of("USER", "GROUP", "GROUP_MEMBERSHIP"), List.copyOf(config.adminResources()));
     }

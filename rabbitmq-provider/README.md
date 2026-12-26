@@ -2,14 +2,14 @@
 
 Keycloak'ın kullanıcı ve yönetici olaylarından **yalnız olay kataloğundakileri**, **yalnız
 kimliklerle** RabbitMQ'ya yayımlayan olay dinleyicisi. İmajda
-`/opt/keycloak/providers/keycloak-to-rabbit-3.7.0.jar` olarak bulunur; realm'de dinleyici adı
+`/opt/keycloak/providers/keycloak-to-rabbit-3.8.0.jar` olarak bulunur; realm'de dinleyici adı
 `keycloak-to-rabbitmq`'dur. Tüketici core'dur: olayı eşitlemeyi hızlandıran bir uyarı olarak
-kullanır, verinin kendisini Keycloak'tan okur. Giriş bilgisi olayları (3.7.0) kişiye "parolan değişti"
-gibi bir bildirim gitsin diyedir.
+kullanır, verinin kendisini Keycloak'tan okur. Giriş bilgisi olayları (3.7.0) ve giriş hesabı olayları
+(3.8.0) kişiye "parolan değişti" gibi bir bildirim gitsin diyedir.
 
 | | |
 | --- | --- |
-| Maven koordinatı | `com.skylab.keycloak:keycloak-to-rabbit:3.7.0` |
+| Maven koordinatı | `com.skylab.keycloak:keycloak-to-rabbit:3.8.0` |
 | Java / Keycloak | 21 / 26.8.3 |
 | Köken | [`aznamier/keycloak-event-listener-rabbitmq`](https://github.com/aznamier/keycloak-event-listener-rabbitmq) çatalı, Apache-2.0 ([`LICENSE`](LICENSE), değişiklikler: [`NOTICE.md`](NOTICE.md)) |
 | Sözleşme | [`asyncapi.json`](asyncapi.json) (AsyncAPI 3.0.0) |
@@ -19,7 +19,7 @@ gibi bir bildirim gitsin diyedir.
 
 | Kanal (`asyncapi.json`) | Routing key |
 | --- | --- |
-| `userEvents` | `KK.EVENT.CLIENT.{realm}.SUCCESS.{clientId}.{eventType}` (`REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROFILE`, `DELETE_ACCOUNT`, `UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL`) |
+| `userEvents` | `KK.EVENT.CLIENT.{realm}.SUCCESS.{clientId}.{eventType}` (`REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROFILE`, `DELETE_ACCOUNT`, `UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL`, `FEDERATED_IDENTITY_LINK`, `REMOVE_FEDERATED_IDENTITY`) |
 | `adminUserEvents` | `KK.EVENT.ADMIN.{realm}.SUCCESS.USER.{operation}` (`CREATE`, `UPDATE`, `DELETE`) |
 | `adminGroupDelete` | `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP.DELETE` |
 | `adminGroupMembership` | `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP_MEMBERSHIP.{operation}` (`CREATE`, `DELETE`) |

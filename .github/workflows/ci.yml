@@ -443,7 +443,10 @@ jobs:
           bash tests/check-version-consistency.sh
           bash tests/check-fresh-runner.sh
 
+      # Node, the theme's packages and Chromium only for the group whose stages open a browser; the
+      # static job builds the theme and checks its contract in every run.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.group == 'spi'
         with:
           node-version: 22.22.1
           cache: npm
@@ -452,10 +455,12 @@ jobs:
       # Maven from the shared cache: keycloakify's theme jar runs mvn (run 47423822873: a group
       # failed on Maven Central's 429 for maven-clean-plugin).
       - uses: ./.github/actions/maven-repository
+        if: matrix.group == 'spi'
         with:
           uses: theme
 
       - name: Build the source-controlled login theme and check its contract
+        if: matrix.group == 'spi'
         working-directory: theme
         timeout-minutes: 20
         run: |
@@ -509,6 +514,8 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' "$KEYCLOAK_TEST_IMAGE")" = "$IMAGE_ID"
 
       - name: Run Keycloak, OIDC and RabbitMQ contracts
+        env:
+          INTEGRATION_PINS_CHECKED: "1"
         run: bash tests/run-integration.sh
 
       - name: Record the image this group tested

@@ -17,6 +17,7 @@ ADMIN_CONFIG=/tmp/integration-kcadm.config
 # first gets the state those stages leave (their writes, not their assertions), so it finds the
 # realm as the full run does. The order inside a group is the order of the full run. The prefix
 # ends with the mailer flag drift stage, which leaves the realm as it found it; only erasure runs it.
+# So does the injected reconciler read failure before the second reconciliation; only roles runs it.
 #   erasure         mailer flag drift, core-erasure client contract, legacy personal e-mail
 #                   adoption, erasure event PII
 #   roles           (core-erasure fixture) admin panel tokens, core resource roles, SkyNotify
@@ -115,8 +116,11 @@ chmod 0777 "$TEST_STATE_DIR/kcadm-cds"
 KCADM_COMPOSE_KC_OPTS=$(kcadm_jvm_archive_options use)
 export KCADM_COMPOSE_KC_OPTS
 
-"$SCRIPT_DIR/check-version-consistency.sh"
-"$SCRIPT_DIR/check-fresh-runner.sh"
+# INTEGRATION_PINS_CHECKED=1: ci.yml's integration jobs ran these two in the step before.
+if [[ ${INTEGRATION_PINS_CHECKED:-} != 1 ]]; then
+  "$SCRIPT_DIR/check-version-consistency.sh"
+  "$SCRIPT_DIR/check-fresh-runner.sh"
+fi
 "$SCRIPT_DIR/check-production-preflight.sh"
 "$SCRIPT_DIR/check-account-center-origin.sh"
 "$SCRIPT_DIR/check-operator-login-prompts.sh"
@@ -2622,19 +2626,22 @@ kcadm create "clients/$client_uuid/scope-mappings/clients/$account_client_uuid" 
 
 # A failed security-state read must abort reconciliation. Process-substitution
 # readers can otherwise mask kcadm failures as an empty allowlist and continue.
-CURRENT_STAGE='injected reconciler read failure'
-if "${COMPOSE[@]}" run --rm --no-deps \
-  -e KCADM_BIN=/tmp/kcadm-read-failure.sh \
-  -v "$SCRIPT_DIR/kcadm-read-failure.sh:/tmp/kcadm-read-failure.sh:ro" \
-  keycloak-config >/dev/null 2>&1; then
-  fail "reconciliation succeeded after an injected protocol-mapper read failure"
+# It leaves the realm as it found it, so one group runs it (roles, the shortest).
+if group_runs roles; then
+  CURRENT_STAGE='injected reconciler read failure'
+  if "${COMPOSE[@]}" run --rm --no-deps \
+    -e KCADM_BIN=/tmp/kcadm-read-failure.sh \
+    -v "$SCRIPT_DIR/kcadm-read-failure.sh:/tmp/kcadm-read-failure.sh:ro" \
+    keycloak-config >/dev/null 2>&1; then
+    fail "reconciliation succeeded after an injected protocol-mapper read failure"
+  fi
+  unexpected_mapper_count=$(kcadm get \
+    "client-scopes/$drift_scope_uuid/protocol-mappers/models" \
+    -r e-skylab-test -c \
+    | jq '[.[] | select(.name == "unexpected-account-mapper")] | length')
+  [[ $unexpected_mapper_count == 1 ]] \
+    || fail "failed reconciliation mutated mapper state after its read failed"
 fi
-unexpected_mapper_count=$(kcadm get \
-  "client-scopes/$drift_scope_uuid/protocol-mappers/models" \
-  -r e-skylab-test -c \
-  | jq '[.[] | select(.name == "unexpected-account-mapper")] | length')
-[[ $unexpected_mapper_count == 1 ]] \
-  || fail "failed reconciliation mutated mapper state after its read failed"
 
 # The session drift is production's hand-made state before the session settings entered
 # config/account-center-realm.json: client sessions cut when idle (production's 30 minutes; 15 here,

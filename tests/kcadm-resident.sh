@@ -19,7 +19,8 @@ kcadm_resident_start() {
   local container=$1 root
   [[ ${KCADM_RESIDENT:-1} != 0 ]] || return 0
   root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-  docker exec -i "$container" bash -c 'mkdir -p /tmp/kcadm-resident/classes && cat >/tmp/kcadm-resident/ReconcileSession.java' \
+  # ready and pid of a JVM the container had before a restart would answer for the new one.
+  docker exec -i "$container" bash -c 'mkdir -p /tmp/kcadm-resident/classes && rm -f /tmp/kcadm-resident/ready /tmp/kcadm-resident/pid && cat >/tmp/kcadm-resident/ReconcileSession.java' \
     <"$root/config/ReconcileSession.java"
   docker exec -i "$container" bash -c 'cat >/tmp/kcadm-resident/container.sh' \
     <"$root/tests/kcadm-resident-container.sh"

@@ -9,7 +9,8 @@
 #                                sent), 97 when it was lost during the call
 set -Eeuo pipefail
 
-DIR=/tmp/kcadm-resident
+# Another directory: tests/check-session-answer.sh alone.
+DIR=${KCADM_RESIDENT_DIR:-/tmp/kcadm-resident}
 BIN=/opt/keycloak/bin
 
 running() {
@@ -53,10 +54,13 @@ case ${1:-} in
     mkfifo "$request/done"
     exec {done_fd}<>"$request/done"
     printf 'kcadm %s\n' "$request" 1<>"$DIR/requests"
-    status=''
-    until IFS= read -r -t 1 -u "$done_fd" status; do
+    # A read that ends after its second keeps what it has read so far, as session_call does.
+    status='' part=''
+    until IFS= read -r -t 1 -u "$done_fd" part; do
+      status+=$part
       running || { printf 'the resident kcadm JVM exited during a call\n' >&2; exit 97; }
     done
+    status+=$part
     [[ $status =~ ^[0-9]+$ ]] || { printf 'the resident kcadm JVM failed: %s\n' "$status" >&2; exit 97; }
     for segment in "$request"/[0-9]*; do
       case $segment in

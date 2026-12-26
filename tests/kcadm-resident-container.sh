@@ -58,6 +58,7 @@ case ${1:-} in
     status='' part=''
     until IFS= read -r -t 1 -u "$done_fd" part; do
       status+=$part
+      part=''
       running || { printf 'the resident kcadm JVM exited during a call\n' >&2; exit 97; }
     done
     status+=$part

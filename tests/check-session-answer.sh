@@ -9,7 +9,8 @@
 #   - so are the statuses: 0 is 0, not an empty answer that stops the run; 10 is 10, not 0;
 #   - "failed REASON" in two parts stops the run with its whole reason;
 #   - a session that dies in the middle of its answer still stops the run at once;
-#   - an answer that arrives whole is read as before.
+#   - an answer that arrives whole is read as before;
+#   - the tests' own resident kcadm JVM (tests/kcadm-resident-container.sh) reads its answers so too.
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -32,7 +33,8 @@ KCADM
 
 # The protocol of config/ReconcileSession.java: one line into ready, then for each request line
 # "TOOL DIR" the output as numbered segments and one line into DIR/done. The answer to a call is its
-# third argument (after the command and --config FILE); "|" is where the stand-in waits, "!" where it dies.
+# third argument (after the command and --config FILE); "|" is where the stand-in waits, "||" where it
+# waits over two of the script's reads, "!" where it dies.
 cat >"$TEST_DIR/bin/java" <<'JAVA'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -46,9 +48,9 @@ answer() { # answer FD TEXT
   fi
   if [[ $2 == *'|'* ]]; then
     printf '%s' "${2%%'|'*}" >&"$1"
-    sleep 1.5
+    if [[ $2 == *'||'* ]]; then sleep 2.5; else sleep 1.5; fi
   fi
-  printf '%s\n' "${2#*'|'}" >&"$1"
+  printf '%s\n' "${2##*'|'}" >&"$1"
 }
 answer "$ready" "$STAND_IN_READY"
 [[ ${STAND_IN_READY/'|'/} == ready ]] || exit 0
@@ -106,9 +108,46 @@ expect_status 'whole answers' 'ready' '0' 0
 expect_status 'ready in two parts' 'rea|dy' '0' 0
 expect_status 'status 0, its line end in the second part' 'ready' '0|' 0
 expect_status 'status 10 in two parts' 'ready' '1|0' 10
+expect_status 'status 10, a whole read without a byte between its parts' 'ready' '1||0' 10
 expect_stop 'unavailable REASON in two parts' 'unavail|able: no class' '0' 'the session cannot start: unavailable: no class'
 expect_stop 'failed REASON in two parts' 'ready' 'failed disk| full' 'call (failed disk full); the run stops here'
 expect_stop 'the session dies in the middle of its answer' 'ready' '1!' \
   'call (the session JVM exited during the call); the run stops here'
+
+# resident ANSWER: one call of tests/kcadm-resident-container.sh to the stand-in, which runs as the
+# JVM that script starts would (its pid file, and its class path on its command line).
+resident() {
+  local directory="$TEST_DIR/resident-$((++RUNS))/kcadm-resident" pid
+  mkdir -p "$directory/classes"
+  mkfifo "$directory/requests"
+  STAND_IN_READY=ready "$TEST_DIR/bin/java" -cp "$directory/classes" ReconcileSession "$directory" '' </dev/null >/dev/null 2>&1 &
+  pid=$!
+  printf '%s\n' "$pid" >"$directory/pid"
+  RUN_STATUS=0
+  OUTPUT=$(
+    export KCADM_RESIDENT_DIR=$directory
+    bash "$SCRIPT_DIR/kcadm-resident-container.sh" ready 2>&1 \
+      && timeout 30 bash "$SCRIPT_DIR/kcadm-resident-container.sh" call no-stdin get --config /dev/null "$1" 2>&1
+  ) || RUN_STATUS=$?
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+
+# expect_resident LABEL ANSWER STATUS OUTPUT
+expect_resident() {
+  resident "$2"
+  [[ $RUN_STATUS == "$3" && $OUTPUT == "$4" ]] \
+    || fail "$1: expected status $3 and \"$4\", got (exit $RUN_STATUS): $OUTPUT"
+  printf '    %s\n' "$1"
+}
+
+expect_resident 'resident JVM: a whole answer' '0' 0 'output of get'
+expect_resident 'resident JVM: status 0, its line end in the second part' '0|' 0 'output of get'
+expect_resident 'resident JVM: status 10 in two parts' '1|0' 10 'output of get'
+expect_resident 'resident JVM: status 10, a whole read without a byte between its parts' '1||0' 10 'output of get'
+expect_resident 'resident JVM: failed REASON in two parts' 'failed disk| full' 97 \
+  'the resident kcadm JVM failed: failed disk full'
+expect_resident 'resident JVM: it dies in the middle of its answer' '1!' 97 \
+  'the resident kcadm JVM exited during a call'
 
 printf 'Reconciliation session answers are read whole when they arrive in parts.\n'

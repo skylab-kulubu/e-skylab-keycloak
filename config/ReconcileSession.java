@@ -68,7 +68,8 @@ import java.util.function.IntConsumer;
  * into DIR as numbered segments (000001.o for stdout, 000002.e for stderr, a new one whenever the call
  * switches stream), then one line into the FIFO DIR/done: the exit status, or "failed REASON" when
  * the call could not be run at all or its output could not be written whole (a full disk; the script
- * then stops the run). It ends when every writer of REQUESTS is gone.
+ * then stops the run). An empty line follows the line of READY and of each DIR/done (signal). It ends
+ * when every writer of REQUESTS is gone.
  */
 public final class ReconcileSession {
 
@@ -339,10 +340,16 @@ public final class ReconcileSession {
         return encoding == null ? Charset.defaultCharset() : Charset.forName(encoding, StandardCharsets.UTF_8);
     }
 
-    /** One line into FIFO (or file) PATH. Opened read-write, so that it never waits for a reader. */
+    /**
+     * One line into FIFO (or file) PATH, then an empty one, in one write. Opened read-write, so that it
+     * never waits for a reader. The script reads with a time limit: when that ends just
+     * after bash took the line end, its read says it timed out, and the empty line ends the next one,
+     * which would otherwise wait for a line that never comes. Each answer has a FIFO of its own, so the
+     * empty line nobody read goes with it.
+     */
     private static void signal(Path path, String line) throws IOException {
         try (RandomAccessFile fifo = new RandomAccessFile(path.toFile(), "rw")) {
-            fifo.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+            fifo.write((line + "\n\n").getBytes(StandardCharsets.UTF_8));
         }
     }
 

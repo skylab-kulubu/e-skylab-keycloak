@@ -101,7 +101,7 @@ SESSION_KCADM_VERSIONS='26.4.* | 26.7.* | 26.8.*'
 # must be one this function knows; otherwise, or when the session cannot start, every call starts
 # its own JVM (SESSION_MODE on) or the run stops (required).
 start_session() {
-  local kcadm_path kcadm_dir launch jar version java native=() ready_fd line='' waited=0
+  local kcadm_path kcadm_dir launch jar version java native=() ready_fd line='' part='' waited=0
   if ! session_wanted; then
     return 0
   fi
@@ -166,11 +166,16 @@ start_session() {
     "-Dkc.lib.dir=$kcadm_dir/client/lib" ReconcileSession "$SESSION_DIR" "${JSON_TOOL_CLASSPATH:-}" \
     </dev/null >"$SESSION_DIR/log" 2>&1 {SESSION_ERR_FD}>&- {SESSION_FD}>&- {ready_fd}>&- &
   SESSION_PID=$!
-  until IFS= read -r -t 1 -u "$ready_fd" line; do
+  # A read that ends after its second keeps what it has read so far: on a slow machine a line may
+  # arrive in parts (here and in session_call).
+  until IFS= read -r -t 1 -u "$ready_fd" part; do
+    line+=$part
+    part=''
     if ! kill -0 "$SESSION_PID" 2>/dev/null || ((++waited >= 120)); then
       break
     fi
   done
+  line+=$part
   exec {ready_fd}<&-
   if [[ $line != ready ]]; then
     session_unavailable "${line:-the session JVM did not answer}"
@@ -252,7 +257,7 @@ session_kcadm() {
 # session_call kcadm|json ARG...: runs the call in the session (protocol: config/ReconcileSession.java),
 # then prints what it printed (each segment on stdout or stderr, in order) and returns its status.
 session_call() {
-  local tool=$1 request done_fd status='' segment
+  local tool=$1 request done_fd status='' part='' segment
   shift
   session_guard
   kill -0 "$SESSION_PID" 2>/dev/null || session_lost 'the session JVM is gone'
@@ -280,9 +285,11 @@ session_call() {
     && ${1:-} != get ]]; then
     kill -KILL "$SESSION_PID" 2>/dev/null || true
   fi
-  until IFS= read -r -t 1 -u "$done_fd" status; do
+  until IFS= read -r -t 1 -u "$done_fd" part; do
+    status+=$part
     kill -0 "$SESSION_PID" 2>/dev/null || session_lost 'the session JVM exited during the call'
   done
+  status+=$part
   exec {done_fd}<&-
   [[ $status =~ ^[0-9]+$ ]] || session_lost "$status"
   for segment in "$request"/[0-9]*; do

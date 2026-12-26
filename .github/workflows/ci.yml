@@ -259,6 +259,7 @@ jobs:
           bash tests/check-app-assignments.sh
           bash tests/check-app-assignments-drift.sh
           bash tests/check-role-descriptions.sh
+          bash tests/check-session-answer.sh
 
   theme:
     needs: scope

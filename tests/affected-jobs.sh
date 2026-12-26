@@ -41,6 +41,7 @@ STATIC_SCRIPTS=(
   tests/check-app-assignments.sh
   tests/check-app-assignments-drift.sh
   tests/check-role-descriptions.sh
+  tests/check-session-answer.sh
   tests/check-asyncapi.sh
 )
 

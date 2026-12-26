@@ -2006,9 +2006,10 @@ rabbit_user_update_ids() {
     -q "resourcePath=users/$1" -q max=200 -c | jq -r --argjson since "$2" '.[] | select(.time >= $since) | .id' | sort
 }
 
-stage_rabbitmq_unavailable_broker() {
-  CURRENT_STAGE='RabbitMQ provider: requests do not wait for the broker, events wait in the outbox'
-  local user_uuid attempt found metrics rows before expected arrived
+# At the end of every group, over all of its run: the outbox drains and the provider dropped nothing.
+stage_rabbitmq_outbox_drains() {
+  CURRENT_STAGE='RabbitMQ provider: the outbox drains, nothing was dropped or given up'
+  local user_uuid metrics
   user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
   [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
   rabbit_assert_fast "$user_uuid" 'broker running'
@@ -2022,7 +2023,17 @@ stage_rabbitmq_unavailable_broker() {
   fi
   grep -Eq '^keycloak_to_rabbitmq_events_published_total [1-9]' <<<"$metrics" \
     || fail 'Keycloak metrics do not count the confirmed events (keycloak_to_rabbitmq_events_published_total)'
+  if "${COMPOSE[@]}" logs --no-color keycloak 2>&1 | grep -F 'keycloak-to-rabbitmq dropped event' >/dev/null; then
+    fail 'the provider dropped an event'
+  fi
   printf '    broker running: the outbox drained, /metrics shows the outbox families\n'
+}
+
+stage_rabbitmq_unavailable_broker() {
+  CURRENT_STAGE='RabbitMQ provider: requests do not wait for the broker, events wait in the outbox'
+  local user_uuid attempt found rows before expected arrived
+  user_uuid=$(kcadm get users -r e-skylab-test -q username=rabbitmq-contract -q exact=true -c | jq -r '.[0].id // empty')
+  [[ -n $user_uuid ]] || fail 'the RabbitMQ contract user is missing'
 
   "${COMPOSE[@]}" pause rabbitmq >/dev/null
   rabbit_assert_fast "$user_uuid" 'broker paused'
@@ -2185,8 +2196,9 @@ stage_rabbitmq_outbox_write_failure() {
 # group and of the full run.
 finish_group() {
   stage_rabbitmq_provider_contract
-  # The two after the contract test the provider on users and groups of their own, whatever the group
-  # ran before; the contract itself counts what the group's stages left open, so every group makes it.
+  stage_rabbitmq_outbox_drains
+  # These two test the provider on users and groups of their own, whatever the group ran before; the
+  # two above look at what the group's stages left behind, so every group makes them.
   if group_runs roles; then
     stage_rabbitmq_unavailable_broker
     stage_rabbitmq_outbox_write_failure

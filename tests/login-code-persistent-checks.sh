@@ -184,6 +184,7 @@ for _ in $(seq 1 120); do
   curl -fsS "$BASE_URL/realms/$REALM" >/dev/null 2>&1 && break
   sleep 2
 done
+kcadm_resident_start "$CONTAINER"
 sessions_login
 [[ $(counter_value "$counter_person") == 99 ]] || fail 'Keycloak restart cleared the counter'
 counter_pass

@@ -51,23 +51,32 @@ kcadm_resident_takes() {
 }
 
 # kcadm_call CONTAINER COMMAND ARG...: kcadm COMMAND ARG... in the container; in the resident JVM
-# when it runs there and takes the call, otherwise with kcadm.sh. stdin reaches the call only when it
-# reads it (-f -).
+# when it runs there and takes the call, otherwise with kcadm.sh. stdin reaches the resident JVM only
+# when the call reads it (-f -); it is kept in a file, so that kcadm.sh still gets it when the JVM is gone.
 kcadm_call() {
-  local container=$1 previous='' argument stdin=no-stdin status=0 interactive=()
+  local container=$1 previous='' argument input='' status=0
   shift
   if [[ ${KCADM_RESIDENT:-1} != 0 && ${KCADM_RESIDENT_CONTAINER:-} == "$container" ]] && kcadm_resident_takes "$@"; then
     for argument in "$@"; do
       if [[ $argument == --file=- || ( $argument == - && ( $previous == -f || $previous == --file ) ) ]]; then
-        stdin=stdin
-        interactive=(-i)
+        input=$(mktemp "${TMPDIR:-/tmp}/kcadm-stdin.XXXXXX")
+        cat >"$input"
+        break
       fi
       previous=$argument
     done
-    docker exec ${interactive[@]+"${interactive[@]}"} "$container" \
-      bash /tmp/kcadm-resident/container.sh call "$stdin" "$@" || status=$?
+    if [[ -n $input ]]; then
+      docker exec -i "$container" bash /tmp/kcadm-resident/container.sh call stdin "$@" <"$input" || status=$?
+    else
+      docker exec "$container" bash /tmp/kcadm-resident/container.sh call no-stdin "$@" || status=$?
+    fi
     # 96: the JVM is gone (the container restarted) and nothing was sent.
-    ((status == 96)) || return "$status"
+    if ((status == 96)); then
+      status=0
+      docker exec -i "$container" /opt/keycloak/bin/kcadm.sh "$@" <"${input:-/dev/null}" || status=$?
+    fi
+    [[ -z $input ]] || rm -f "$input"
+    return "$status"
   fi
   docker exec -i "$container" /opt/keycloak/bin/kcadm.sh "$@"
 }

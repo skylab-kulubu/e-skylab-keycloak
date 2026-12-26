@@ -15,9 +15,10 @@ CI aynı betiği altı paralel işte koşar
 (`integration (roles-noop|spi|login-rollback|login|erasure|roles)`, sonra hepsini bekleyen
 `integration`; gruplar `theme` işini beklemez; en uzunlar listede önde, kuyrukta önce koşucu
 alsınlar). Uzlaştırma oturumunun bayt eşitliği (oturumla ve çağrı başına JVM ile; çağrı başına
-JVM'li tam uzlaştırma ~5,5 dk) tam koşuda (`all`) bir `roles-noop` aşaması; CI'da yarıları en kısa
-iki grupta, kendi aşamalarından önce (`login`: kuru koşu, `login-rollback`: gerçek koşu, bıraktığı
-realm, yazarken kaybolan oturum):
+JVM'li tam uzlaştırma ~5,5 dk) tam koşuda (`all`) bir `roles-noop` aşaması; CI'da yarıları iki
+grupta (`login`: kuru koşu, `login-rollback`: gerçek koşu, bıraktığı realm, yazarken kaybolan
+oturum), veritabanının o anki kopyasıyla açılan ikinci bir Keycloak'a karşı, grubun kendi aşamaları
+sürerken koşar:
 her grup kendi Keycloak'ını açar, ortak realm önekini (bootstrap, ilk uzlaştırma,
 drift, ikinci uzlaştırma) koşar, sonra kendi aşamalarını. Önceki bir grubun
 aşamalarına dayanan grup önce o aşamaların yazdığı durumu kurar (sözleşmelerini
@@ -27,6 +28,12 @@ CI günlüğüne `[harness <grup> +12m34s] <aşama>` diye geçer. Tek grup yerel
 ```bash
 INTEGRATION_GROUP=login KEYCLOAK_TEST_IMAGE=account-keycloak:test bash tests/run-integration.sh
 ```
+
+Testlerin kendi `kcadm` yazmaları (fikstür, bozma, temizlik) her çağrıda yeni JVM açmaz: konteynerde
+açık kalan tek JVM `kcadm`'in kendi sınıflarını koşturur (`tests/kcadm-resident.sh`,
+`KCADM_RESIDENT=0` kapatır; `erasure` grubu iki yolu çağrı çağrı karşılaştırır). Uzlaştırma ve
+operatör betikleri, sahte okuma hataları ve oturum karşılaştırmaları üretimdeki gibi `kcadm.sh` ile
+koşar.
 
 **CI'ın iki boyu (`ci.yml`; `mode` karar verir, `scope (full|fast)` işi hangisi olduğunu söyler).**
 `main`'e açılan PR'lar *hızlı kümeyi* koşar: `static` (sürüm sabitleri, iş akışı
@@ -40,7 +47,9 @@ dışındaki her şey). Uzun Keycloak işleri ve `integration (<grup>)` gruplar�
 hızlı kümenin kısa işleri ve PR süresine (15 dk) sığan tam takım işleri (`role-groups`,
 `first-login-and-sign-up`, `site-editors`, `client-scripts`, `master-console-and-dk`; her biri
 ~10 dk) içindir. Tek başına Keycloak'a karşı koşan kısa sözleşme betikleri, aynı yollarda koşanlar
-bir işte arka arkaya olmak üzere ~10 dakikalık işlerde toplanır (2026-12-05): kuruluş aynı anda 20
+bir işte olmak üzere ~10 dakikalık işlerde toplanır (`site-editors`, `client-scripts`,
+`master-console-and-dk`, `operator-scripts` işlerinde yan yana, her satırın başında testin adıyla:
+`tests/side-by-side.sh`; ötekilerde arka arkaya) (2026-12-05): kuruluş aynı anda 20
 iş koşturuyor ve tam koşunun 23 kısa işi entegrasyon gruplarından önce kuyruğa girip koşucuları
 alıyordu (koşu 47418764319'da gruplar 12-20 dk bekledi). 15 dakikayı aşan tam takım işleri (`PR_DEFERRED`: `integration (<grup>)` grupları) PR
 etkilese de PR'da koşmaz; adları

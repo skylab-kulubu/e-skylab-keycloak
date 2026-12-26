@@ -1681,6 +1681,23 @@ rabbitmq_credential_events_open() {
   done
 }
 
+# The person removes a sign-in account of theirs with Keycloak's account API. The link itself is made
+# and later stages (sky-account-contract.sh) link and unlink OBS with the Admin API: no user event.
+person_removes_sign_in_account() { # person_removes_sign_in_account ACCESS_TOKEN
+  CURRENT_STAGE='RabbitMQ provider: the person removes a sign-in account'
+  kcadm create identity-provider/instances -r e-skylab-test -s alias=OBS -s providerId=microsoft -s enabled=true \
+    -s config.clientId=integration-client -s config.clientSecret=integration-secret >/dev/null
+  kcadm create "users/$fixture_user_uuid/federated-identity/OBS" -r e-skylab-test \
+    -b '{"identityProvider":"OBS","userId":"ms-object-id-removed","userName":"removed.link@example.invalid"}' >/dev/null
+  # Without the Accept header Keycloak answers from the account console, not the account API.
+  curl --fail --silent --show-error --request DELETE --header "Authorization: Bearer $1" \
+    --header 'Accept: application/json' http://localhost:18080/realms/e-skylab-test/account/linked-accounts/OBS >/dev/null \
+    || fail 'the person could not remove the linked account'
+  json_assert "$(kcadm get "users/$fixture_user_uuid/federated-identity" -r e-skylab-test -c)" 'length == 0' \
+    'the linked account is still there'
+  kcadm delete identity-provider/instances/OBS -r e-skylab-test >/dev/null
+}
+
 stage_rabbitmq_credential_events() {
   CURRENT_STAGE='RabbitMQ provider: credential events'
   local attempt waiting stored messages value
@@ -1710,7 +1727,7 @@ stage_rabbitmq_credential_events() {
       | {id, type, userId, clientId, credentialType}] | sort_by(.id) == $stored' \
     "the credential events on the broker are not the stored ones, once each: $(jq -c '[.[].routing_key] | group_by(.) | map([.[0], length])' <<<"$messages") for $(jq length <<<"$stored") stored" \
     --argjson stored "$stored"
-  json_assert "$messages" 'all(.[]; .routing_key | test("^KK\\.EVENT\\.CLIENT\\.e-skylab-test\\.SUCCESS\\.[^.]+\\.(REGISTER|UPDATE_EMAIL|UPDATE_PROFILE|DELETE_ACCOUNT|UPDATE_CREDENTIAL|REMOVE_CREDENTIAL)$"))' \
+  json_assert "$messages" 'all(.[]; .routing_key | test("^KK\\.EVENT\\.CLIENT\\.e-skylab-test\\.SUCCESS\\.[^.]+\\.(REGISTER|UPDATE_EMAIL|UPDATE_PROFILE|DELETE_ACCOUNT|UPDATE_CREDENTIAL|REMOVE_CREDENTIAL|FEDERATED_IDENTITY_LINK|REMOVE_FEDERATED_IDENTITY)$"))' \
     "a deprecated twin, a refused try or an admin's password reset reached the broker: $(jq -c '[.[].routing_key] | unique' <<<"$messages")"
   json_assert "$messages" '[.[] | select(.routing_key | endswith("_CREDENTIAL"))] | all(.[];
       . as $m | ($m.payload | fromjson) as $b | $m.properties.headers as $h
@@ -1722,12 +1739,25 @@ stage_rabbitmq_credential_events() {
     'a credential event is not the body of the contract with its CloudEvents headers'
   json_assert "$messages" '[.[] | select(.routing_key | endswith("_CREDENTIAL") | not) | .payload | fromjson | has("credentialType")] | any | not' \
     'another user event carries credentialType'
+  # The parts that differ, by name only: no id and no value of the body gets into the log.
+  value=$(jq -c --arg user "$fixture_user_uuid" '[.[] | select(.routing_key | test("FEDERATED_IDENTITY"))
+      | (.payload | fromjson) as $b | {
+          routing_key: (.routing_key == "KK.EVENT.CLIENT.e-skylab-test.SUCCESS.account.REMOVE_FEDERATED_IDENTITY"),
+          fields: (($b | keys) == ["clientId", "id", "realmId", "time", "type", "userId"]),
+          type: ($b.type == "REMOVE_FEDERATED_IDENTITY"),
+          clientId: ($b.clientId == "account"),
+          userId: ($b.userId == $user),
+          message_id: ($b.id == .properties.message_id)}
+      | [to_entries[] | select(.value | not) | .key]]' <<<"$messages")
+  [[ $value == '[[]]' ]] \
+    || fail "not exactly one REMOVE_FEDERATED_IDENTITY, the person's own; for each such message, the parts that differ: $value"
   # The label the account contract gives its authenticator app, an address and the callers' IPs.
   for value in Telefon example.invalid '"172.' 127.0.0.1 credential_id aaguid; do
     if jq -r '.[] | .payload, (.properties.headers | tostring)' <<<"$messages" | grep -Fq -- "$value"; then
       fail "a user event on the broker carries '$value'"
     fi
   done
+  printf '    sign-in accounts: the one the person removed, once; the links and removals of the Admin API are no user event\n'
   printf '    credential events: %s, each once under its id; no twin, refused try or admin reset\n' \
     "$(jq -r 'group_by([.type, .credentialType]) | map("\(length) \(.[0].type) \(.[0].credentialType)") | join(", ")' <<<"$stored")"
 }
@@ -3136,6 +3166,7 @@ stage_v2_assert_ytu_claims "$client_secret"
 
 # From here to stage_rabbitmq_credential_events, every credential change is counted.
 rabbitmq_credential_events_open
+person_removes_sign_in_account "$access_token"
 
 CURRENT_STAGE='real Chromium login and AIA contracts'
 real_browser_config="$TEST_STATE_DIR/real-keycloak-browser.json"

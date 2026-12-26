@@ -46,6 +46,7 @@ class AsyncApiContractTest {
     private static final String IP = "192.0.2.10";
     private static final String CREDENTIAL_ID = "credential-uuid";
     private static final String DEVICE = "Ayşe'nin telefonu";
+    private static final String IDENTITY_PROVIDER = "identity-provider-alias";
 
     private record Published(String routingKey, AMQP.BasicProperties properties, String body) {
     }
@@ -84,7 +85,8 @@ class AsyncApiContractTest {
             assertEquals(example.headers().get("cloudEvents_id"), message.properties().getMessageId(), label);
             assertEquals(2, message.properties().getDeliveryMode(), label);
             String sent = message.body() + message.properties().getHeaders();
-            for (String personal : List.of(ADDRESS, IP, "ayse.yilmaz", CREDENTIAL_ID, DEVICE, "recovery-authn-codes")) {
+            for (String personal : List.of(ADDRESS, IP, "ayse.yilmaz", CREDENTIAL_ID, DEVICE, IDENTITY_PROVIDER,
+                    "recovery-authn-codes")) {
                 assertFalse(sent.contains(personal), label + ": " + personal);
             }
         }
@@ -158,6 +160,10 @@ class AsyncApiContractTest {
             details.put("selected_credential_id", CREDENTIAL_ID);
             details.put("credential_user_label", DEVICE);
             details.put("public_key_credential_label", DEVICE);
+        }
+        if (event.getType().name().contains("FEDERATED_IDENTITY")) {
+            details.put("identity_provider", IDENTITY_PROVIDER);
+            details.put("identity_provider_username", ADDRESS);
         }
         event.setDetails(details);
         return event;

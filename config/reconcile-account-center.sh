@@ -4036,6 +4036,10 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # (skynotify-backend main.go), POST /v1/notifications included, so without it SkyMail's
 # notification is refused with 403 before the route's own role is read.
 # People hold it too (shared); skymail-service gets no other SkyNotify role.
+# place-service (Place's service account, reconcile_place_service_client below) holds skynotify:access and
+# skynotify:mails:send: Place sends its login link through SkyNotify (POST /v1/mail_tasks/single,
+# yildizplace-backend PLACE_MAIL_SENDER=skynotify). Those two only: never skynotify:mails:write, which also
+# opens the bulk sends, the schedules and the cancellations.
 # skynotify:news:send: core sends the mail of a News approved in the panel (POST
 # /v1/news_sends/approved, skynotify-backend docs/gonderim-kaynaklari.md) and reads how its own went
 # (GET /v1/news_sends/{id}); the mail does not wait for SkyNotify's own approval. SkyNotify takes it
@@ -4049,8 +4053,8 @@ CORE_SERVICE_ROLE_DEFINITIONS=(
 # skynotify-seed itself, and its other three skynotify roles, are made by sky_lab_genel
 # ops/wizards/skynotify-seed-github-wizard.sh.
 SKYNOTIFY_SERVICE_ROLE_DEFINITIONS=(
-  "skynotify:access|core $SKYMAIL_SERVICE_CLIENT_ID|shared|"
-  "skynotify:mails:send|core|shared|"
+  "skynotify:access|core place-service $SKYMAIL_SERVICE_CLIENT_ID|shared|"
+  "skynotify:mails:send|core place-service|shared|"
   "skynotify:lists:read|core|shared|"
   "skynotify:lists:write|core|shared|"
   "skynotify:notifications:send|core $SKYMAIL_SERVICE_CLIENT_ID|services|core tells SkyNotify what happened and to whom (POST /v1/notifications, skynotify-backend docs/notifications.md); SkyMail too. The service accounts of core and skymail-service only; never a person, a group, a composite or the default role."
@@ -5089,11 +5093,13 @@ reconcile_admin_panel_privileged_roles() {
     ADMIN_PANEL_PRIVILEGED_ROLE_DEFINITIONS '§33.7'
 }
 
-# place-service: Place's service account for core's contact consents (consent:record above).
+# place-service: Place's service account, for core's contact consents (consent:record above) and for its
+# login mail through SkyNotify (skynotify:access and skynotify:mails:send above).
 # A confidential client with the client-credentials grant only: no browser login, no
 # implicit flow, no password grant, no redirect URI, no web origin, no device grant, no CIBA, no token
 # exchange, and fullScopeAllowed=false, so its token carries only the roles the service-roles step maps
-# into its role scope (core/consent:record; aud core comes with it through the default scope roles).
+# into its role scope (core/consent:record and the two SkyNotify roles; aud core and aud skynotify come with
+# them through the default scope roles).
 # Place's login client place stays as config/create-place-client.sh keeps it (no service account):
 # core reads the product from azp, and a person never signs in through place-service. Made by the
 # reconciler identity (manage-clients) in every realm it runs in (sandbox and production); every run
@@ -5102,7 +5108,7 @@ reconcile_admin_panel_privileged_roles() {
 # (runbook §20.2). The role itself is granted by the operator's service-roles step.
 PLACE_SERVICE_CLIENT_ID=place-service
 PLACE_SERVICE_CLIENT_NAME='Place service account'
-PLACE_SERVICE_CLIENT_DESCRIPTION="Place backend's service account (client credentials only) for core's contact consents (consent:record). Made by config/reconcile-account-center.sh; never a login client."
+PLACE_SERVICE_CLIENT_DESCRIPTION="Place backend's service account (client credentials only) for core's contact consents (consent:record) and its login mail through SkyNotify (skynotify:access, skynotify:mails:send). Made by config/reconcile-account-center.sh; never a login client."
 
 reconcile_place_service_client() {
   reconcile_service_only_client "$PLACE_SERVICE_CLIENT_ID" "$PLACE_SERVICE_CLIENT_NAME" "$PLACE_SERVICE_CLIENT_DESCRIPTION"

@@ -509,6 +509,32 @@ def assert_integration_all(workflow)
   end
 end
 
+# cluster.yml runs the spi group on two nodes; it only tests, is not a required check and never
+# makes a receipt (release.yml reads only ci.yml's runs).
+def assert_cluster(workflow)
+  document = YAML.load_file(workflow, aliases: true)
+  triggers = document[true] || document["on"]
+  unless triggers.keys.sort == ["pull_request", "schedule", "workflow_dispatch"] && triggers["pull_request"].keys.sort == ["branches", "paths"]
+    abort "#{workflow} must run on its schedule, by hand and in the pull requests that touch its paths"
+  end
+  triggers["pull_request"]["paths"].each do |path|
+    abort "#{workflow} names #{path}, which does not exist" unless File.exist?(File.join(File.dirname(workflow), "../..", path))
+  end
+  unless document.fetch("permissions", nil) == { "contents" => "read" }
+    abort "#{workflow} must read the repository only"
+  end
+  jobs = document.fetch("jobs")
+  abort "#{workflow} must have the single job two-nodes" unless jobs.keys == ["two-nodes"]
+  job = jobs.fetch("two-nodes")
+  unless job.fetch("env").values_at("INTEGRATION_GROUP", "INTEGRATION_NODES") == ["spi", "2"] && !job.key?("permissions") && !job.key?("environment")
+    abort "#{workflow} two-nodes must run the spi group on two nodes, without its own permissions or an environment"
+  end
+  text = File.read(workflow, encoding: "UTF-8")
+  if text.include?("secrets.") || text.include?("docker/login-action") || text.include?("upload-artifact") || text =~ /push:\s*true/
+    abort "#{workflow} must not read secrets, log in to a registry, push or upload"
+  end
+end
+
 # ci.yml: mode makes every run but a PR into main without full-ci full, except a push to main, a
 # production PR or push whose tree a fully green full run already tested
 # (tests/find-green-full-ci-run.sh); gate
@@ -954,6 +980,8 @@ assert_release_candidate_flow(File.join(root, ".github/workflows/release.yml"))
 assert_release_boundary(File.join(root, ".github/workflows/release.yml"))
 assert_order(File.join(root, ".github/workflows/integration-all.yml"), "integration-all")
 assert_integration_all(File.join(root, ".github/workflows/integration-all.yml"))
+assert_order(File.join(root, ".github/workflows/cluster.yml"), "two-nodes")
+assert_cluster(File.join(root, ".github/workflows/cluster.yml"))
 RUBY
 
 printf 'Fresh-runner portability, explicit candidate wiring and workflow order checks passed.\n'

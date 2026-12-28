@@ -779,7 +779,7 @@ admin_call GET targets "$subgroup_admin_token"
 kcadm delete "users/$other_uuid/groups/$admin_subgroup_id" -r "$REALM" >/dev/null
 expect_admin_refused "$subgroup_admin_token" 'a person who left the /ADMIN subgroup'
 
-# Without the /ADMIN group everyone is refused, and the missing group is logged once.
+# Without the /ADMIN group everyone is refused, and each node that refused logs the missing group once.
 missing_group_since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 kcadm update "groups/$admin_group_id" -r "$REALM" -s name=ADMIN-renamed-by-handoff-contract >/dev/null
 admin_call GET targets "$admin_token"
@@ -794,9 +794,9 @@ kcadm update "groups/$admin_group_id" -r "$REALM" -s name=ADMIN >/dev/null
   && $missing_second_status == 403 && $missing_second_body == "$forbidden_list_body" ]] \
   || fail "a missing /ADMIN group must refuse the admin (HTTP $missing_first_status, $missing_second_status)"
 missing_group_warnings=$("${COMPOSE[@]}" logs --no-color --since "$missing_group_since" keycloak 2>&1 \
-  | grep -Fc "sky-handoff: the admin group /ADMIN does not exist in realm $REALM" || true)
-[[ $missing_group_warnings == 1 ]] \
-  || fail "a missing /ADMIN group must be logged exactly once (logged $missing_group_warnings times)"
+  | grep -F "sky-handoff: the admin group /ADMIN does not exist in realm $REALM" | cut -d '|' -f 1 | sort | uniq -c || true)
+[[ -n $missing_group_warnings && -z $(awk '$1 != 1' <<<"$missing_group_warnings") ]] \
+  || fail "a missing /ADMIN group must be logged exactly once by a node (logged: ${missing_group_warnings:-never})"
 
 admin_call GET targets "$admin_token"
 [[ $ADMIN_STATUS == 200 ]] || fail "the /ADMIN member could not list targets with an admin-client token (HTTP $ADMIN_STATUS)"

@@ -252,6 +252,7 @@ jobs:
 
       - name: Operator script static checks
         run: |
+          bash tests/check-cache-mode.sh
           bash tests/check-production-preflight.sh
           bash tests/check-account-center-origin.sh
           bash tests/check-operator-login-prompts.sh

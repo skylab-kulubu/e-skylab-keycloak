@@ -5,6 +5,18 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 TEST_IMAGE=${KEYCLOAK_TEST_IMAGE:?set KEYCLOAK_TEST_IMAGE to the already-built candidate image}
 COMPOSE_FILE="$SCRIPT_DIR/docker-compose.integration.yml"
 COMPOSE=(docker compose -f "$COMPOSE_FILE")
+# INTEGRATION_NODES=2 (.github/workflows/cluster.yml; group spi): two Keycloak nodes in one cluster
+# behind a front that sends each request to the other node, then a start-first deploy
+# (tests/node-handover.sh). The RabbitMQ provider contract of the group's end is one node's.
+INTEGRATION_NODES=${INTEGRATION_NODES:-1}
+case "$INTEGRATION_NODES/${INTEGRATION_GROUP:-all}" in
+  1/*) FIRST_SERVICES=(postgres rabbitmq keycloak) ;;
+  2/spi)
+    COMPOSE+=(-f "$SCRIPT_DIR/docker-compose.cluster.yml")
+    FIRST_SERVICES=(--scale keycloak=1 postgres rabbitmq keycloak front)
+    ;;
+  *) printf 'INTEGRATION_NODES must be 1, or 2 with INTEGRATION_GROUP=spi (got %s)\n' "$INTEGRATION_NODES" >&2; exit 2 ;;
+esac
 KCADM=("${COMPOSE[@]}" exec -T keycloak /opt/keycloak/bin/kcadm.sh)
 ADMIN_CONFIG=/tmp/integration-kcadm.config
 
@@ -200,6 +212,9 @@ source "$SCRIPT_DIR/club-email-write.sh"
 source "$SCRIPT_DIR/club-email.sh"
 # shellcheck source=sky-club-email-contract.sh
 source "$SCRIPT_DIR/sky-club-email-contract.sh"
+# Two nodes and the deploy that replaces one with the other (INTEGRATION_NODES=2).
+# shellcheck source=node-handover.sh
+source "$SCRIPT_DIR/node-handover.sh"
 
 # ---------------------------------------------------------------------------
 # v2 identity reconcile stages (passkey relying party id, realm login and brute
@@ -2229,7 +2244,7 @@ setup_operator_state() {
   output=$(csr_operator) || { printf '%s\n' "$output" >&2; fail 'the service-roles operator step failed'; }
 }
 
-"${COMPOSE[@]}" up -d postgres rabbitmq keycloak
+"${COMPOSE[@]}" up -d "${FIRST_SERVICES[@]}"
 CURRENT_STAGE='Keycloak readiness'
 wait_for_url http://localhost:19000/health/ready
 
@@ -2294,6 +2309,7 @@ KCADM_CONTAINER=$("${COMPOSE[@]}" ps -q keycloak)
 [[ -n $KCADM_CONTAINER ]] || fail 'the Keycloak container has no id'
 export KCADM_CONTAINER
 kcadm_resident_start "$KCADM_CONTAINER"
+[[ $INTEGRATION_NODES == 1 ]] || start_second_node
 
 CURRENT_STAGE='scoped reconciler bootstrap'
 "${COMPOSE[@]}" run --rm --no-deps keycloak-bootstrap >/dev/null
@@ -3381,7 +3397,7 @@ SUDO_EMAIL_BASE_URL=http://127.0.0.1:18080 \
   SUDO_EMAIL_MAIL_URL=http://127.0.0.1:18025 \
   SUDO_EMAIL_MAIL_CONTAINER=mailpit \
   SUDO_EMAIL_SKYNOTIFY_CONTAINER="$("${COMPOSE[@]}" ps -q skynotify)" \
-  SUDO_EMAIL_KEYCLOAK_CONTAINER="$("${COMPOSE[@]}" ps -q keycloak)" \
+  SUDO_EMAIL_KEYCLOAK_CONTAINER="$KCADM_CONTAINER" \
   SUDO_EMAIL_PLAYWRIGHT_MODULE="$SCRIPT_DIR/../theme/node_modules/@playwright/test/index.mjs" \
   node "$SCRIPT_DIR/sudo-email-code.mjs"
 
@@ -3512,5 +3528,11 @@ json_assert "$(curl --fail --silent --show-error http://localhost:18080/realms/e
   'restoring the realm frontend URL did not bring Keycloak back to http://localhost:18080'
 
 stage_rabbitmq_credential_events
+
+if [[ $INTEGRATION_NODES == 2 ]]; then
+  stage_node_handover "$client_secret"
+  printf 'Keycloak 26.8.3 Account Center integration contract, group spi on two nodes, passed.\n'
+  exit 0
+fi
 
 finish_group

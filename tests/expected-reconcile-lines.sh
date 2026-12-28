@@ -122,7 +122,7 @@ print_lines() {
 
 # The comparison against files made up here, without Keycloak.
 self_test() {
-  local dir=$1 step verdict generated="$1/self"
+  local step verdict generated="$1/self-test"
   mkdir -p "$generated"
   for step in "${STEPS[@]}"; do : >"$generated/$step"; done
   expect() {
@@ -148,8 +148,8 @@ self_test() {
   expect 1 'a file for a change that writes nothing' "$generated" on "${relative#"$REPOSITORY_ROOT"/}"
   rm -f "$relative"
   SELF_TEST_FILE=''
-  printf 'x\nx\ny\n' >"$dir/lines"; printf 'x\n' >"$dir/baseline"
-  [[ $(without_baseline "$dir/baseline" "$dir/lines" | tr '\n' ' ') == 'x y ' ]] || fail 'self test: baseline'
+  printf 'x\nx\ny\n' >"$generated/lines"; printf 'x\n' >"$generated/baseline"
+  [[ $(without_baseline "$generated/baseline" "$generated/lines" | tr '\n' ' ') == 'x y ' ]] || fail 'self test: baseline'
   [[ $(printf '%s\n' '[reconcile] a: unchanged' '[reconcile] b/0a1b2c3d-0000-4000-8000-000000000000: updated (t=2026-01-02T03:04:05Z)' 'other' \
     | change_lines) == '[reconcile] b/<id>: updated (t=<zaman>)' ]] || fail 'self test: masks'
 }

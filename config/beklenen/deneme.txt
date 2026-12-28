@@ -1,0 +1,5 @@
+# Geçici deneme: yalnız tam bölümü var, core-roles satırları eksik olduğu için kırmızı olmalı.
+== tam
+[reconcile] would kcadm create clients/<id>/roles (-s name=deneme:oku -s description=Geçici deneme, birleşmeden kaldırılır)
+[reconcile] client roles of core (23 resource roles): created (deneme:oku)
+[reconcile] WARNING: core roles not yet granted to the Privileged groups: deneme:oku (granting a role to a group needs user permissions the reconciler identity does not have); run this step alone with an operator session: KEYCLOAK_RECONCILE_ONLY=core-roles (runbook §19)

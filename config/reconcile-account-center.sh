@@ -3464,8 +3464,7 @@ CORE_PRIVILEGED_NAMES=(ADMIN YK)
 # name|description (the description is written only when the role is created)
 CORE_ROLE_DEFINITIONS=(
   'event:manage|Her takımın etkinliklerini, etkinlik günlerini ve oturumlarını yönetir; kapı görevlisi atar (ADR-0059)'
-  'season:manage|Sezonları oluşturur, değiştirir ve siler (ADR-0059)'
-  'deneme:oku|Geçici deneme, birleşmeden kaldırılır'
+  'season:manage|Sezonları oluşturur, değiştirir, siler (ADR-0059)'
   'ticket:manage|Her etkinliğin biletlerini görür ve atar (ADR-0059)'
   'ticket:validate|Her etkinlikte kapı girişi yapar (bilet doğrulama; ADR-0059)'
   'competitor:manage|Her yarışmacıyı görür ve yönetir (ADR-0059)'

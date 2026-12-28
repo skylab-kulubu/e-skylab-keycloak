@@ -228,11 +228,12 @@ for _ in $(seq 1 60); do
 done
 docker run -d --name "$NAME-keycloak" --network "$NAME" \
   -v "$WORK/realm.json:/opt/keycloak/data/import/e-skylab-realm.json:ro" \
-  -e KC_HOSTNAME_STRICT=false -e KC_HTTP_ENABLED=true -e KC_DB=postgres \
+  -e KC_HOSTNAME=http://localhost:8080 -e KC_HTTP_ENABLED=true -e KC_DB=postgres \
   -e KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak -e KC_DB_USERNAME=keycloak -e "KC_DB_PASSWORD=$PASSWORD" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e "KC_BOOTSTRAP_ADMIN_PASSWORD=$PASSWORD" \
   "$IMAGE" start --optimized --import-realm >/dev/null
-# The management port listens on the container's loopback only (Dockerfile); bash asks from inside.
+# The management port listens on the container's loopback only (Dockerfile); bash asks from inside. Without
+# KC_HOSTNAME a request that has no Host header gets 400, not the health.
 ready=''
 for _ in $(seq 1 90); do
   ready=$(docker exec "$NAME-keycloak" bash -c \

@@ -14,13 +14,19 @@
 #       only prints them (a release: BASE is production).
 #
 # The steps are the ones a release runs: the whole reconciliation with the reconciler identity, and the
-# operator steps core-roles, service-roles, role-groups and leader-app-roles. Requires docker, git, jq.
+# operator steps in STEPS (sandbox-skyapp in a small realm e-skylab-sandbox). What a script outside them
+# would write is not seen here: a change to one, or to a file one reads, gets a warning (unseen_scripts).
+# Requires docker, git, jq.
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPOSITORY_ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 EXPECTED_DIR=config/beklenen
-STEPS=(tam core-roles service-roles role-groups leader-app-roles)
+STEPS=(tam core-roles service-roles role-groups leader-app-roles broker-flows default-roles retired-clients sandbox-skyapp)
+# Files of config/ the steps run in full, or that write to no realm; every other script there is one an
+# operator runs on its own.
+COVERED=(reconcile-account-center.sh reconcile-session.sh ReconcileSession.java ReconcileJson.java account-center-origin.sh
+  role-groups.sh leader-app-roles.sh preflight-production.sh validate-production-inputs.sh app-assignments-alarm.sh)
 
 usage() {
   printf 'usage: %s compare BASE [RULE_COMMIT] | print BASE\n' "$0" >&2
@@ -31,15 +37,65 @@ fail() {
   exit 1
 }
 
-# The lines of a run that name a change, a withheld write or a warning; not its counts (they differ when two
-# changes ship together). What varies between realms is
-# masked: ids, the dry run's placeholders for things it did not create, times.
+# The lines of a run that name a change, a withheld write, a warning, or something the realm does not have
+# ("unchanged (absent"); not its counts of pending changes. A value of several lines is one line here,
+# joined with " ⏎ ". A line is left out by its verdict (the first one outside parentheses), so a value
+# that holds the word "unchanged" stays. What varies is masked: ids, the dry run's placeholders for
+# things it did not create, times, and the number of roles a list has (it differs when two changes ship
+# together).
 change_lines() {
-  grep -E '^\[(reconcile|role-groups|leader-app-roles)\] ' \
-    | grep -vE 'unchanged|verified \(|\(verified\)|\] (CHECK|NOTE|check): | mode=check ' \
-    | sed -E -e 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g' \
+  awk '
+    function flush(  rest) {
+      if (line == "") return
+      rest = line
+      while (sub(/\([^()]*\)/, "", rest)) { }
+      if (line ~ /^[^ ]+ (would|WARNING:|PROBLEM:) /) print line
+      else if (line ~ /^[^ ]+ (CHECK|NOTE|check): / || line ~ /^[^ ]+ realm=.* mode=check / || line ~ /: none \(verified\)$/) { }
+      else if (line !~ /: unchanged \(absent/ && match(rest, /unchanged|verified|created|updated|added|attached|detached|deleted|removed|granted|seeded/) \
+        && substr(rest, RSTART, RLENGTH) ~ /^(unchanged|verified)$/) { }
+      else print line
+      line = ""
+    }
+    /^\[(reconcile|role-groups|leader-app-roles)\] / { flush(); line = $0; next }
+    / nothing was written( \([0-9]+ write\(s\) withheld\))?\.$/ { flush(); next }
+    line != "" { line = line " ⏎ " $0 }
+    END { flush() }' \
+    | sed -E -e 's/ \([0-9]+( resource roles)?\):/ (<n>\1):/' \
+      -e 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g' \
       -e 's/checked-not-created-[A-Za-z0-9-]+/<yeni>/g' \
-      -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z?/<zaman>/g' || true
+      -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z?/<zaman>/g'
+}
+
+# changed_files REPOSITORY BASE FILTER PATH: the files changed from BASE to HEAD, NUL after each (git
+# quotes a name with a letter outside ASCII otherwise).
+changed_files() {
+  git -C "$1" diff -z --no-renames --name-only --diff-filter="$3" "$2" HEAD -- "$4"
+}
+
+# unseen_scripts FILE: the scripts of config/ that FILE (a path in config/) is or that read it, and that
+# no step here runs. A file no script reads is its own answer.
+unseen_scripts() {
+  local name=${1##*/} script reader='' found=''
+  [[ " ${COVERED[*]} " != *" $name "* ]] || return 0
+  [[ $name != *.sh ]] || found=" $name"
+  for script in "$REPOSITORY_ROOT"/config/*.sh; do
+    [[ ${script##*/} != "$name" ]] || continue
+    grep -qF -- "$name" < <(grep -v '^[[:space:]]*#' "$script") || continue
+    reader=yes
+    [[ " ${COVERED[*]} " == *" ${script##*/} "* ]] || found="$found ${script##*/}"
+  done
+  [[ -n $reader || -n $found ]] || found=" $name"
+  printf '%s' "${found# }"
+}
+
+# unseen_warnings FILE...: a warning for each file whose effect on a realm this run does not show in full.
+unseen_warnings() {
+  local file scripts
+  for file in "$@"; do
+    scripts=$(unseen_scripts "$file")
+    [[ -z $scripts ]] \
+      || printf '::warning::%s değişti. Burada koşmayan: %s. Realm'"'"'e yazacakları bu sonuçta görünmez; o betiğin kendi kuru koşusuna bakılır.\n' "$file" "${scripts// /, }"
+  done
 }
 
 # without_baseline BASELINE LINES: LINES in order, less one copy for each line of BASELINE.
@@ -82,7 +138,7 @@ compare_lines() {
   done
   if [[ $# == 0 ]]; then
     if [[ $total == 0 ]]; then
-      printf 'The realm would not change and no expected file is given: nothing to compare.\n'
+      printf 'The steps run here would not change the realm and no expected file is given: nothing to compare.\n'
       return 0
     fi
     printf 'This change would write to the realm and carries no %s/<konu>.txt. Its content:\n\n' "$EXPECTED_DIR"
@@ -153,8 +209,37 @@ self_test() {
   [[ $(without_baseline "$generated/baseline" "$generated/lines" | tr '\n' ' ') == 'x y ' ]] || fail 'self test: baseline'
   : >"$generated/baseline"
   [[ $(without_baseline "$generated/baseline" "$generated/lines" | tr '\n' ' ') == 'x x y ' ]] || fail 'self test: empty baseline'
-  [[ $(printf '%s\n' '[reconcile] a: unchanged' '[reconcile] check: 1 change(s) pending; nothing was written' '[reconcile] b/0a1b2c3d-0000-4000-8000-000000000000: updated (t=2026-01-02T03:04:05Z)' 'other' \
-    | change_lines) == '[reconcile] b/<id>: updated (t=<zaman>)' ]] || fail 'self test: masks'
+  # masks WANTED LINE...: what change_lines makes of the lines (a wanted "" is none).
+  masks() {
+    local wanted=$1 got
+    shift
+    got=$(printf '%s\n' "$@" | change_lines)
+    [[ $got == "$wanted" ]] || { printf '%s\n' "$got" >&2; fail "self test: masks: $wanted"; }
+  }
+  masks '[reconcile] b/<id>: updated (t=<zaman>)' '[reconcile] a: unchanged' '[reconcile] check: 1 change(s) pending; nothing was written' \
+    '[reconcile] b/0a1b2c3d-0000-4000-8000-000000000000: updated (t=2026-01-02T03:04:05Z)' 'X is checked; nothing was written (2 write(s) withheld).' 'other'
+  masks '' '[reconcile] client roles of core (18 resource roles): unchanged' "[reconcile] SkyNotify's old names: none (verified)" \
+    '[reconcile] service account x: a:b unchanged (held)' '[reconcile] client y: service account only, verified (a b false)' '[role-groups] realm=x mode=check root=/R'
+  masks '[reconcile] client roles of core (<n> resource roles): created (a:b)' '[reconcile] client roles of core (18 resource roles): created (a:b)'
+  masks '[reconcile] would kcadm create x (-s description=ilk ⏎ stays unchanged ⏎ son)' \
+    '[reconcile] would kcadm create x (-s description=ilk' 'stays unchanged' 'son)' '[reconcile] z: unchanged'
+  masks '[reconcile] mapper c/m: unchanged (absent; no client c)' '[reconcile] mapper c/m: unchanged (absent; no client c)'
+
+  local repository="$generated/repository" changed=()
+  git init -q "$repository"
+  mkdir -p "$repository/$EXPECTED_DIR"
+  test_commit() { git -C "$repository" add . && git -C "$repository" -c user.name=x -c user.email=x@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m x; }
+  test_commit
+  : >"$repository/$EXPECTED_DIR/üyelik rolü.txt"
+  test_commit
+  while IFS= read -r -d '' relative; do changed+=("$relative"); done < <(changed_files "$repository" HEAD^ AMR "$EXPECTED_DIR")
+  [[ ${#changed[@]} == 1 && ${changed[0]} == "$EXPECTED_DIR/üyelik rolü.txt" ]] || fail 'self test: a file name outside ASCII'
+
+  [[ -z $(unseen_warnings config/reconcile-account-center.sh config/role-groups.sh config/account-center-user-profile.json) ]] \
+    || fail 'self test: a warning for what the steps run'
+  [[ $(unseen_scripts config/site-clients.sh) == *site-clients.sh* && $(unseen_scripts config/master-console.json) == master-console.sh \
+    && $(unseen_scripts config/reset-email-code-failures.sql) == reset-email-code-failures.sql \
+    && $(unseen_scripts config/not-there.sh) == not-there.sh ]] || fail 'self test: scripts the steps do not run'
 }
 
 MODE=${1:-}
@@ -182,11 +267,15 @@ if [[ -n ${3:-} ]] && ! git -C "$REPOSITORY_ROOT" cat-file -e "$3:$EXPECTED_DIR/
   RULE=off
 fi
 FILES=()
-while IFS= read -r file; do
-  [[ -n $file ]] || continue
+while IFS= read -r -d '' file; do
+  [[ $file == *.txt ]] || continue
   check_file "$file"
   FILES+=("$file")
-done < <(git -C "$REPOSITORY_ROOT" diff --name-only --diff-filter=AMR "$BASE" HEAD -- "$EXPECTED_DIR" | grep '\.txt$' || true)
+done < <(changed_files "$REPOSITORY_ROOT" "$BASE" AM "$EXPECTED_DIR")
+CHANGED=()
+while IFS= read -r -d '' file; do
+  [[ $file == "$EXPECTED_DIR"/* ]] || CHANGED+=("$file")
+done < <(changed_files "$REPOSITORY_ROOT" "$BASE" AMDT config)
 
 IMAGE=${KEYCLOAK_TEST_IMAGE:?set KEYCLOAK_TEST_IMAGE to the already-built image}
 POSTGRES_IMAGE=$(sed -nE 's/^[[:space:]]*image: (postgres:.*)$/\1/p' "$SCRIPT_DIR/docker-compose.integration.yml")
@@ -294,6 +383,13 @@ add_execution 'conditional 2fa' execution auth-otp-form 1 REQUIRED
 add_execution 'password flow' execution passkey-offer-authenticator 2 REQUIRED
 docker exec "$NAME-keycloak" /opt/keycloak/bin/kcadm.sh update realms/e-skylab --config "$OPERATOR" -s "browserFlow=$FLOW" >/dev/null
 
+# The sandbox realm, for its own step: the resource clients SkyApp's token names, no account-center.
+docker exec "$NAME-keycloak" /opt/keycloak/bin/kcadm.sh create realms --config "$OPERATOR" -s realm=e-skylab-sandbox -s enabled=true >/dev/null 2>&1
+for client in core skynotify; do
+  docker exec "$NAME-keycloak" /opt/keycloak/bin/kcadm.sh create clients --config "$OPERATOR" -r e-skylab-sandbox \
+    -s "clientId=$client" -s publicClient=false -s standardFlowEnabled=false >/dev/null 2>&1
+done
+
 # run_step CONFIG STEP CHECK LOG [docker exec options]: one step of CONFIG (base or head).
 run_step() {
   local config=$1 step=$2 check=$3 log=$4 status=0
@@ -303,8 +399,10 @@ run_step() {
   else
     set -- "$@" -e "KEYCLOAK_RECONCILE_ONLY=$step" -e "KEYCLOAK_RECONCILE_KCADM_CONFIG=$OPERATOR"
   fi
+  [[ $step != sandbox-* ]] || set -- "$@" -e KEYCLOAK_REALM=e-skylab-sandbox
+  # One stream: docker keeps no order between two.
   in_keycloak -e "KEYCLOAK_RECONCILE_CHECK=$check" "$@" "$NAME-keycloak" \
-    bash "/tmp/$config-config/reconcile-account-center.sh" >"$log" 2>&1 || status=$?
+    bash -c 'exec bash "$1" 2>&1' run-step "/tmp/$config-config/reconcile-account-center.sh" >"$log" 2>&1 || status=$?
   [[ $status == 0 ]] || { tail -n 60 "$log" >&2; fail "step $step of the $config config (dry run: $check) exited $status"; }
   printf '%s %s (dry run: %s) finished after %ds\n' "$config" "$step" "$check" "$SECONDS" >&2
 }
@@ -331,13 +429,14 @@ print_lines "$WORK/baseline" >&2
 status=0
 if [[ $MODE == print ]]; then
   print_lines "$WORK/generated" >"$WORK/verdict"
-  [[ -s $WORK/verdict ]] || printf 'The realm would not change.\n' >"$WORK/verdict"
+  [[ -s $WORK/verdict ]] || printf 'The steps run here would not change the realm.\n' >"$WORK/verdict"
 else
   compare_lines "$WORK/generated" "$RULE" ${FILES[@]+"${FILES[@]}"} >"$WORK/verdict" || status=$?
 fi
+unseen_warnings ${CHANGED[@]+"${CHANGED[@]}"} >>"$WORK/verdict"
 cat "$WORK/verdict"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
   # A line a role description brings is data, not Markdown: indented code.
-  { printf '### Realm satırları\n\n'; grep -v '^::' "$WORK/verdict" | sed 's/^/    /'; } >>"$GITHUB_STEP_SUMMARY"
+  { printf '### Realm satırları\n\n'; sed -E -e 's/^::error::/HATA: /' -e 's/^::warning::/UYARI: /' -e 's/^/    /' "$WORK/verdict"; } >>"$GITHUB_STEP_SUMMARY"
 fi
 exit "$status"

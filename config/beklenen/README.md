@@ -12,14 +12,16 @@ kendi dosyasını ekler, başkasınınkini değiştirmez.
 # Serbest açıklama.
 == tam
 [reconcile] would kcadm create clients/<id>/roles (-s name=ornek:oku -s description=Örnek)
-[reconcile] client roles of core (18 resource roles): created (ornek:oku)
+[reconcile] client roles of core (<n> resource roles): created (ornek:oku)
 == core-roles
 ...
 ```
 
 Bölümler yayının koştuğu adımlardır: `tam` (bütün uzlaştırma), `core-roles`, `service-roles`, `role-groups`,
-`leader-app-roles`. Kimlikler `<id>`, kuru koşuda henüz oluşmamış nesneler `<yeni>`, zamanlar `<zaman>` diye
-yazılır. Satırların sırası önemsizdir.
+`leader-app-roles`, `broker-flows`, `default-roles`, `retired-clients`, `sandbox-skyapp` (küçük bir sandbox
+realm'inde). Kimlikler `<id>`, kuru koşuda henüz oluşmamış nesneler `<yeni>`, zamanlar `<zaman>`, listedeki
+rol sayısı `<n>` diye yazılır; çok satırlı değer ` ⏎ ` ile tek satırdır. Satırların sırası önemsizdir.
+`unchanged (absent…)` satırı, değişikliğin dokunduğu şeyin test realm'inde olmadığını söyler.
 
 ## Dosyayı yazmak
 
@@ -31,12 +33,24 @@ beklediğin buysa dosyaya koy. Beklemediğin satır kodda bir hatadır.
 | PR | Sonuç |
 | --- | --- |
 | `config/`'e dokunmaz (Dependabot dahil) | Denetim koşmaz |
-| `config/`'e dokunur, realm değişmez | Dosya gerekmez, geçer; dosya varsa düşer |
+| `config/`'e dokunur, koşan adımlar realm'i değiştirmez | Dosya gerekmez, geçer; dosya varsa düşer |
+| Burada koşmayan bir betiğe ya da onun okuduğu dosyaya dokunur | Üstteki sonuca ek olarak uyarı |
 | Realm değişir, dosya üretilenle aynı | Geçer |
 | Realm değişir, dosya yok ya da farklı | Düşer |
 | Realm değişir, dosya yok, dal bu kuraldan önce açılmış (dalda bu belge yok) | Uyarıyla geçer |
 
 `Realm lines` zorunlu kontrol değildir; `gate` onu beklemez. Kırmızıysa PR birleştirilmez.
+
+## Burada görünmeyen
+
+- Operatörün tek başına koştuğu betikler: `create-*-client.sh`, `site-clients.sh`, `site-editor-grants.sh`,
+  `sandbox-site-clients.sh`, `sandbox-admin-local-client.sh`, `inscribed-cms-roles.sh`, `skyapp-cms-editor.sh`,
+  `forms-skynotify-grants.sh`, `master-console.sh`, `identity-guardrails.sh`, `dk-read-only.sh`,
+  `skynotify-rename.sh`, `app-assignments.sh`, `bootstrap-reconciler.sh` ve kişi verisine dokunan tek seferlik
+  betikler. Bunlardan birine ya da birinin okuduğu dosyaya dokunan PR uyarı alır, adları uyarıda yazar; realm'e
+  yazacaklarına o betiğin kendi kuru koşusunda bakılır.
+- Kuru koşunun kısalttığı içerik: `body` ile gönderilen gövde satırda yalnız `body` diye geçer, `-s` değerinin ilk
+  160 karakteri yazılır. Gövdedeki fark çoğunlukla adımın kendi `updated (…)` satırındadır; değilse koda bakılır.
 
 ## Yayında
 

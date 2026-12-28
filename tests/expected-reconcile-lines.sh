@@ -31,11 +31,12 @@ fail() {
   exit 1
 }
 
-# The lines of a run that name a change, a withheld write or a warning. What varies between realms is
+# The lines of a run that name a change, a withheld write or a warning; not its counts (they differ when two
+# changes ship together). What varies between realms is
 # masked: ids, the dry run's placeholders for things it did not create, times.
 change_lines() {
   grep -E '^\[(reconcile|role-groups|leader-app-roles)\] ' \
-    | grep -vE 'unchanged|: verified \(|\] (CHECK|NOTE): ' \
+    | grep -vE 'unchanged|verified \(|\(verified\)|\] (CHECK|NOTE|check): | mode=check ' \
     | sed -E -e 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g' \
       -e 's/checked-not-created-[A-Za-z0-9-]+/<yeni>/g' \
       -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z?/<zaman>/g' || true
@@ -150,7 +151,7 @@ self_test() {
   SELF_TEST_FILE=''
   printf 'x\nx\ny\n' >"$generated/lines"; printf 'x\n' >"$generated/baseline"
   [[ $(without_baseline "$generated/baseline" "$generated/lines" | tr '\n' ' ') == 'x y ' ]] || fail 'self test: baseline'
-  [[ $(printf '%s\n' '[reconcile] a: unchanged' '[reconcile] b/0a1b2c3d-0000-4000-8000-000000000000: updated (t=2026-01-02T03:04:05Z)' 'other' \
+  [[ $(printf '%s\n' '[reconcile] a: unchanged' '[reconcile] check: 1 change(s) pending; nothing was written' '[reconcile] b/0a1b2c3d-0000-4000-8000-000000000000: updated (t=2026-01-02T03:04:05Z)' 'other' \
     | change_lines) == '[reconcile] b/<id>: updated (t=<zaman>)' ]] || fail 'self test: masks'
 }
 

@@ -232,16 +232,15 @@ docker run -d --name "$NAME-keycloak" --network "$NAME" \
   -e KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak -e KC_DB_USERNAME=keycloak -e "KC_DB_PASSWORD=$PASSWORD" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e "KC_BOOTSTRAP_ADMIN_PASSWORD=$PASSWORD" \
   "$IMAGE" start --optimized --import-realm >/dev/null
+# The management port listens on the container's loopback only (Dockerfile); bash asks from inside.
 ready=''
-for _ in $(seq 1 120); do
-  if docker exec "$NAME-keycloak" bash -c \
-    'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "HEAD /health/ready HTTP/1.0\r\n\r\n" >&3 && grep -q " 200 " <&3' 2>/dev/null; then
-    ready=yes
-    break
-  fi
+for _ in $(seq 1 90); do
+  ready=$(docker exec "$NAME-keycloak" bash -c \
+    '{ printf "GET /health/ready HTTP/1.0\r\n\r\n" >&0; while IFS= read -r line || [[ -n $line ]]; do printf "%s\n" "$line"; done; } 0<>/dev/tcp/127.0.0.1/9000' 2>&1 || true)
+  [[ $ready != HTTP/1.?' 200 '* ]] || break
   sleep 2
 done
-[[ -n $ready ]] || { docker logs --tail 60 "$NAME-keycloak" >&2; fail 'Keycloak did not become ready'; }
+[[ $ready == HTTP/1.?' 200 '* ]] || { docker logs --tail 60 "$NAME-keycloak" >&2; fail "Keycloak did not become ready: $ready"; }
 
 mkdir "$WORK/base" "$WORK/head"
 git -C "$REPOSITORY_ROOT" archive "$BASE" config | tar -x -C "$WORK/base"

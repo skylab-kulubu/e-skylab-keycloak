@@ -160,7 +160,9 @@ ağacını test eder (`main` o zamana kadar ayrışmış olabilir).
 Tek Keycloak'ta bütün aşamaların sırayla koşusu (`INTEGRATION_GROUP=all`) artık ne CI'da ne
 yayında var; `.github/workflows/integration-all.yml` onu haftada bir (pazartesi 03:17 UTC, main)
 ve elle (`gh workflow run integration-all.yml`) koşar. Yalnız test eder: secret, ortam, kayıt
-defteri ya da dağıtım yok.
+defteri ya da dağıtım yok. `.github/workflows/cluster.yml` `spi` grubunu iki düğümlü kümede koşar
+(`INTEGRATION_NODES=2`) ve `start-first` deploy'u oynatır; ne zaman koştuğu ve neyi kanıtladığı:
+[cluster-and-health.md](cluster-and-health.md#denetimler).
 
 Yalnız yerel imaj derlemesi için üretim sözleşmesini devralmayan bağımsız
 Compose tanımını kullanın:

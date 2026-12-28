@@ -4140,9 +4140,9 @@ browser plus passkey forms (ALTERNATIVE)
     10⁻⁶. Hesap başına yılda yaklaşık 10 × 365 = 3.650 tahmin; bir yılda en az bir isabet olasılığı
     1 − (1 − 10⁻⁶)³⁶⁵⁰ ≈ **%0,364**. Kullanılabilirlik için altı hane seçildi;
     günlük tavan ve diğer korumalar korunur (önceki 8 haneli düzende yaklaşık %0,004).
-  - Sayaç diğer bütçelerle aynı yerde: `RateLimiter`, Keycloak'ın single-use deposu (Infinispan). Canlı
-    `KC_CACHE=local`, tek replika: sayaç tutarlıdır, Keycloak yeniden başlayınca (diğer bütçeler gibi)
-    sıfırlanır. Çok replikaya geçilirse sayaç, diğer bütçeler gibi, dağıtık önbellekle paylaşılır.
+  - Sayaç diğer bütçelerle aynı yerde: `RateLimiter`, Keycloak'ın single-use deposu (Infinispan). Tek
+    kopyada sayaç tutarlıdır, Keycloak yeniden başlayınca (diğer bütçeler gibi) sıfırlanır; küme
+    önbelleğinde deploy sırasında yeni düğüme geçer ([cluster-and-health.md](cluster-and-health.md)).
   - NIST SP 800-63B: hesapta ardışık başarısız denemeyi en çok 100 ile sınırla. Uyan: günde yaklaşık 10
     yanlış, Keycloak'ın kaba kuvvet kilidi ek olarak. Sapan: sayaç ardışık değil günlüktür ve
     başarılı girişte sıfırlanmaz; kesintisiz bir saldırı 100 ardışık başarısızlığa 10 günde ulaşır

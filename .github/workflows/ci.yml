@@ -252,6 +252,7 @@ jobs:
 
       - name: Operator script static checks
         run: |
+          bash tests/check-cache-mode.sh
           bash tests/check-production-preflight.sh
           bash tests/check-account-center-origin.sh
           bash tests/check-operator-login-prompts.sh
@@ -260,6 +261,7 @@ jobs:
           bash tests/check-app-assignments-drift.sh
           bash tests/check-role-descriptions.sh
           bash tests/check-session-answer.sh
+          bash tests/check-image-commands.sh
 
   theme:
     needs: scope

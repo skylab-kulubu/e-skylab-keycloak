@@ -159,7 +159,7 @@ flowchart LR
 ├── tests/                        # entegrasyon harness'i, sözleşme betikleri, fixture realm
 ├── scripts/                      # setup-production-webhook.sh
 ├── docs/                         # ayrıntılı belgeler
-└── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, release.yml, surum.yml, pr.yml, tarama.yml
+└── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, cluster.yml, release.yml, surum.yml, pr.yml, tarama.yml
 ```
 
 | Parça | Sorumluluğu |
@@ -292,6 +292,7 @@ Ayrıntı ve doğrulama sırası: [docs/development-and-ci.md](docs/development-
 - `realm-lines.yml`: `config/` değişen PR'ın realm'e yazacağı satırları test realm'inde üretir, PR'ın taşıdığı dosyayla karşılaştırır ([kural](config/beklenen/README.md)).
 - `full-ci.yml`: `full-ci` etiketli PR'da dalın başında tam koşu başlatır.
 - `integration-all.yml`: bütün aşamaları tek Keycloak'ta, haftada bir (pazartesi 03:17 UTC) ve elle.
+- `cluster.yml`: `spi` grubu iki düğümlü kümede ve `start-first` deploy; sürüm değişikliğinde, haftada bir ve elle; zorunlu değil ([ayrıntı](docs/cluster-and-health.md)).
 - `release.yml`: `production` dalı; derlemez, CI'da test edilmiş aynı imajı yayımlar (`production`, `sha-<40>`, `sha-<7>`).
 - `surum.yml`: yayımlanan GitHub Release `vX.Y.Z` aynı imaja `vX.Y.Z`, `vX.Y`, `vX`, `latest` ekler; derlemez ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)). `pr.yml`: PR başlığı Conventional Commits. `tarama.yml`: haftalık Trivy taraması.
 - Dependabot bağımlılık güncellemelerini açar (`.github/dependabot.yml`).
@@ -357,6 +358,7 @@ Ayrıntı: [docs/release.md](docs/release.md).
 | [docs/reconciler.md](docs/reconciler.md) | Uzlaştırıcının çalışma biçimi, oturum JVM'i, kimliği |
 | [docs/development-and-ci.md](docs/development-and-ci.md) | Yerel geliştirme, test harness'i, CI, tema önizleme |
 | [docs/release.md](docs/release.md) | Sürümleme ve yayın |
+| [docs/cluster-and-health.md](docs/cluster-and-health.md) | Tek kopya, `ispn` önbelleği, sağlık denetimi; hangi değişiklikte önce durdurulur |
 | [docs/sky-account-api.md](docs/sky-account-api.md) | `sky-account` API sözleşmesi |
 | [docs/sky-handoff-api.md](docs/sky-handoff-api.md) | `sky-handoff` API sözleşmesi |
 | [docs/sky-club-email-api.md](docs/sky-club-email-api.md) | `sky-club-email` API sözleşmesi |

@@ -42,7 +42,9 @@ STATIC_SCRIPTS=(
   tests/check-app-assignments-drift.sh
   tests/check-role-descriptions.sh
   tests/check-session-answer.sh
+  tests/check-image-commands.sh
   tests/check-asyncapi.sh
+  tests/check-cache-mode.sh
 )
 
 # The whole suite: job, then the tests/ scripts its steps run (less STATIC_SCRIPTS).

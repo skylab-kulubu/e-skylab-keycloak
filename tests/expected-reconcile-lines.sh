@@ -232,12 +232,12 @@ docker run -d --name "$NAME-keycloak" --network "$NAME" \
   -e KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak -e KC_DB_USERNAME=keycloak -e "KC_DB_PASSWORD=$PASSWORD" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e "KC_BOOTSTRAP_ADMIN_PASSWORD=$PASSWORD" \
   "$IMAGE" start --optimized --import-realm >/dev/null
-# The management port listens on the container's loopback only (Dockerfile); bash asks from inside. Without
-# KC_HOSTNAME a request that has no Host header gets 400, not the health.
+# The management port listens on the container's loopback only (Dockerfile): bash asks from inside, and
+# Quarkus answers 400 there to a request without a local Host.
 ready=''
 for _ in $(seq 1 90); do
   ready=$(docker exec "$NAME-keycloak" bash -c \
-    '{ printf "GET /health/ready HTTP/1.0\r\n\r\n" >&0; while IFS= read -r line || [[ -n $line ]]; do printf "%s\n" "$line"; done; } 0<>/dev/tcp/127.0.0.1/9000' 2>&1 || true)
+    '{ printf "HEAD /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n" >&0; IFS= read -r line; printf "%s" "$line"; } 0<>/dev/tcp/127.0.0.1/9000' 2>&1 || true)
   [[ $ready != HTTP/1.?' 200 '* ]] || break
   sleep 2
 done

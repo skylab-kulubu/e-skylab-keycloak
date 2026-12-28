@@ -20,7 +20,7 @@ Aşağıdaki seçenekler 26.8.3'ün belgesindendir:
 | Ayar | Değer | Neden |
 | --- | --- | --- |
 | `KC_CACHE` | yazılmaz | `start` ile varsayılan `ispn`. Keşif de varsayılan: `jdbc-ping`, veritabanındaki `jgroups_ping` tablosu |
-| `KC_CACHE_EMBEDDED_NETWORK_BIND_ADDRESS` | `match-address:<ortak ağın öneki>.*` | Varsayılan `SITE_LOCAL` ilk özel adresi seçer; birden çok ağa bağlı konteynerde bu, öbür konteynerin ulaşamadığı bir adres olabilir |
+| `KC_CACHE_EMBEDDED_NETWORK_BIND_ADDRESS` | `match-address:` ve ortak ağın önekini tutan düzenli ifade; örnek: `match-address:10\.0\.1\..*` | Varsayılan `SITE_LOCAL` ilk özel adresi seçer; birden çok ağa bağlı konteynerde bu, öbür konteynerin ulaşamadığı bir adres olabilir. Noktalar kaçışlı yazılır: `10.0.1.*` 10.0.10 ile 10.0.19 arasını da tutar |
 | Kopya sayısı | 1 | |
 | Güncelleme sırası | `start-first`; aşağıdaki durumlarda geçici olarak `stop-first` | |
 | Durdurma süresi | 30 sn | `shutdown-delay` (1 sn) + `shutdown-timeout` (10 sn) sığmalı |
@@ -90,7 +90,7 @@ Görünüm 2 olmuyorsa düğümler birbirini görmüyordur: bağlanma adresi yan
 1 görüyorsa kaybeden taraf `/health/ready`'de 503 verir ve deploy takılır.
 
 **Geri dönüş** aynı yolun tersi, tek deploy'da: sıra `stop-first`, sağlık denetimi kaldırılır,
-`KC_CACHE=local`. Kaybolan yalnız o an süren girişlerdir; oturumlar veritabanındadır.
+`KC_CACHE=local` eklenir, `KC_CACHE_EMBEDDED_NETWORK_BIND_ADDRESS` silinir. Kaybolan yalnız o an süren girişlerdir; oturumlar veritabanındadır.
 
 ## Denetimler
 

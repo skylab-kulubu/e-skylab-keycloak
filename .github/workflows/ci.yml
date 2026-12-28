@@ -260,6 +260,7 @@ jobs:
           bash tests/check-app-assignments-drift.sh
           bash tests/check-role-descriptions.sh
           bash tests/check-session-answer.sh
+          bash tests/check-image-commands.sh
 
   theme:
     needs: scope

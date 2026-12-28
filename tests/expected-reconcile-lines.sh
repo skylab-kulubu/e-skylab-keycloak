@@ -44,7 +44,7 @@ change_lines() {
 
 # without_baseline BASELINE LINES: LINES in order, less one copy for each line of BASELINE.
 without_baseline() {
-  awk 'NR == FNR { seen[$0]++; next } seen[$0] > 0 { seen[$0]--; next } { print }' "$1" "$2"
+  awk 'FILENAME == ARGV[1] { seen[$0]++; next } seen[$0] > 0 { seen[$0]--; next } { print }' "$1" "$2"
 }
 
 # expected_lines STEP FILE...: the lines the files give for STEP ("== STEP" opens a section; # and empty
@@ -151,6 +151,8 @@ self_test() {
   SELF_TEST_FILE=''
   printf 'x\nx\ny\n' >"$generated/lines"; printf 'x\n' >"$generated/baseline"
   [[ $(without_baseline "$generated/baseline" "$generated/lines" | tr '\n' ' ') == 'x y ' ]] || fail 'self test: baseline'
+  : >"$generated/baseline"
+  [[ $(without_baseline "$generated/baseline" "$generated/lines" | tr '\n' ' ') == 'x x y ' ]] || fail 'self test: empty baseline'
   [[ $(printf '%s\n' '[reconcile] a: unchanged' '[reconcile] check: 1 change(s) pending; nothing was written' '[reconcile] b/0a1b2c3d-0000-4000-8000-000000000000: updated (t=2026-01-02T03:04:05Z)' 'other' \
     | change_lines) == '[reconcile] b/<id>: updated (t=<zaman>)' ]] || fail 'self test: masks'
 }

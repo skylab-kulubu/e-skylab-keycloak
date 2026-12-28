@@ -213,6 +213,8 @@ jq '
   | .roles.client.skycms |= merge(roles(["cms:access", "cms:account:erase"]))
   | .roles.client["cloudflare-zero-trust"] |= merge(roles(["cloudflare:zero-trust:access"]))
   | .roles.client.skycloud |= merge(roles(["skycloud:access", "admin"]))
+  | .identityProviders = [{alias: "OBS", providerId: "microsoft", enabled: true,
+      config: {clientId: "fixture-client", clientSecret: "fixture-secret", syncMode: "LEGACY"}}]
   | .groups = [group("ADMIN"; [group("handoff-admin-subgroup-fixture"; [])]),
       group("UYELER"; [group("YK"; []), group("DK"; []),
         group("ARGE"; [group("WEBLAB"; [group("LIDERLER"; []), group("KOORDINATORLER"; [])])])])]
@@ -258,6 +260,37 @@ in_keycloak -e KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME=admin -e "KEYCLOAK_BOOTSTRAP_AD
   -e "KEYCLOAK_CONFIG_CLIENT_SECRET=$CONFIG_SECRET" "$NAME-keycloak" bash /tmp/base-config/bootstrap-reconciler.sh >/dev/null
 docker exec -e "KC_CLI_PASSWORD=$PASSWORD" "$NAME-keycloak" /opt/keycloak/bin/kcadm.sh config credentials --config "$OPERATOR" \
   --server http://localhost:8080 --realm master --user admin >/dev/null 2>&1
+
+kcadm() {
+  local command=$1
+  shift
+  docker exec -i "$NAME-keycloak" /opt/keycloak/bin/kcadm.sh "$command" --config "$OPERATOR" -r e-skylab "$@"
+}
+# add_execution PARENT KIND NAME PRIORITY REQUIREMENT: a step (KIND execution, NAME its provider) or a
+# subflow (KIND flow, NAME its alias) of the flow PARENT.
+add_execution() {
+  local path="authentication/flows/${1// /%20}/executions" body
+  if [[ $2 == flow ]]; then body=$(jq -nc --arg name "$3" --argjson p "$4" '{alias: $name, type: "basic-flow", priority: $p}')
+  else body=$(jq -nc --arg name "$3" --argjson p "$4" '{provider: $name, priority: $p}'); fi
+  kcadm create "$path/$2" -b "$body" >/dev/null 2>&1 || fail "the browser flow has no $3"
+  body=$(kcadm get "$path" | jq -c --arg name "$3" --arg requirement "$5" \
+    'first(.[] | select(.providerId == $name or (.authenticationFlow == true and .displayName == $name))) | {id, requirement: $requirement, priority}')
+  kcadm update "$path" -n -b "$body" >/dev/null || fail "the browser flow could not set $3 $5"
+}
+# Production's browser flow, which the reconciler reads but does not make (docs/v2-identity-reconcile-runbook.md §15).
+FLOW='browser plus passkey'
+kcadm create authentication/flows -s "alias=$FLOW" -s providerId=basic-flow -s topLevel=true -s builtIn=false >/dev/null 2>&1
+add_execution "$FLOW" execution auth-cookie 10 ALTERNATIVE
+add_execution "$FLOW" execution identity-provider-redirector 25 ALTERNATIVE
+add_execution "$FLOW" flow "$FLOW forms" 30 ALTERNATIVE
+add_execution "$FLOW forms" flow 'password flow' 0 ALTERNATIVE
+add_execution "$FLOW forms" execution webauthn-authenticator-passwordless 1 ALTERNATIVE
+add_execution 'password flow' execution sky-username-password-form 0 REQUIRED
+add_execution 'password flow' flow 'conditional 2fa' 1 CONDITIONAL
+add_execution 'conditional 2fa' execution conditional-user-configured 0 REQUIRED
+add_execution 'conditional 2fa' execution auth-otp-form 1 REQUIRED
+add_execution 'password flow' execution passkey-offer-authenticator 2 REQUIRED
+docker exec "$NAME-keycloak" /opt/keycloak/bin/kcadm.sh update realms/e-skylab --config "$OPERATOR" -s "browserFlow=$FLOW" >/dev/null
 
 # run_step CONFIG STEP CHECK LOG [docker exec options]: one step of CONFIG (base or head).
 run_step() {

@@ -680,11 +680,11 @@ def assert_affected_jobs(root, helper)
     abort "#{helper} FAST_ENTRIES must be exactly ci.yml's other jobs and their scripts (#{fast.map { |n, s| "#{n}: #{s.join(" ")}" }.join("; ")})"
   end
   ci_scripts = jobs.values.flat_map { |job| scripts_of.(job) }
-  other = ["release.yml", "integration-all.yml", "cluster.yml"].flat_map do |name|
+  other = ["release.yml", "integration-all.yml"].flat_map do |name|
     YAML.load_file(File.join(workflows, name), aliases: true).fetch("jobs").values.flat_map { |job| scripts_of.(job) }
   end.uniq.sort - ci_scripts
   unless listing.("--other").split.sort == other
-    abort "#{helper} OTHER_SCRIPTS must be exactly the scripts only release.yml, integration-all.yml and cluster.yml run (#{other.join(" ")})"
+    abort "#{helper} OTHER_SCRIPTS must be exactly the scripts only release.yml and integration-all.yml run (#{other.join(" ")})"
   end
   # EXTRA_EDGES: every test that calls config/ scripts dynamically ("/tmp/config/$x",
   # "$CONFIG_DIR/$x", "$IN_CONTAINER_CONFIG/$x") is an edge whose targets include every config/

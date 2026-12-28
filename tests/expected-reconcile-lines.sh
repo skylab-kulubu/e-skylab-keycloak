@@ -39,8 +39,8 @@ fail() {
 
 # The lines of a run that name a change, a withheld write, a warning, or something the realm does not have
 # ("unchanged (absent"); not its counts of pending changes. A value of several lines is one line here,
-# joined with " ⏎ ". A line is left out by its verdict (the first one outside parentheses), so a value
-# that holds the word "unchanged" stays. What varies is masked: ids, the dry run's placeholders for
+# joined with " ⏎ ". A line is left out by its verdict (the first one after ": " and outside parentheses),
+# so a name or a value that holds the word "unchanged" stays. What varies is masked: ids, the dry run's placeholders for
 # things it did not create, times, and the number of roles a list has (it differs when two changes ship
 # together).
 change_lines() {
@@ -49,6 +49,7 @@ change_lines() {
       if (line == "") return
       rest = line
       while (sub(/\([^()]*\)/, "", rest)) { }
+      rest = index(rest, ": ") ? substr(rest, index(rest, ": ")) : ""
       if (line ~ /^[^ ]+ (would|WARNING:|PROBLEM:) /) print line
       else if (line ~ /^[^ ]+ (CHECK|NOTE|check): / || line ~ /^[^ ]+ realm=.* mode=check / || line ~ /: none \(verified\)$/) { }
       else if (line !~ /: unchanged \(absent/ && match(rest, /unchanged|verified|created|updated|added|attached|detached|deleted|removed|granted|seeded/) \
@@ -223,6 +224,7 @@ self_test() {
   masks '[reconcile] client roles of core (<n> resource roles): created (a:b)' '[reconcile] client roles of core (18 resource roles): created (a:b)'
   masks '[reconcile] would kcadm create x (-s description=ilk ⏎ stays unchanged ⏎ son)' \
     '[reconcile] would kcadm create x (-s description=ilk' 'stays unchanged' 'son)' '[reconcile] z: unchanged'
+  masks '[reconcile] email verified mapper: updated (x)' '[reconcile] email verified mapper: updated (x)'
   masks '[reconcile] mapper c/m: unchanged (absent; no client c)' '[reconcile] mapper c/m: unchanged (absent; no client c)'
 
   local repository="$generated/repository" changed=()
@@ -382,6 +384,11 @@ add_execution 'conditional 2fa' execution conditional-user-configured 0 REQUIRED
 add_execution 'conditional 2fa' execution auth-otp-form 1 REQUIRED
 add_execution 'password flow' execution passkey-offer-authenticator 2 REQUIRED
 docker exec "$NAME-keycloak" /opt/keycloak/bin/kcadm.sh update realms/e-skylab --config "$OPERATOR" -s "browserFlow=$FLOW" >/dev/null
+# Its flow after a YTÜ login, in the shape the broker-flows step keeps, bound to the identity provider.
+FLOW=post-broker-passkey-offer
+kcadm create authentication/flows -s "alias=$FLOW" -s providerId=basic-flow -s topLevel=true -s builtIn=false >/dev/null 2>&1
+add_execution "$FLOW" execution passkey-offer-authenticator 0 REQUIRED
+kcadm update identity-provider/instances/OBS -s "postBrokerLoginFlowAlias=$FLOW" >/dev/null
 
 # The sandbox realm, for its own step: the resource clients SkyApp's token names, no account-center.
 docker exec "$NAME-keycloak" /opt/keycloak/bin/kcadm.sh create realms --config "$OPERATOR" -s realm=e-skylab-sandbox -s enabled=true >/dev/null 2>&1

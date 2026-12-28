@@ -159,7 +159,7 @@ flowchart LR
 ├── tests/                        # entegrasyon harness'i, sözleşme betikleri, fixture realm
 ├── scripts/                      # setup-production-webhook.sh
 ├── docs/                         # ayrıntılı belgeler
-└── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, release.yml, surum.yml, pr.yml, tarama.yml
+└── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, realm-lines.yml, release.yml, surum.yml, pr.yml, tarama.yml
 ```
 
 | Parça | Sorumluluğu |
@@ -291,6 +291,7 @@ Ayrıntı ve doğrulama sırası: [docs/development-and-ci.md](docs/development-
   kez tam test edilmez. Tek zorunlu kontrol `gate`'tir.
 - `full-ci.yml`: `full-ci` etiketli PR'da dalın başında tam koşu başlatır.
 - `integration-all.yml`: bütün aşamaları tek Keycloak'ta, haftada bir (pazartesi 03:17 UTC) ve elle.
+- `realm-lines.yml`: `config/` değişen PR'ın realm'e yazacağı satırları test realm'inde üretir, PR'ın taşıdığı dosyayla karşılaştırır ([kural](config/beklenen/README.md)).
 - `release.yml`: `production` dalı; derlemez, CI'da test edilmiş aynı imajı yayımlar (`production`, `sha-<40>`, `sha-<7>`).
 - `surum.yml`: yayımlanan GitHub Release `vX.Y.Z` aynı imaja `vX.Y.Z`, `vX.Y`, `vX`, `latest` ekler; derlemez ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)). `pr.yml`: PR başlığı Conventional Commits. `tarama.yml`: haftalık Trivy taraması.
 - Dependabot bağımlılık güncellemelerini açar (`.github/dependabot.yml`).

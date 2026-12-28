@@ -1,0 +1,34 @@
+# On top of docker-compose.integration.yml when INTEGRATION_NODES=2 (tests/run-integration.sh,
+# .github/workflows/cluster.yml): the keycloak service runs twice as one cluster, the way a start-first
+# deploy leaves the old and the new container side by side for a while. The front takes the harness's
+# ports and sends each request to the next ready node, so every flow of the harness crosses the two
+# nodes: what one node keeps only for itself, the next request does not find.
+# The cache settings are the image's: no KC_CACHE means ispn with jdbc-ping
+# (docs/cluster-and-health.md).
+services:
+  keycloak:
+    # run-integration.sh starts one node, then the second when the first is ready.
+    scale: 2
+    ports: !reset []
+    # The command production's service would use; tests/check-cache-mode.sh keeps the copies equal.
+    healthcheck:
+      test: ["CMD-SHELL", "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 120s
+    stop_grace_period: 30s
+
+  front:
+    image: node:22.22.1-bookworm-slim@sha256:4f77a690f2f8946ab16fe1e791a3ac0667ae1c3575c3e4d0d4589e9ed5bfaf3d
+    command: ["node", "/fixture/cluster-front.mjs"]
+    volumes:
+      - ./cluster-front.mjs:/fixture/cluster-front.mjs:ro
+    ports:
+      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:19000:9000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true

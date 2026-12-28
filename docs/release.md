@@ -35,6 +35,9 @@ Sihirbaz adresi yalnız terminalde gizli olarak alır, hedefi onaylatır ve
 Webhook'u kurulum sırasında çağırmaz; ilk çağrı sonraki `production` yayınında
 yapılır.
 
+Küçük sürüm yükseltmesinde (26.8 → 26.9) ve önbellek seçeneği değişince eski Keycloak önce durur;
+kural ve tablo: [cluster-and-health.md](cluster-and-health.md#hangi-değişiklikte-önce-durdurulur).
+
 Üretim kurulumu değişebilir etiketle değil, iş akışının kaydettiği değişmez
 manifest digest'iyle yapılır. Ayrıntılı geçiş ve geri dönüş adımları
 [`docs/keycloak-26.7.4-upgrade-runbook.md`](keycloak-26.7.4-upgrade-runbook.md)

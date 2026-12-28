@@ -193,7 +193,7 @@ OPERATOR=/tmp/expected-lines-kcadm.config
 
 # The realm: the integration fixture under production's name, with the clients, roles and groups that
 # production has and the reconciler does not make (a missing one would only be skipped, and a change to
-# it would not be seen).
+# it would not be seen). keycloak-mailer and core-erasure stay out: the reconciler only verifies them.
 jq '
   def client($id; $extra): {clientId: $id, enabled: true, publicClient: false, standardFlowEnabled: false} + $extra;
   def site($id): client($id; {standardFlowEnabled: true, serviceAccountsEnabled: true,
@@ -203,8 +203,7 @@ jq '
   def group($name; $children): {name: $name, subGroups: $children};
   .realm = "e-skylab"
   | .clients += [client("forms"; {serviceAccountsEnabled: true}), site("frontend-main"), site("frontend-arge"),
-      client("skycms"; {}), client("place"; {}), client("cloudflare-zero-trust"; {}), client("skycloud"; {}),
-      client("keycloak-mailer"; {serviceAccountsEnabled: true}), client("core-erasure"; {serviceAccountsEnabled: true})]
+      client("skycms"; {}), client("place"; {}), client("cloudflare-zero-trust"; {}), client("skycloud"; {})]
   | .roles.client.forms |= merge(roles(["skyforms:access", "skyforms:*", "skyforms:form:manage", "skyforms:response:manage"]))
   | .roles.client.skynotify |= merge(roles(["skynotify:access", "skynotify:templates:read", "skynotify:templates:write",
       "skynotify:lists:read", "skynotify:lists:write", "skynotify:mails:read", "skynotify:mails:write",

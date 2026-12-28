@@ -12,7 +12,7 @@ services:
     ports: !reset []
     # The command production's service would use; tests/check-cache-mode.sh keeps the copies equal.
     healthcheck:
-      test: ["CMD-SHELL", "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000"]
+      test: ["CMD-SHELL", "{ printf 'HEAD /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000"]
       interval: 5s
       timeout: 3s
       retries: 3

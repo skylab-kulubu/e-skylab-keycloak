@@ -33,7 +33,7 @@ Docker Swarm sağlık denetimi:
 
 ```json
 {
-  "Test": ["CMD-SHELL", "{ printf 'HEAD /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000"],
+  "Test": ["CMD-SHELL", "{ printf 'HEAD /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000"],
   "Interval": 5000000000,
   "Timeout": 3000000000,
   "StartPeriod": 300000000000,
@@ -41,7 +41,9 @@ Docker Swarm sağlık denetimi:
 }
 ```
 
-Komut Keycloak belgesininkidir; yönetim portu (9000) konteynerin loopback'inde kaldığı için `127.0.0.1`.
+Komut Keycloak belgesininkidir, iki farkla: yönetim portu (9000) konteynerin loopback'inde kaldığı için
+adres `127.0.0.1`, istek de `Host: localhost` taşır. Loopback'e bağlı yönetim portu 26.8.3'te başka bir
+`Host`'a ya da `Host`'suz isteğe 400 verir; belgedeki komut burada hiç sağlıklı olmazdı.
 Swarm sağlıksız konteyneri yeniden başlatır, oysa Keycloak `/health/ready`'yi yeniden başlatma kararı için
 önermez: veritabanı kısa süre yokken de 503 verir. `Retries` bu yüzden 12: kapı yine ilk 200'de açılır,
 yeniden başlatma bir dakikalık kesintiden sonra gelir. `StartPeriod` şema göçü süren açılışı korur.

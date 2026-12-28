@@ -66,6 +66,8 @@ health_command() {
 }
 command=$(health_command "$REPOSITORY_ROOT/docker-compose.yml")
 [[ -n $command && $command != *$'\n'* ]] || fail 'docker-compose.yml needs one readiness health check for keycloak'
+# The image binds the management port to loopback, where Quarkus answers 400 to a request without a local Host.
+[[ $command == *'\r\nHost: localhost\r\n\r\n'* ]] || fail 'the health check must send Host: localhost'
 for file in tests/docker-compose.cluster.yml docs/cluster-and-health.md; do
   [[ $(health_command "$REPOSITORY_ROOT/$file") == "$command" ]] \
     || fail "$file has another health check command than docker-compose.yml"

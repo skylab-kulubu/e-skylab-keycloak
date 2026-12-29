@@ -6,3 +6,4 @@ target/
 tests/.state/
 tests/asyncapi/node_modules/
 
+config/beklenen/

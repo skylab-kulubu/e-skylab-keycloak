@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every command a config/ script calls is in the image it runs in (KEYCLOAK_TEST_IMAGE, already built;
 # the Keycloak image has no awk, jq, perl or python). The scripts' commands are read from their code: a
-# word in command position, in command substitutions and after command, exec, env and xargs too. The
+# word in command position, in command substitutions and after command, exec, env, xargs, timeout, nice and nohup too. The
 # image's own bash then says which of them it does not know; functions of config/ are left out. A
 # command whose name is a variable ("$KCADM") and code inside a string (trap, bash -c) are not seen.
 # Keycloak is not started.
@@ -19,7 +19,7 @@ commands() {
 import os, re, sys
 
 KEYWORDS = {"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}", "time", "esac", "coproc"}
-WRAPPERS = {"command", "builtin", "exec", "env", "xargs"}
+WRAPPERS = {"command", "builtin", "exec", "env", "xargs", "timeout", "nice", "nohup"}
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=")
 LITERAL = re.compile(r"[A-Za-z0-9_./+:-]+")
 functions, found = set(), []
@@ -30,6 +30,7 @@ class Script:
         self.text, self.name = text, name
 
     def note(self, word, at):
+        word = re.sub(r"[\"'\\]", "", word)  # "awk" and \awk call awk
         if LITERAL.fullmatch(word) and not word.isdigit():
             found.append((word, f"{self.name}:{self.text.count(chr(10), 0, at) + 1}"))
 
@@ -180,12 +181,13 @@ class Script:
                 if not expect:
                     continue
                 if wrapper:
-                    if word.startswith("-") or word.isdigit():
-                        # command -v NAME asks, it does not call; an option's number is no command.
+                    if word.startswith("-") or re.fullmatch(r"[0-9.]+[smhd]?|[A-Z]+", word):
+                        # command -v NAME asks, it does not call; a duration or a signal is no command.
                         expect = not (wrapper == "command" and word in ("-v", "-V"))
                         continue
                     self.note(word, start)
-                    wrapper, expect = "", False
+                    expect = word in WRAPPERS
+                    wrapper = word if expect else ""
                 elif word in KEYWORDS:
                     continue
                 elif re.match(r"[ \t]*\(\)", t[i:]):
@@ -253,9 +255,10 @@ command c21; exec c22 no22; command -v no23; D=1 env E=2 c23; c24 | xargs -n 1 c
 (c28; c29) <<<"no27" &
 c30 'no28
 no29' `c31`
+timeout -k 5 10s c32; nice -n 15 nohup "c33" no32; 'c34' no33; \c35
 SAMPLE
 got=$(commands "$SAMPLE" | cut -d' ' -f1 | grep -E '^(c|no)[0-9]+$' | sort -u | sort -V | tr '\n' ' ')
-wanted=$(seq -s ' ' -f 'c%g' 1 31)
+wanted=$(seq -s ' ' -f 'c%g' 1 35)
 [[ ${got% } == "${wanted% }" ]] || { printf 'check-image-commands: the reading is wrong: %s\n' "$got" >&2; exit 1; }
 
 if [[ ${1:-} == --list ]]; then

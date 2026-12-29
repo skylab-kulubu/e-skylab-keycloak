@@ -3363,7 +3363,10 @@ skynotify:mails:send (… service-account-core,service-account-place-service)`. 
 `WARNING: client place-service does not exist in realm e-skylab-sandbox; its skynotify service roles are not
 granted to its service account` beklenir.
 Geri dönüş: önce Place SMTP'ye döner (`PLACE_MAIL_SENDER` satırı silinir, yeniden yayınlanır), sonra iki rol Admin
-Console'dan `service-account-place-service`'ten kaldırılır; kalıcısı `place-service`'i iki satırdan çıkaran sürümdür.
+Console'dan `service-account-place-service`'ten kaldırılır ve iki rolün `skylab.granted-service-accounts`
+özniteliğinden yalnız `service-account-place-service` çıkarılır. Ad orada kalırsa uzlaştırma rolü verilmiş sayar;
+öznitelik bütün silinirse kayıttaki öteki hesaplar için de "not yet granted" uyarısı çıkar. Kalıcısı
+`place-service`'i iki satırdan çıkaran sürümdür.
 
 **Sır.** İstemci sırrını Keycloak istemciyi oluştururken üretir; uzlaştırıcı onu okumaz, yazdırmaz,
 repoya ya da log'a girmez (harness bunu sınar). Place'e taşımak ayrı bir operatör adımıdır, bu

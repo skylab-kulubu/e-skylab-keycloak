@@ -440,11 +440,11 @@ jobs:
           push-to-registry: true
           create-storage-record: false
 
-      # Last, just before the deployment that pulls it: a run that stopped above (an sha-<7> that names
-      # other bytes, a digest that differs, no attestation) leaves production on the previous image. The
-      # tag is made in the registry from the attested digest, not pushed again, so it cannot name
-      # anything else. --prefer-index=false copies the single-platform manifest as it is (the default
-      # wraps it in an index with another digest); the dry run proves that before the tag moves.
+      # Last: a run that stopped above (an sha-<7> that names other bytes, a digest that differs, no
+      # attestation) leaves production on the previous image. The tag is made in the registry from the
+      # attested digest, not pushed again, so it cannot name anything else. --prefer-index=false copies
+      # the single-platform manifest as it is (the default wraps it in an index with another digest);
+      # the dry run proves that before the tag moves.
       - name: Move the production tag to the attested image
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}

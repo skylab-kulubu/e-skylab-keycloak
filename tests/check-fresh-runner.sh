@@ -63,7 +63,7 @@ GITHUB_SHA="$fake_commit" \
   PHYSICAL_WEBAUTHN_APPROVED_SURFACES=touch-id \
   "$release_gate" >/dev/null
 
-ruby -ryaml - "$REPOSITORY_ROOT" <<'RUBY'
+ruby -ryaml -rtmpdir - "$REPOSITORY_ROOT" <<'RUBY'
 root = ARGV.fetch(0)
 
 def assert_order(workflow, job_name)
@@ -105,6 +105,28 @@ def binds_to_build_outputs?(run)
   lines.any? { |line| line.include?('"$IMAGE_SHA256"') && line.include?("sha256sum --check --strict") } &&
     lines.any? { |line| line.include?("docker image inspect") && line.include?('= "$IMAGE_ID"') }
 end
+
+# release.yml's last step, word for word: it makes the production tag from the attested digest,
+# unchanged, without pushing it again. A line or a variable added to it (a request to a server) fails.
+PRODUCTION_MOVE = {
+  "name" => "Move the production tag to the attested image",
+  "env" => { "DIGEST" => "${{ steps.publish.outputs.digest }}" },
+  "run" => <<~'RUN'
+    [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+    production_image="$PUBLISH_IMAGE:production"
+    move=(docker buildx imagetools create --prefer-index=false --tag "$production_image")
+    planned=$("${move[@]}" --dry-run "$PUBLISH_IMAGE@$DIGEST")
+    planned_digest="sha256:$(printf '%s' "$planned" | sha256sum | cut -d' ' -f1)"
+    if [[ $planned_digest != "$DIGEST" ]]; then
+      echo "The production tag would name $planned_digest, not the attested $DIGEST; it is not moved." >&2
+      exit 1
+    fi
+    "${move[@]}" "$PUBLISH_IMAGE@$DIGEST"
+    production_digest="sha256:$(docker buildx imagetools inspect --raw "$production_image" | sha256sum | cut -d' ' -f1)"
+    test "$production_digest" = "$DIGEST"
+    echo "\`production\` now names \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+  RUN
+}.freeze
 
 def assert_release_boundary(workflow)
   document = YAML.load_file(workflow, aliases: true)
@@ -276,14 +298,8 @@ def assert_release_boundary(workflow)
   unless movers == [production_index]
     abort "#{workflow} the production tag must move in its own step only"
   end
-  production_move = publish_steps.fetch(production_index)
-  unless production_move.fetch("env", {})["DIGEST"] == "${{ steps.publish.outputs.digest }}" &&
-      production_move.fetch("run").include?('imagetools create --prefer-index=false --tag "$production_image"') &&
-      production_move.fetch("run").include?('--dry-run "$PUBLISH_IMAGE@$DIGEST"') &&
-      production_move.fetch("run").include?('if [[ $planned_digest != "$DIGEST" ]]') &&
-      production_move.fetch("run").include?('test "$production_digest" = "$DIGEST"') &&
-      !production_move.fetch("run").include?("docker push")
-    abort "#{workflow} the production tag must be made from the attested digest, unchanged, not pushed again"
+  unless publish_steps.fetch(production_index) == PRODUCTION_MOVE
+    abort "#{workflow} the production tag step must only move the tag, as PRODUCTION_MOVE has it"
   end
   # latest and the version tags move only with a release vX.Y.Z (surum.yml, ADR 0103), never here.
   if publication.include?(%($PUBLISH_IMAGE:latest)) || publication.include?(%($PUBLISH_IMAGE:$VERSION))
@@ -965,7 +981,33 @@ assert_full_ci_label(File.join(root, ".github/workflows/ci.yml"), File.join(root
 assert_ci_scope(File.join(root, ".github/workflows/ci.yml"))
 assert_integration_groups(File.join(root, ".github/workflows/ci.yml"), File.join(root, "tests/run-integration.sh"))
 assert_release_candidate_flow(File.join(root, ".github/workflows/release.yml"))
-assert_release_boundary(File.join(root, ".github/workflows/release.yml"))
+release_workflow = File.join(root, ".github/workflows/release.yml")
+assert_release_boundary(release_workflow)
+# A request added to the end of the last step is caught, also with a secret of another name.
+release_text = File.read(release_workflow, encoding: "UTF-8")
+digest_line = "          DIGEST: #{PRODUCTION_MOVE.dig("env", "DIGEST")}\n"
+{
+  "a request" => release_text + "          curl -X POST https://deploy.example.invalid\n",
+  "a request to a secret address" =>
+    release_text.sub(digest_line) { |line| line + "          DEPLOY_URL: ${{ secrets.DEPLOY_URL }}\n" } +
+      %(          curl -fsS -X POST "$DEPLOY_URL"\n)
+}.each do |added, text|
+  Dir.mktmpdir do |directory|
+    changed = File.join(directory, "release.yml")
+    File.write(changed, text)
+    reader, writer = IO.pipe
+    pid = fork do
+      $stderr.reopen(writer)
+      assert_release_boundary(changed)
+    end
+    writer.close
+    said = reader.read
+    Process.wait(pid)
+    if $?.success? || !said.include?("must only move the tag")
+      abort "the release check lets #{added} into the production tag step (#{said.strip})"
+    end
+  end
+end
 assert_order(File.join(root, ".github/workflows/integration-all.yml"), "integration-all")
 assert_integration_all(File.join(root, ".github/workflows/integration-all.yml"))
 assert_order(File.join(root, ".github/workflows/cluster.yml"), "two-nodes")

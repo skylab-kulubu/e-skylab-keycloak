@@ -54,6 +54,11 @@ basıldıktan sonra sıfır dışı çıkılır. Üretim sırası,
 [`docs/v2-identity-reconcile-runbook.md`](v2-identity-reconcile-runbook.md)
 belgesindedir.
 
+## Beklenen satırlar
+
+Realm'i değiştiren PR, kuru koşunun yazacağı satırları `config/beklenen/<konu>.txt` ile taşır; CI onları test
+realm'inde üretip karşılaştırır. Kural ve biçim: [config/beklenen/README.md](../config/beklenen/README.md).
+
 ## Uzlaştırıcının kimliği
 
 Sürekli uzlaştırma yalnız servis amaçlı `account-center-config` istemcisiyle

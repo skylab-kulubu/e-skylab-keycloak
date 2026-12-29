@@ -2040,7 +2040,7 @@ restore_ytu_idp_first_login_flow() {
 # Otherwise the flow is made or put in shape (only the offer, REQUIRED; the dead subflow removed)
 # before OBS is bound to it, so no login meets a half-made flow.
 reconcile_obs_post_broker_flow() {
-  local idp_file stderr_file bound flow_id flow_path rows_file id level requirement priority provider is_flow name
+  local idp_file stderr_file bound flow_id flow_path rows rows_file id level requirement priority provider is_flow name
   local offer_id='' offer_requirement='' offer_priority=0 offer_count=0 dead_id='' dead_requirement='' refused='' enabled_condition=''
   idp_file=$(mktemp "$WORK_DIR/post-broker-idp.XXXXXX")
   stderr_file=$(mktemp "$WORK_DIR/post-broker-idp-stderr.XXXXXX")
@@ -2073,8 +2073,9 @@ reconcile_obs_post_broker_flow() {
     if [[ $CHECK_WRITES == true ]]; then
       log "post broker login flow '$POST_BROKER_FLOW_ALIAS': would be created ($POST_BROKER_OFFER_STEP REQUIRED)"
     else
-      offer_id=$(kcadm get "authentication/flows/$flow_path/executions" -r "$TARGET_REALM" \
-        --fields id,providerId --format csv --noquotes | awk -F, -v p="$POST_BROKER_OFFER_STEP" '$2 == p { print $1 }')
+      rows=$(kcadm get "authentication/flows/$flow_path/executions" -r "$TARGET_REALM" \
+        --fields id,providerId --format csv --noquotes)
+      offer_id=$(id_from_csv "$POST_BROKER_OFFER_STEP" "$rows" || true)
       [[ -n $offer_id ]] || { printf "Flow '%s' has no %s after it was made\n" "$POST_BROKER_FLOW_ALIAS" "$POST_BROKER_OFFER_STEP" >&2; return 1; }
       kcadm update "authentication/flows/$flow_path/executions" -r "$TARGET_REALM" -n \
         -b "{\"id\":\"$offer_id\",\"requirement\":\"REQUIRED\"}" >/dev/null
@@ -2130,8 +2131,10 @@ reconcile_obs_post_broker_flow() {
       kcadm create "authentication/flows/$flow_path/executions/execution" -r "$TARGET_REALM" \
         -b "{\"provider\":\"$POST_BROKER_OFFER_STEP\"}" >/dev/null
       if [[ $CHECK_WRITES != true ]]; then
-        offer_id=$(kcadm get "authentication/flows/$flow_path/executions" -r "$TARGET_REALM" \
-          --fields id,providerId --format csv --noquotes | awk -F, -v p="$POST_BROKER_OFFER_STEP" '$2 == p { print $1 }')
+        rows=$(kcadm get "authentication/flows/$flow_path/executions" -r "$TARGET_REALM" \
+          --fields id,providerId --format csv --noquotes)
+        offer_id=$(id_from_csv "$POST_BROKER_OFFER_STEP" "$rows" || true)
+        [[ -n $offer_id ]] || { printf "Flow '%s' has no %s after it was added\n" "$POST_BROKER_FLOW_ALIAS" "$POST_BROKER_OFFER_STEP" >&2; return 1; }
         kcadm update "authentication/flows/$flow_path/executions" -r "$TARGET_REALM" -n \
           -b "{\"id\":\"$offer_id\",\"requirement\":\"REQUIRED\"}" >/dev/null
       fi

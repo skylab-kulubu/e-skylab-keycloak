@@ -1457,6 +1457,33 @@ expect_quiet "$output" 'a second run changed something in the other realm'
 expect_line "$output" "[reconcile] authentication flow '$UNBOUND': unchanged (absent)" 'no absent line'
 printf '    the offer alone, the duplicate deleted; the same YTÜ login: the offer, no OTP; a second run changes nothing\n'
 
+stage 'broker flows: the offer added to an empty flow, then the flow made from nothing'
+OFFER_ONLY='[{"level":0,"requirement":"REQUIRED","what":"passkey-offer-authenticator"}]'
+offer_id=$(flow "$PB" | jq -r '.[] | select(.providerId == "passkey-offer-authenticator") | .id')
+kcadm delete "authentication/executions/$offer_id" -r "$REALM" >/dev/null
+[[ $(pb_flow) == '[]' ]] || fail "the flow is not empty: $(pb_flow)"
+output=$(RECONCILE_STEP=broker-flows reconcile "$ADMIN_CONFIG" 0 KEYCLOAK_RECONCILE_CHECK=true)
+expect_line "$output" 'Broker flows are checked; nothing was written (1 write(s) withheld).' 'the dry run did not withhold the missing step'
+[[ $(pb_flow) == '[]' ]] || fail 'the dry run added the step'
+output=$(RECONCILE_STEP=broker-flows reconcile "$ADMIN_CONFIG" 0)
+expect_line "$output" "[reconcile] post broker login flow '$PB': updated (added passkey-offer-authenticator, REQUIRED)" 'the missing step was not added'
+[[ $(pb_flow) == "$OFFER_ONLY" ]] || fail "the flow is not the offer alone: $(pb_flow)"
+kcadm update identity-provider/instances/OBS -r "$REALM" -s postBrokerLoginFlowAlias= >/dev/null
+pb_id=$(kcadm get authentication/flows -r "$REALM" | jq -r --arg a "$PB" '.[] | select(.alias == $a) | .id')
+kcadm delete "authentication/flows/$pb_id" -r "$REALM" >/dev/null
+output=$(RECONCILE_STEP=broker-flows reconcile "$ADMIN_CONFIG" 0 KEYCLOAK_RECONCILE_CHECK=true)
+expect_line "$output" "[reconcile] post broker login flow '$PB': would be created (passkey-offer-authenticator REQUIRED)" 'the dry run did not name the missing flow'
+[[ -z $(kcadm get authentication/flows -r "$REALM" | jq -r --arg a "$PB" '.[] | select(.alias == $a) | .id') ]] || fail 'the dry run made the flow'
+output=$(RECONCILE_STEP=broker-flows reconcile "$ADMIN_CONFIG" 0)
+expect_line "$output" "[reconcile] post broker login flow '$PB': created (passkey-offer-authenticator REQUIRED)" 'the missing flow was not made'
+expect_line "$output" "[reconcile] identity provider OBS post broker login flow: updated (none -> '$PB')" 'OBS was not bound to the new flow'
+[[ $(pb_flow) == "$OFFER_ONLY" ]] || fail "the new flow is not the offer alone: $(pb_flow)"
+[[ $(kcadm get identity-provider/instances/OBS -r "$REALM" | jq -r .postBrokerLoginFlowAlias) == "$PB" ]] || fail 'OBS does not name the new flow'
+pb_login made
+output=$(RECONCILE_STEP=broker-flows reconcile "$ADMIN_CONFIG" 0)
+expect_quiet "$output" 'a second run changed the new flow'
+printf '    a missing step is added, a missing flow is made and bound, both REQUIRED; a YTÜ login sees the offer; then nothing changes\n'
+
 stage 'broker flows: a bound duplicate and an enabled condition stop the step'
 # A subflow of another flow (only a realm import makes one of a top-level flow).
 make_flows_realm "{\"alias\": \"harness-parent\", \"providerId\": \"basic-flow\", \"topLevel\": true, \"builtIn\": false,

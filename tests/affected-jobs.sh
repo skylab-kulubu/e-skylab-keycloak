@@ -42,6 +42,7 @@ STATIC_SCRIPTS=(
   tests/check-app-assignments-drift.sh
   tests/check-role-descriptions.sh
   tests/check-session-answer.sh
+  tests/check-image-commands.sh
   tests/check-asyncapi.sh
   tests/check-cache-mode.sh
 )
@@ -99,8 +100,9 @@ STEP_READS=(
   'operator-scripts tests/side-by-side.sh'
 )
 
-# Scripts other workflows run that no ci.yml job runs (release.yml).
+# Scripts other workflows run that no ci.yml job runs (release.yml, realm-lines.yml).
 OTHER_SCRIPTS=(
+  tests/expected-reconcile-lines.sh
   tests/check-physical-webauthn-release.sh
 )
 
@@ -108,8 +110,10 @@ OTHER_SCRIPTS=(
 # steps KEYCLOAK_RECONCILE_ONLY=role-groups and leader-app-roles (the reconciler execs
 # "$CONFIG_DIR/$RECONCILE_ONLY.sh") and its scripts, app-assignments.sh too, as
 # "$IN_CONTAINER_CONFIG/$script";
+# tests/expected-reconcile-lines.sh runs the same two steps;
 # tests/login-clients.sh runs operator scripts as "/tmp/config/$script".
 EXTRA_EDGES=(
+  'tests/expected-reconcile-lines.sh config/role-groups.sh config/leader-app-roles.sh'
   'tests/role-groups.sh config/role-groups.sh config/leader-app-roles.sh config/app-assignments.sh'
   'tests/login-clients.sh config/inscribed-cms-roles.sh config/sandbox-site-clients.sh config/site-clients.sh config/skyapp-cms-editor.sh'
 )

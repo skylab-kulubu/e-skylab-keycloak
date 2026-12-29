@@ -1,0 +1,72 @@
+name: Realm lines
+
+# What a change to config/ would write to the realm, on a throwaway Keycloak, compared with the lines the
+# pull request carries in config/beklenen/ (rules: config/beklenen/README.md). By hand it prints what the
+# chosen branch would write on top of a base (production: the next release). Not a required check; it
+# only tests: no secrets, no environment, no registry.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - config/**
+      - tests/expected-reconcile-lines.sh
+      - tests/fixture-realm.json
+      - .github/workflows/realm-lines.yml
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The commit or branch whose config/ the realm already has
+        default: production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: realm-lines-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  realm-lines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KEYCLOAK_TEST_IMAGE: account-keycloak:realm-lines
+    steps:
+      # A pull request's run tests GitHub's merge commit: its parents are main and the branch's head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+
+      - name: Comparison rules
+        run: bash tests/expected-reconcile-lines.sh self-test
+
+      # CI's static job saves the image kind; this job only reads it.
+      - uses: ./.github/actions/maven-repository
+        with:
+          uses: image
+          save: 'false'
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the Keycloak image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          platforms: linux/amd64
+          tags: ${{ env.KEYCLOAK_TEST_IMAGE }}
+          build-contexts: maven-repository=${{ env.MAVEN_REPOSITORY }}
+          # Reads the layers CI's integration groups cache; writes none.
+          cache-from: type=gha
+
+      - name: Compare the generated lines with config/beklenen
+        if: github.event_name == 'pull_request'
+        run: bash tests/expected-reconcile-lines.sh compare HEAD^1 HEAD^2
+
+      - name: Print the lines on top of the base
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          git rev-parse --verify --quiet "origin/$BASE" >/dev/null && BASE="origin/$BASE"
+          bash tests/expected-reconcile-lines.sh print "$BASE"

@@ -55,14 +55,14 @@ rotator kaydı operatör adımıdır (runbook §20.3).
 core'un servis rollerini (`media:attach`: [ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md), Forms'un core'a Media bağlaması ve anonim form
 yüklemesi; `ticket:forms`: Forms'un cevap bildirimi, core `docs/form-response-tickets.md`; `url:forms`:
 forma bağlı kısa linkler; `users:read`: kişi profili; `consent:record`: rıza kaydı, core
-`docs/contact-consents.md`, runbook §20.2; Place'in servis istemcisi `place-service`'te de, yalnız
-o rol) uzlaştırıcı her koşuda `core` istemcisinde var eder;
+`docs/contact-consents.md`, runbook §20.2; Place'in servis istemcisi `place-service`'te de) uzlaştırıcı her koşuda `core` istemcisinde var eder;
 `forms`'un `fullScopeAllowed`'ı kapalıysa rolleri onun kapsam eşlemesine ekler ve `aud: core`'u
 veren varsayılan `roles` kapsamını doğrular, yoksa ekler (ikinci audience mapper eklenmez).
 `place-service`'i (gizli, yalnız client credentials, `fullScopeAllowed=false`, redirect yok; sırrı
 Keycloak üretir, uzlaştırıcı okumaz) uzlaştırıcı kimliği tam uzlaştırmada oluşturur; bu yalnız
 production'dadır, sandbox'ta uzlaştırıcı kimliği ve `place-service` yoktur. Place'in giriş istemcisi
-`place` dar kalır (runbook §20.2). Roller `service-account-forms`'ta bulunur; servis hesabına rol vermek kullanıcı yetkisi istediği için bunu
+`place` dar kalır (runbook §20.2). `place-service` core'dan yalnız `consent:record`'u, SkyNotify'dan yalnız
+`skynotify:access` ve `skynotify:mails:send`'i taşır (Place'in giriş postası); `skynotify:mails:write` verilmez. Roller `service-account-forms`'ta bulunur; servis hesabına rol vermek kullanıcı yetkisi istediği için bunu
 operatör yapar (`KEYCLOAK_RECONCILE_KCADM_CONFIG` + `KEYCLOAK_RECONCILE_ONLY=service-roles`; eski adı
 `media-attach` de çalışır). `KEYCLOAK_RECONCILE_CHECK=true` aynı adımı kuru koşar: yalnız eksikleri
 `would …` diye yazar, hiçbir şey yazmaz. Adım önce her şeyi okur, okuma hatasında hiçbir şey vermez

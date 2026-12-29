@@ -45,8 +45,9 @@
 # neither service token carries the other's role.
 # Place's service client place-service: the reconciler makes it (confidential,
 # client credentials only, fullScopeAllowed=false) and maps core/consent:record into its role scope;
-# the operator step grants consent:record to its service account, which then holds that role and
-# nothing else, and its real token carries exactly consent:record of core with aud core. The client
+# the operator step grants consent:record to its service account, and SkyNotify's skynotify:access and
+# skynotify:mails:send (Place's login mail, POST /v1/mail_tasks/single); it then holds those three and
+# nothing else, and its real token carries exactly them with aud core and aud skynotify. The client
 # secret Keycloak generated never appears in the reconciler's output.
 # core's News publisher core-news-publisher (icerik-platformu ticket 06, ADR 0099): the reconciler makes
 # it (confidential, client credentials only, fullScopeAllowed=false, its own roles content:read and
@@ -114,9 +115,12 @@ CSR_CORE_ACCOUNT=service-account-core
 CSR_TRACKING_ROLE=communication-preferences:read
 # SkyNotify reads who consented to invitations and promotional mail (core docs/contact-consents.md).
 CSR_CONSENT_AUDIENCE_ROLE=consent:audience:read
-# Place's service client: consent:record only. consent:record's grant record names both accounts.
+# Place's service client: consent:record, whose grant record names both accounts, and SkyNotify's two roles
+# for its login mail (CSR_PLACE_SKYNOTIFY_ROLES).
 CSR_PLACE_CLIENT=place-service
 CSR_PLACE_ACCOUNT=service-account-place-service
+CSR_PLACE_SKYNOTIFY_ROLES=(skynotify:access skynotify:mails:send)
+CSR_PLACE_SKYNOTIFY_SORTED='["skynotify:access","skynotify:mails:send"]'
 CSR_RECORD_ACCOUNTS=service-account-forms,service-account-place-service
 CSR_WITHDRAW_ROLE=skynotify:tracking:withdraw
 # core sends the mail of a News approved in the panel (POST /v1/news_sends/approved): made by the step
@@ -315,13 +319,13 @@ csr_composite_parents() {
 }
 
 # The service accounts a SkyNotify role of CSR_SKYNOTIFY_ROLES is granted to, as the grant record lists
-# them (sorted, comma separated): core's, and for the roles of CSR_SKYMAIL_SKYNOTIFY_ROLES SkyMail's too.
+# them (sorted, comma separated): core's, for the roles of CSR_PLACE_SKYNOTIFY_ROLES Place's too, and for
+# those of CSR_SKYMAIL_SKYNOTIFY_ROLES SkyMail's.
 csr_skynotify_accounts() {
-  if [[ " ${CSR_SKYMAIL_SKYNOTIFY_ROLES[*]} " == *" $1 "* ]]; then
-    printf '%s,%s\n' "$CSR_CORE_ACCOUNT" "$CSR_SKYMAIL_ACCOUNT"
-  else
-    printf '%s\n' "$CSR_CORE_ACCOUNT"
-  fi
+  local accounts=$CSR_CORE_ACCOUNT
+  [[ " ${CSR_PLACE_SKYNOTIFY_ROLES[*]} " != *" $1 "* ]] || accounts+=",$CSR_PLACE_ACCOUNT"
+  [[ " ${CSR_SKYMAIL_SKYNOTIFY_ROLES[*]} " != *" $1 "* ]] || accounts+=",$CSR_SKYMAIL_ACCOUNT"
+  printf '%s\n' "$accounts"
 }
 
 # B2: role $1 of client $2 is held by the users $3 (service accounts, sorted, comma separated) alone:
@@ -532,11 +536,19 @@ stage_core_service_roles_after_first_reconciliation() {
     || fail "the first reconciliation did not map consent:record into the role scope of $CSR_PLACE_CLIENT"
   json_assert "$(kcadm get "clients/$place_uuid/scope-mappings/clients/$core_uuid" -r "$V2_REALM" -c)" '[.[].name] == ["consent:record"]' \
     "the role scope of $CSR_PLACE_CLIENT is not exactly core/consent:record"
+  # skynotify:mails:send does not exist yet; the second reconciliation maps it.
+  grep -Fq "[reconcile] role scope of $CSR_PLACE_CLIENT: updated (+skynotify/skynotify:access; fullScopeAllowed is false)" "$log" \
+    || fail "the first reconciliation did not map skynotify:access into the role scope of $CSR_PLACE_CLIENT"
+  json_assert "$(kcadm get "clients/$place_uuid/scope-mappings/clients/$(lca_client_uuid skynotify)" -r "$V2_REALM" -c)" '[.[].name] == ["skynotify:access"]' \
+    "the role scope of $CSR_PLACE_CLIENT holds another SkyNotify role than skynotify:access"
   json_assert "$(kcadm get "clients/$place_uuid/scope-mappings/realm" -r "$V2_REALM" -c)" 'length == 0' \
     "the role scope of $CSR_PLACE_CLIENT holds a realm role"
   grep -Fq "[reconcile] WARNING: consent:record is not yet granted to service account $CSR_PLACE_ACCOUNT by the operator step" "$log" \
     || fail "the first reconciliation did not report consent:record for $CSR_PLACE_ACCOUNT"
+  grep -Fq "[reconcile] WARNING: skynotify:access is not yet granted to service account $CSR_PLACE_ACCOUNT by the operator step" "$log" \
+    || fail "the first reconciliation did not report skynotify:access for $CSR_PLACE_ACCOUNT"
   [[ $(csr_account_roles_of "$CSR_PLACE_CLIENT" core) == '[]' ]] || fail "the reconciler identity granted a core role to $CSR_PLACE_ACCOUNT"
+  [[ $(csr_account_roles_of "$CSR_PLACE_CLIENT" skynotify) == '[]' ]] || fail "the reconciler identity granted a SkyNotify role to $CSR_PLACE_ACCOUNT"
   place_secret=$(kcadm get "clients/$place_uuid/client-secret" -r "$V2_REALM" -c | jq -r '.value // empty')
   [[ -n $place_secret ]] || fail "Keycloak generated no client secret for $CSR_PLACE_CLIENT"
   ! grep -Fq -- "$place_secret" "$log" || fail "the first reconciliation printed the client secret of $CSR_PLACE_CLIENT"
@@ -591,8 +603,8 @@ stage_core_service_roles_after_first_reconciliation() {
     "a group holds $CSR_SEED_ROLE after the first reconciliation"
   grep -Fq "[reconcile] WARNING: $CSR_SEED_ROLE is not yet granted to service account $CSR_SEED_ACCOUNT by the operator step" "$log" \
     || fail "the first reconciliation did not report $CSR_SEED_ROLE for $CSR_SEED_ACCOUNT"
-  # SkyNotify's roles of core: a missing one is reported, never created.
-  grep -Fq "[reconcile] WARNING: client role skynotify:mails:send of skynotify does not exist in realm $V2_REALM (it is made with the client skynotify, not here); it is not granted to core" "$log" \
+  # SkyNotify's roles of core (and Place's two of them): a missing one is reported, never created.
+  grep -Fq "[reconcile] WARNING: client role skynotify:mails:send of skynotify does not exist in realm $V2_REALM (it is made with the client skynotify, not here); it is not granted to core, $CSR_PLACE_CLIENT" "$log" \
     || fail 'the first reconciliation did not report the missing skynotify:mails:send'
   # (that it did not create it is proven by stage_v2_after_first_reconciliation, which finds no
   # skynotify:mails:send after the first reconciliation and creates it.)
@@ -666,6 +678,10 @@ stage_core_service_roles_granted_by_operator() {
   for role in "${CSR_SKYNOTIFY_ROLES[@]}"; do
     reconciler_lines+=("[reconcile] client role $role of skynotify: unchanged"
       "[reconcile] WARNING: $role is not yet granted to service account $CSR_CORE_ACCOUNT by the operator step")
+  done
+  for role in "${CSR_PLACE_SKYNOTIFY_ROLES[@]}"; do
+    reconciler_lines+=("[reconcile] role scope of $CSR_PLACE_CLIENT: unchanged (skynotify/$role is mapped)"
+      "[reconcile] WARNING: $role is not yet granted to service account $CSR_PLACE_ACCOUNT by the operator step")
   done
   reconciler_lines+=("[reconcile] client role $CSR_SEED_ROLE of skynotify: unchanged"
     "[reconcile] WARNING: $CSR_SEED_ROLE is not yet granted to service account $CSR_SEED_ACCOUNT by the operator step"
@@ -770,7 +786,7 @@ stage_core_service_roles_granted_by_operator() {
   before=$(csr_newest_event)
   output=$(csr_operator -e KEYCLOAK_RECONCILE_CHECK=true) || { printf '%s\n' "$output" >&2; fail 'the dry run failed'; }
   operator_lines=('Core service roles are checked; nothing was written.'
-    '[reconcile] check: 53 change(s) pending; nothing was written'
+    '[reconcile] check: 55 change(s) pending; nothing was written'
     "[reconcile] would grant $CSR_ERASURE_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
     "[reconcile] would grant $CSR_AUDIENCE_ROLE to service account $CSR_AUDIENCE_ACCOUNT"
     "[reconcile] would record the grant of $CSR_AUDIENCE_ROLE ($CSR_ATTRIBUTE=<now> $CSR_AUDIENCE_ACCOUNT)"
@@ -822,9 +838,13 @@ stage_core_service_roles_granted_by_operator() {
   for role in "${CSR_SKYNOTIFY_HAND[@]}"; do
     operator_lines+=("[reconcile] service account $CSR_CORE_ACCOUNT: $role unchanged (held)")
   done
+  for role in "${CSR_PLACE_SKYNOTIFY_ROLES[@]}"; do
+    operator_lines+=("[reconcile] would grant $role to service account $CSR_PLACE_ACCOUNT")
+  done
   csr_expect_lines "$output" 'the dry run' "${operator_lines[@]}"
   [[ $(csr_account_roles_of "$CSR_AUDIENCE_CLIENT" core) == '[]' ]] || fail "the dry run granted $CSR_AUDIENCE_ROLE"
   [[ $(csr_account_roles_of "$CSR_PLACE_CLIENT" core) == '[]' ]] || fail "the dry run granted consent:record to $CSR_PLACE_ACCOUNT"
+  [[ $(csr_account_roles_of "$CSR_PLACE_CLIENT" skynotify) == '[]' ]] || fail "the dry run granted a SkyNotify role to $CSR_PLACE_ACCOUNT"
   [[ $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" core) == '[]' ]] || fail "the dry run granted $CSR_MEMBERS_ROLE"
   [[ $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" skynotify) == '[]' ]] || fail "the dry run granted a SkyNotify role to $CSR_SKYMAIL_ACCOUNT"
   [[ $(csr_account_roles_of "$CSR_SKYMAIL_CLIENT" "$CSR_SKYMAIL_CLIENT") == '[]' ]] || fail "the dry run granted $CSR_CLUB_ROLE"
@@ -851,7 +871,7 @@ stage_core_service_roles_granted_by_operator() {
   CURRENT_STAGE='core service roles: granted by the operator step, other holders reported and kept'
   output=$(csr_operator) || { printf '%s\n' "$output" >&2; fail 'the service-roles operator step failed'; }
   operator_lines=('Core service roles are reconciled.'
-    '[reconcile] applied 53 change(s)'
+    '[reconcile] applied 55 change(s)'
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ERASURE_ROLE granted"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: $CSR_ADMIN_HAND unchanged (held)"
     "[reconcile] service account $CSR_AUDIENCE_ACCOUNT: view-clients granted"
@@ -900,6 +920,9 @@ stage_core_service_roles_granted_by_operator() {
     operator_lines+=("[reconcile] service account $CSR_NEWS_ACCOUNT: $role granted"
       "[reconcile] client role $role of $CSR_NEWS_CLIENT: grant recorded ($CSR_ATTRIBUTE=")
   done
+  for role in "${CSR_PLACE_SKYNOTIFY_ROLES[@]}"; do
+    operator_lines+=("[reconcile] service account $CSR_PLACE_ACCOUNT: $role granted")
+  done
   csr_expect_lines "$output" 'the operator step' "${operator_lines[@]}"
   json_assert "$(csr_forms_client)" "$CSR_FLAGS_OFF and .serviceAccountsEnabled == true and .fullScopeAllowed == true and .publicClient == false" \
     'the operator step did not make forms service account only (or changed another of its settings)'
@@ -940,6 +963,8 @@ stage_core_service_roles_granted_by_operator() {
     || fail "$CSR_SEED_ACCOUNT does not hold exactly $CSR_SEED_ROLE: $(csr_account_roles_of "$CSR_SEED_CLIENT" skynotify)"
   [[ $(csr_account_roles_of "$CSR_PLACE_CLIENT" core) == '["consent:record"]' ]] \
     || fail "$CSR_PLACE_ACCOUNT does not hold exactly consent:record: $(csr_account_roles_of "$CSR_PLACE_CLIENT" core)"
+  [[ $(csr_account_roles_of "$CSR_PLACE_CLIENT" skynotify) == "$CSR_PLACE_SKYNOTIFY_SORTED" ]] \
+    || fail "$CSR_PLACE_ACCOUNT does not hold exactly ${CSR_PLACE_SKYNOTIFY_ROLES[*]}: $(csr_account_roles_of "$CSR_PLACE_CLIENT" skynotify)"
   [[ $(csr_account_roles_of core "$CSR_CLIENT") == "[\"$CSR_FORMS_READ_ROLE\"]" ]] \
     || fail "$CSR_CORE_ACCOUNT does not hold exactly $CSR_FORMS_READ_ROLE of forms: $(csr_account_roles_of core "$CSR_CLIENT")"
   [[ $(csr_marker_of "$CSR_CLIENT" "$CSR_FORMS_READ_ROLE") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\ $CSR_CORE_ACCOUNT$ ]] \
@@ -1073,22 +1098,26 @@ stage_core_service_roles_granted_by_operator() {
     "the core-erasure service token carries a contact consent role" --arg r "$CSR_CONSENT_AUDIENCE_ROLE"
   csr_held_by_service_account_only consent:record core "$CSR_RECORD_ACCOUNTS"
 
-  CURRENT_STAGE='core service roles: the place-service token carries consent:record and nothing else'
+  CURRENT_STAGE='core service roles: the place-service token carries consent:record and its two SkyNotify roles, nothing else'
   # Place's POST /v1/consents: azp and client_id place-service (core's service-account test), aud core,
-  # exactly consent:record; no other client's roles, no realm role (fullScopeAllowed=false).
+  # consent:record. Its login mail (SkyNotify's POST /v1/mail_tasks/single): aud skynotify, skynotify:access
+  # and skynotify:mails:send. No other role of core or SkyNotify, no other client's, no realm role
+  # (fullScopeAllowed=false).
   local place_uuid place_account_id
   csr_service_token "$CSR_PLACE_CLIENT"
   json_assert "$CSR_PAYLOAD" '.azp == $c and .client_id == $c' \
     "the $CSR_PLACE_CLIENT service token does not name $CSR_PLACE_CLIENT in azp and client_id" --arg c "$CSR_PLACE_CLIENT"
   csr_token_has_core_audience || fail "the $CSR_PLACE_CLIENT service token does not carry aud core"
-  json_assert "$CSR_PAYLOAD" '((.resource_access.core.roles // []) | sort) == ["consent:record"] and ((.resource_access // {}) | keys) == ["core"] and ((.realm_access.roles // []) | length == 0)' \
-    "the $CSR_PLACE_CLIENT service token carries more than core/consent:record"
-  # Its service account holds consent:record of core and no other client role.
+  json_assert "$CSR_PAYLOAD" '((.aud // []) | (if type == "array" then . else [.] end) | index("skynotify") != null)' \
+    "the $CSR_PLACE_CLIENT service token does not carry aud skynotify"
+  json_assert "$CSR_PAYLOAD" '((.resource_access.core.roles // []) | sort) == ["consent:record"] and ((.resource_access.skynotify.roles // []) | sort) == $s and ((.resource_access // {}) | keys) == ["core", "skynotify"] and ((.realm_access.roles // []) | length == 0)' \
+    "the $CSR_PLACE_CLIENT service token does not carry exactly core/consent:record and SkyNotify's two roles" --argjson s "$CSR_PLACE_SKYNOTIFY_SORTED"
+  # Its service account holds the same three and no other client role.
   place_uuid=$(lca_client_uuid "$CSR_PLACE_CLIENT")
   place_account_id=$(kcadm get "clients/$place_uuid/service-account-user" -r "$V2_REALM" -c | jq -r .id)
   json_assert "$(kcadm get "users/$place_account_id/role-mappings" -r "$V2_REALM" -c)" \
-    '((.clientMappings // {}) | keys) == ["core"] and ([(.clientMappings.core.mappings // [])[].name] == ["consent:record"])' \
-    "$CSR_PLACE_ACCOUNT holds another client role than core/consent:record"
+    '((.clientMappings // {}) | keys) == ["core", "skynotify"] and ([(.clientMappings.core.mappings // [])[].name] == ["consent:record"]) and (([(.clientMappings.skynotify.mappings // [])[].name] | sort) == $s)' \
+    "$CSR_PLACE_ACCOUNT holds another client role than core/consent:record and SkyNotify's two roles" --argjson s "$CSR_PLACE_SKYNOTIFY_SORTED"
   csr_held_by_service_account_only "$CSR_CONSENT_AUDIENCE_ROLE" core "$CSR_AUDIENCE_ACCOUNT"
 
   CURRENT_STAGE='core service roles: members:read in the SkyMail and SkyNotify service tokens only'
@@ -1231,6 +1260,9 @@ stage_core_service_roles_granted_by_operator() {
   operator_lines+=("[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_CORE_ADMIN_ROLE unchanged (held)")
   for role in "${CSR_SKYNOTIFY_ROLES[@]}"; do
     operator_lines+=("[reconcile] service account $CSR_CORE_ACCOUNT: $role unchanged (held)")
+  done
+  for role in "${CSR_PLACE_SKYNOTIFY_ROLES[@]}"; do
+    operator_lines+=("[reconcile] service account $CSR_PLACE_ACCOUNT: $role unchanged (held)")
   done
   operator_lines+=("[reconcile] service account $CSR_SEED_ACCOUNT: $CSR_SEED_ROLE unchanged (held)"
     "[reconcile] service account $CSR_CORE_ACCOUNT: $CSR_FORMS_READ_ROLE unchanged (held)"

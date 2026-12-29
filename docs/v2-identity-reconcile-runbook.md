@@ -588,8 +588,8 @@ hiçbir şey yazmaz. Entegrasyon testi şunları kanıtlar:
 
 1. Bu mapper'ları taşıyan Keycloak sürümü yayımlanır. `main` tek squash
    commit'le `production`'a alınır, `keycloak-production` ortamındaki Touch ID
-   onay değişkenleri o commit'e bağlanır, release iş akışı imajı yayımlar ve
-   Dokploy'u tetikler. `/health/ready` yeşil olmalıdır. Uzlaştırıcı imajın
+   onay değişkenleri o commit'e bağlanır, release iş akışı imajı yayımlar, yayın
+   betiği digest'le dağıtır. `/health/ready` yeşil olmalıdır. Uzlaştırıcı imajın
    içindedir; imaj değişmeden `reconcile-account-center.sh` eski mapper
    listesini uygular.
 2. Sunucuda uzlaştırıcı, Hesap Merkezi sürüm

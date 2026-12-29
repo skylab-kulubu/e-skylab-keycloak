@@ -132,15 +132,15 @@ def assert_release_boundary(workflow)
   unless publish_job.fetch("permissions", {}).fetch("packages", nil) == "write"
     abort "#{workflow} keycloak-publish must own the package-write permission"
   end
-  # Publishing and the Dokploy deployment run in the keycloak-production environment, whose
-  # branch policy admits only production and v* tags; the hook is read nowhere else.
+  # Publishing runs in the keycloak-production environment, whose branch policy admits only
+  # production and v* tags.
   unless publish_job.fetch("environment", nil) == "keycloak-production"
     abort "#{workflow} keycloak-publish must run in the keycloak-production environment"
   end
+  # The release script deploys the published digest; no job deploys or calls the server.
   jobs.each do |name, job|
-    next if name == "keycloak-publish"
-    if job.to_s.include?("DOKPLOY_DEPLOY_HOOK")
-      abort "#{workflow} #{name} must not read the Dokploy deploy hook"
+    if job.to_s.match?(/dokploy/i)
+      abort "#{workflow} #{name} must not deploy: the release script does, by digest"
     end
   end
   unless Array(publish_job.fetch("needs", nil)).sort == ["keycloak-build", "keycloak-package"]
@@ -224,32 +224,20 @@ def assert_release_boundary(workflow)
   verify_index = publish_steps.index { |step| step.fetch("name", "") == "Verify and load the tested candidate" }
   login_index = publish_steps.index { |step| step.fetch("uses", "").start_with?("docker/login-action@") }
   publish_index = publish_steps.index { |step| step.fetch("name", "") == "Publish the tested image bytes" }
-  webhook_index = publish_steps.index { |step| step.fetch("name", "") == "Trigger the production Dokploy deployment" }
   unless download_index && verify_index && login_index && publish_index &&
       download_index < verify_index && verify_index < login_index && login_index < publish_index
     abort "#{workflow} keycloak-publish must verify the transferred bytes before registry login and publication"
   end
   # production moves last: after the sha- tags (an sha-<7> of other bytes stops the job), the digest
-  # comparison and the attestation, right before the deployment that pulls it.
+  # comparison and the attestation, and nothing follows it.
   attest_index = publish_steps.index { |step| step.fetch("uses", "").start_with?("actions/attest-build-provenance@") }
   production_index = publish_steps.index { |step| step.fetch("name", "") == "Move the production tag to the attested image" }
-  unless attest_index && production_index && webhook_index &&
-      publish_index < attest_index && attest_index < production_index && production_index < webhook_index
-    abort "#{workflow} must publish the tested bytes, attest them, move the production tag and only then trigger Dokploy"
+  unless attest_index && production_index &&
+      publish_index < attest_index && attest_index < production_index && production_index == publish_steps.length - 1
+    abort "#{workflow} must publish the tested bytes, attest them and move the production tag last"
   end
   if [publish_steps[attest_index], publish_steps[production_index]].any? { |step| step["if"] || step["continue-on-error"] }
     abort "#{workflow} must not skip the attestation or the production tag, nor go on when one fails"
-  end
-
-  webhook = publish_steps.fetch(webhook_index)
-  unless webhook["if"] == "github.ref == 'refs/heads/production'" &&
-      webhook.fetch("env", {}).fetch("DOKPLOY_DEPLOY_HOOK", nil) == "${{ secrets.DOKPLOY_DEPLOY_HOOK }}"
-    abort "#{workflow} Dokploy deployment must be production-only and read the DOKPLOY_DEPLOY_HOOK secret (keycloak-production's)"
-  end
-  webhook_command = webhook.fetch("run", "")
-  unless webhook_command.include?('curl') && webhook_command.include?('DOKPLOY_DEPLOY_HOOK') &&
-      webhook_command.include?('response_code')
-    abort "#{workflow} Dokploy deployment must validate the webhook HTTP response"
   end
 
   verification = publish_steps.fetch(verify_index).fetch("run", "")

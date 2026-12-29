@@ -157,7 +157,6 @@ flowchart LR
 ├── password-blacklists/          # realm parola politikasının kara listesi
 ├── config/                       # uzlaştırıcı, operatör betikleri, realm/istemci JSON'ları
 ├── tests/                        # entegrasyon harness'i, sözleşme betikleri, fixture realm
-├── scripts/                      # setup-production-webhook.sh
 ├── docs/                         # ayrıntılı belgeler
 └── .github/workflows/            # ci.yml, full-ci.yml, integration-all.yml, cluster.yml, release.yml, surum.yml, pr.yml, tarama.yml
 ```
@@ -305,8 +304,8 @@ Ayrıntı: [docs/development-and-ci.md](docs/development-and-ci.md).
   ağacını `production`'a tek bir squash commit olarak taşıyan bir PR'dır.
 - `production` push'u: aynı ağacın yeşil tam CI koşusundaki aday imaj bulunur, yayın kapısı
   (ortam değişkenleri + commit'e bağlı fiziksel WebAuthn kanıtı) geçilir, imaj GHCR'a
-  `production` ve `sha-<commit>` etiketleriyle gönderilir, ardından Dokploy'un dağıtım kancası
-  çağrılır. Production Keycloak bir Dokploy uygulamasıdır ve imajı digest ile çalıştırır.
+  `production` ve `sha-<commit>` etiketleriyle gönderilir. Production Keycloak bir Dokploy
+  uygulamasıdır; imajı digest ile çalıştırır ve dağıtımını yayın betiği yapar.
 - Sandbox ayrı bir imaj değildir: aynı Keycloak'taki `e-skylab-sandbox` realm'idir; realm
   ayarları uzlaştırıcı ve operatör betikleriyle realm realm uygulanır.
 - Keycloak sürüm yükseltmesi ve geri dönüş: [docs/keycloak-26.8-upgrade.md](docs/keycloak-26.8-upgrade.md) (26.7.4 → 26.8.3); yedek, geri yükleme provası ve uzlaştırıcı kurulumu: [docs/keycloak-26.7.4-upgrade-runbook.md](docs/keycloak-26.7.4-upgrade-runbook.md).

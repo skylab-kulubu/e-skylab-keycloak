@@ -1,0 +1,15 @@
+# Place'in servis hesabı giriş bağlantısı postasını SkyNotify'dan göndermek için skynotify:access ve skynotify:mails:send alır.
+== tam
+[reconcile] would kcadm update clients/<id> (body)
+[reconcile] client place-service: updated (description)
+[reconcile] would map skynotify/skynotify:access in the role scope of place-service (fullScopeAllowed is false)
+[reconcile] WARNING: skynotify:access is not yet granted to service account service-account-place-service by the operator step (the reconciler identity cannot read or grant service-account roles); run this step alone with an operator session: KEYCLOAK_RECONCILE_ONLY=service-roles (runbook §20)
+[reconcile] would map skynotify/skynotify:mails:send in the role scope of place-service (fullScopeAllowed is false)
+[reconcile] WARNING: skynotify:mails:send is not yet granted to service account service-account-place-service by the operator step (the reconciler identity cannot read or grant service-account roles); run this step alone with an operator session: KEYCLOAK_RECONCILE_ONLY=service-roles (runbook §20)
+== service-roles
+[reconcile] would map skynotify/skynotify:access in the role scope of place-service (fullScopeAllowed is false)
+[reconcile] would grant skynotify:access to service account service-account-place-service
+[reconcile] would record the grant of skynotify:access (skylab.granted-service-accounts=<now> service-account-core,service-account-place-service,service-account-skymail-service)
+[reconcile] would map skynotify/skynotify:mails:send in the role scope of place-service (fullScopeAllowed is false)
+[reconcile] would grant skynotify:mails:send to service account service-account-place-service
+[reconcile] would record the grant of skynotify:mails:send (skylab.granted-service-accounts=<now> service-account-core,service-account-place-service)

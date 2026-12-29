@@ -266,7 +266,8 @@ jobs:
 
   # Re-runs of a failed publish (gh run rerun --failed) run only this job, so it checks again that
   # the release still points at current production and binds the bytes to keycloak-build's outputs.
-  # In the keycloak-production environment (deployments only from the production branch): its secrets, the Dokploy deploy hook among them, reach no job of another branch.
+  # In the keycloak-production environment (deployments only from the production branch). Publishing is
+  # the last step: the release script deploys the published digest, no workflow touches the server.
   keycloak-publish:
     needs: [keycloak-build, keycloak-package]
     runs-on: ubuntu-latest
@@ -439,11 +440,11 @@ jobs:
           push-to-registry: true
           create-storage-record: false
 
-      # Last, just before the deployment that pulls it: a run that stopped above (an sha-<7> that names
-      # other bytes, a digest that differs, no attestation) leaves production on the previous image. The
-      # tag is made in the registry from the attested digest, not pushed again, so it cannot name
-      # anything else. --prefer-index=false copies the single-platform manifest as it is (the default
-      # wraps it in an index with another digest); the dry run proves that before the tag moves.
+      # Last: a run that stopped above (an sha-<7> that names other bytes, a digest that differs, no
+      # attestation) leaves production on the previous image. The tag is made in the registry from the
+      # attested digest, not pushed again, so it cannot name anything else. --prefer-index=false copies
+      # the single-platform manifest as it is (the default wraps it in an index with another digest);
+      # the dry run proves that before the tag moves.
       - name: Move the production tag to the attested image
         env:
           DIGEST: ${{ steps.publish.outputs.digest }}
@@ -461,30 +462,3 @@ jobs:
           production_digest="sha256:$(docker buildx imagetools inspect --raw "$production_image" | sha256sum | cut -d' ' -f1)"
           test "$production_digest" = "$DIGEST"
           echo "\`production\` now names \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Trigger the production Dokploy deployment
-        if: github.ref == 'refs/heads/production'
-        env:
-          DOKPLOY_DEPLOY_HOOK: ${{ secrets.DOKPLOY_DEPLOY_HOOK }}
-        run: |
-          if [[ -z "$DOKPLOY_DEPLOY_HOOK" ]]; then
-            echo "DOKPLOY_DEPLOY_HOOK is required for production deployment." >&2
-            exit 1
-          fi
-
-          response_file=$(mktemp)
-          trap 'rm -f "$response_file"' EXIT
-          response_code=$(
-            curl --silent --show-error \
-              --output "$response_file" \
-              --write-out '%{http_code}' \
-              --user-agent 'DokployDeployHook/1.0' \
-              --request POST \
-              "$DOKPLOY_DEPLOY_HOOK"
-          )
-
-          echo "Dokploy hook HTTP $response_code"
-          if [[ ! "$response_code" =~ ^2[0-9][0-9]$ ]]; then
-            echo "Dokploy did not accept the production deployment request." >&2
-            exit 1
-          fi

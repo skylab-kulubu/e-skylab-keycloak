@@ -140,10 +140,9 @@ koşturulan eski bir yayın `:production`'ı ezemez. Yayınlar tek tek koşar
 (`concurrency: keycloak-release`, koşan iptal edilmez). Hotfix'te (ağaç `main`'de test
 edilmedi) `production` push'unun kendi `ci.yml` koşusu tam koşar; yeşil olunca yayın yeniden
 koşturulur (`gh run rerun <run> --failed`).
-`keycloak-package` ve `keycloak-publish` (GHCR'a itme ve Dokploy kancası) `keycloak-production`
+`keycloak-package` ve `keycloak-publish` (GHCR'a itme) `keycloak-production`
 ortamında koşar; ortamın dağıtım politikası `production` dalını (ve eskiden kalma `v*`
-etiketlerini) kabul eder; `release.yml` artık yalnız `production` push'unda koşar. Dokploy kancası (`DOKPLOY_DEPLOY_HOOK`) bu ortamın sırrı olacak şekilde taşınır
-(`ops` sihirbazı; taşınana kadar ortam işi depo sırrını okur). `tests/check-fresh-runner.sh`
+etiketlerini) kabul eder; `release.yml` artık yalnız `production` push'unda koşar. `tests/check-fresh-runner.sh`
 bunu ve iş akışı düzenini (izinler açık yazılı, yalnız `keycloak-publish` ve `surum.yml`'nin `etiket` işi paket yazar, yalnız
 `keycloak-publish` sır okur, ortak iş akışı yalnız e-skylab'dan tam SHA'yla,
 `pull_request_target` yok) dürüst gerilemelere karşı denetler; güvenlik sınırı değildir: bir

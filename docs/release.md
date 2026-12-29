@@ -21,19 +21,8 @@ koyar ([ayrıntı](development-and-ci.md)). Yalnız ona bağlı yayın işi
 `main` adlı imaj etiketi yayınlanmaz. (GHCR'de görünen `main`, `latest` ve `26.7.4`
 etiketleri 2026-09-20'deki eski bir yayından kalmadır; güncel imaj `production`'dır.)
 
-`production` imajı başarıyla yayımlandıktan sonra iş akışı
-`DOKPLOY_DEPLOY_HOOK` GitHub secret'ını çağırır. Secret eksikse veya Dokploy
-2xx dışında yanıt verirse yayın işi bunu sessizce geçmez. Webhook adresini
-sohbete ya da diske yazmadan kurmak veya döndürmek için:
-
-```bash
-./scripts/setup-production-webhook.sh
-```
-
-Sihirbaz adresi yalnız terminalde gizli olarak alır, hedefi onaylatır ve
-`skylab-kulubu/e-skylab-keycloak` deposunun GitHub Actions secret'ına kaydeder.
-Webhook'u kurulum sırasında çağırmaz; ilk çağrı sonraki `production` yayınında
-yapılır.
+Production dağıtımını yayın betiği, iş akışının yayımladığı digest'le yapar; iş akışı dağıtım
+yapmaz.
 
 Küçük sürüm yükseltmesinde (26.8 → 26.9) ve önbellek seçeneği değişince eski Keycloak önce durur;
 kural ve tablo: [cluster-and-health.md](cluster-and-health.md#hangi-değişiklikte-önce-durdurulur).

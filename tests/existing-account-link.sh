@@ -854,6 +854,19 @@ release_key
 follow "$JAR" "$(sed -E 's/session_code=[^&]*&//' <<<"$answer")"
 [[ $LANDED == app ]] || fail "a reload did not open the account ($(page_summary))"
 [[ $(links "$(user_by_username "$MOCK_USERNAME" | jq -r .id)") == 1 ]] || fail 'the account opened by the reload has no link'
+# The second request of a first login does not wait at all; a reload of it writes the link.
+mock_person busy-second@std.yildiz.edu.tr 'Fizik'
+ytu_login busy-second "$MOCK_USERNAME"
+walk "$(form_action '')" --data-urlencode sky-existing-account-action=new-account
+paused_before_the_link busy-second
+hold_key "$(subject_key "$MOCK_ID")"
+request "$FIRST_JAR" "$SECOND_REQUEST"
+is_busy_page || fail "a second request whose Microsoft account is held did not ask to try again (HTTP $STATUS)"
+first=$(user_by_username "$MOCK_USERNAME" | jq -r .id)
+[[ $(links "$first") == 0 ]] || fail 'a link was written without the lock'
+release_key
+follow "$FIRST_JAR" "$SECOND_REQUEST"
+[[ $LANDED == app && $(links "$first") == 1 ]] || fail "a reload did not write the link ($(page_summary))"
 # The login events name the refusal only by its key, never the address or the Microsoft account.
 kcadm get events -r "$REALM" -q "user=$busy" -q max=100 | jq -e --arg address busy-a6@std.yildiz.edu.tr --arg subject "$busy_subject" '
   map(select(.error != null)) | length > 0

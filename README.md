@@ -34,7 +34,7 @@ docker pull ghcr.io/skylab-kulubu/e-skylab-keycloak:production
 | --- | --- |
 | `production` | Canlıda çalışan imaj; `production` dalının her yayınında güncellenir |
 | `sha-<commit>` | `production` dalının tek bir commit'inin değişmez imajı |
-| `vX.Y.Z`, `vX.Y`, `vX`, `latest` | GitHub Release yayımlanınca var olan imaja eklenir; deponun kendi sürümüdür, Keycloak'ınki değil |
+| `vX.Y.Z`, `vX.Y`, `vX`, `latest` | GitHub Release yayımlanınca var olan imaja eklenir (`vX.Y`, `vX` ve `latest` yalnız kendi dizisinin en yeni kararlı sürümüne); deponun kendi sürümüdür, Keycloak'ınki değil |
 
 Bilgisayarında denemek için [`examples/docker-compose.yml`](examples/docker-compose.yml)
 imajı kendi PostgreSQL ve RabbitMQ'suyla ve entegrasyon testlerinin örnek realm'iyle
@@ -220,7 +220,7 @@ CloudEvents 1.0 ikili kipinde yayımlar. Exchange production'da `keycloak.events
 | `KK.EVENT.CLIENT.{realm}.SUCCESS.{clientId}.{eventType}` | `REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROFILE`, `DELETE_ACCOUNT`, `UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL`, `FEDERATED_IDENTITY_LINK`, `REMOVE_FEDERATED_IDENTITY` |
 | `KK.EVENT.ADMIN.{realm}.SUCCESS.USER.{operation}` | Admin API'siyle kullanıcı `CREATE`, `UPDATE`, `DELETE` |
 | `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP.DELETE` | Grup silme |
-| `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP_MEMBERSHIP.{operation}` | Gruba ekleme `CREATE`, gruptan çıkarma `DELETE`; `KK_TO_RMQ_ADMIN_RESOURCES` ayarıyla açılır |
+| `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP_MEMBERSHIP.{operation}` | Gruba ekleme `CREATE`, gruptan çıkarma `DELETE`; `KK_TO_RMQ_ADMIN_RESOURCES` yoksa yayımlanır, ayar listeyi daraltır |
 
 Tüketici core'dur. Sözleşme [`rabbitmq-provider/asyncapi.json`](rabbitmq-provider/asyncapi.json)
 (AsyncAPI 3.0.0); gövde, başlıklar, metrikler ve ayarlar:

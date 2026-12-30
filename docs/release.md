@@ -8,7 +8,8 @@ dalından çıkar. `production` dalına gönderilen her commit tam doğrulamadan
 
 Yayın iş akışı (`release.yml`) yalnız `production` dalında koşar; git etiketiyle koşmaz.
 `vX.Y.Z` adlı bir GitHub Release yayımlanınca `surum.yml` o commit'in var olan imajına
-`vX.Y.Z`, `vX.Y`, `vX` ve `latest` etiketlerini ekler; yeniden derlemez. Bu sürüm deponun
+`vX.Y.Z` etiketini ekler; `vX.Y`, `vX` ve `latest` yalnız kendi
+dizisinin en yeni kararlı sürümüne eklenir. Yeniden derlemez. Bu sürüm deponun
 kendi sürümüdür, Keycloak'ınki değildir. Kesin geri dönüş noktası bu etiketler ve
 `sha-<commit>`'tir.
 

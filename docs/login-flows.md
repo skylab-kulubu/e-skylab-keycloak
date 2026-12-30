@@ -26,10 +26,13 @@ bağlamayı engellemez; adresi yalnız yazmış biri gerçek sahibini durduramaz
 
 - **Yarış.** Veritabanında bir özniteliğin ya da Microsoft hesap kimliğinin tekliği yoktur.
   `YtuLinkGuard` denetimi hiçbir şey yazılmadan, realm satırı kilitliyken (`EmailAddressOwnership`) ve
-  önbelleksiz sorguyla yapar; kilit bağlantı commit olana dek tutulur. Adresi kanıtlı yapan öbür yollar
+  önbelleksiz sorguyla yapar; kilit bağlantı commit olana dek tutulur. Adresi yazan öbür yollar
   (ilk YTÜ girişinde açılan hesap, `sky-account`'un e-posta uçları) aynı kilidi alır. İki hesap aynı anda
   aynı adresi bağlarsa ikincisi bekler, birincinin satırını görür ve reddedilir. Kilit beş saniyede
   alınamazsa bağlama yapılmaz. Admin REST ve toplu içe aktarma bu kilidi almaz.
+- **Kapanmayan yol.** Öbür hesaptaki doğrulanmamış birincil, bağlamadan sonra giriş koduyla ya da
+  Keycloak'ın doğrulama postasıyla doğrulanabilir; o adım kilidi almaz. Bunu yalnız o posta kutusunun
+  sahibi yapabilir. Adres o zaman iki hesapta da kanıtlı olur ve girişte kimseyi göstermez.
 - **Kime söylenir.** Ret yalnız o adresle YTÜ'de az önce giriş yapmış kişiye görünür; öbür hesabın
   kim olduğunu söylemez.
 - **Cevap.** `SkyIdpLinkAction` uygulamaya `kc_action_status=school_email_in_use` ile döner. Bu değeri

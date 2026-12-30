@@ -19,10 +19,14 @@ import org.keycloak.sessions.AuthenticationSessionModel;
  * of its own address.
  *
  * <p>The question is asked before Keycloak writes anything and answered under the ownership lock
- * ({@link EmailAddressOwnership}), which stays held until the link commits: nobody can prove the
- * address in between, and of two simultaneous links of one address the second is refused. Only the
- * person who has just signed in at YTÜ as the owner of that address gets this far, so the refusal
- * tells them about their own address and cannot be used to try addresses out.
+ * ({@link EmailAddressOwnership}), which stays held until the link commits: of two simultaneous
+ * links of one address the second is refused. Only the person who has just signed in at YTÜ as the
+ * owner of that address gets this far, so the refusal tells them about their own address and cannot
+ * be used to try addresses out.
+ *
+ * <p>Not covered: an unverified Primary e-mail does not refuse the link, and the sign-in code or
+ * Keycloak's verification mail can still verify it on that account later, without this lock. Only
+ * the owner of the mailbox can do that; the address then names nobody, as before.
  *
  * <p>Untouched: every ordinary YTÜ login, the first login (its own steps decide), and an account that
  * already has a YTÜ link. Accounts that shared an address before this check keep working as they did.

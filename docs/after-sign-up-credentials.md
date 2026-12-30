@@ -134,19 +134,5 @@ için iki ürün okuması `attributes(*)` yapıldı; realm haritası bütünüyl
 ON/KEEP idempotency, unrelated attribute korunumu, native action sırası, eski parola dalı ve kapalı
 yarım-swap onarımı/duplicate refusal geçti.
 
-Tarayıcı paketi CI'daki `after-sign-up-native` işinde **geçiyor** (tam koşular 2026-12-04'ten beri yeşil). Bu paragraf ve sonraki ikisi oraya varana kadarki turların kaydıdır. İlk yerel turlardaki locale ve mevcut StaySignedIn sorusunu
-tamamlamayan callback yardımcısı test kusurları düzeltildi; bu eski 0 başarılı / 1 başarısız / 1 kesilmiş /
-7 çalışmamış turlar korunur. Exact `8b900922` CI turu 9 senaryoda **4 başarılı / 5 başarısız** verdi:
-generic kayıt/ertele/atla/özgün PKCE dönüşü, native parola politikası ve sonraki giriş, sanal resident
-passkey ve çift seçim/tekrar koruması geçti. YTÜ success/cancel/conflict senaryolarında `finally`
-cleanup hatası ilk hatayı örttüğünden asıl neden henüz bilinmiyor. Expire/wrong-tab testleri callback
-pathname beklentisinde durdu; o koşuda error/state/code/token ve sonraki DB durumu ölçülmedi.
-
-Yeni yalnız-test adayı ilk body hatasını korur; yalnız cleanup başarısızsa test yine başarısızdır ve
-bütün cleanup'lar denenir. Hata tanısı URL, input değeri, tam HTML veya protocol/session değeri yerine
-sentetik sayfanın heading ve görünen control kimliklerini yazar. Süre/tab testleri yukarıdaki OIDC hata
-terminalini, credential/link değişmediğini ve tab cleanup'ını ölçer; user-action sayıları ve counter
-blocked durumu yalnız ayrı gözlemdir. Hafif kaynak probları bu test yardımcısını doğrular; **yeni gerçek
-koşu yapılmadı**, mevcut 4/5 sonucu değişmedi. Final exact-head CI ve bağımsız son inceleme açıktır.
-Hazır/yayın GO iddiası yoktur. Fiziksel Touch ID bu otomasyonla doğrulanmaz; sanal resident
+Tarayıcı paketi CI'daki `after-sign-up-native` işinde **geçiyor** (tam koşular 2026-12-04'ten beri yeşil). Fiziksel Touch ID bu otomasyonla doğrulanmaz; sanal resident
 authenticator kanıtı ayrı cihaz uyumluluğu sınırıdır, yeni bir insan onayı sorusu değildir.

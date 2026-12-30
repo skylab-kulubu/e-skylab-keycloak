@@ -117,5 +117,4 @@ callback/probe sınıfları üretim JAR'ına girmez.
 
 CI'daki `email-code-and-account-link` işinin ayrı adımları, yeni 1.26 JAR'ıyla hem 70 temel assertion'ı hem
 LINK paketini tekrar çalıştırır; eski tam login/B12 regresyonlarının kontrolleri korunur. Yerel
-baseline ve 1.26 LINK kanıtları ayrı tutulur. Bu yeni CI işi, optimize imaj derlemesi ve bağımsız
-inceleme yeşil olmadan yayın kapısı tamamlanmış sayılmaz. Bu değişiklik henüz canlıya yayımlanmadı.
+baseline ve 1.26 LINK kanıtları ayrı tutulur.

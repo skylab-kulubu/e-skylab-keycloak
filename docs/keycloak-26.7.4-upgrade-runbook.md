@@ -1,8 +1,9 @@
 # Keycloak 26.7.4 upgrade and Account Center cutover
 
-This runbook is mandatory. Do not point the new image or reconciler at
-production until the backup, production-clone rehearsal and rollback rehearsal
-below have recorded evidence and an owner.
+Record of the completed move to 26.7.4; the current upgrade guide is
+[keycloak-26.8-upgrade.md](keycloak-26.8-upgrade.md). Other documents still
+point here for the backup, the restore and rollback rehearsals and the
+one-time reconciler bootstrap.
 
 ## Known gates
 
@@ -190,9 +191,8 @@ administrator to Keycloak or the config job.
 
 The release workflow builds one candidate and tests that local image. A push
 to the `production` branch publishes those exact bytes under `production` and
-the immutable `sha-<commit>` alias. A `vX.Y.Z` tag is accepted only when it
-points at the current `production` commit and matches the Keycloak version in
-the Dockerfile; it additionally publishes `X.Y.Z` and `latest`. The `main`
+the immutable `sha-<commit>` alias; version tags are described in
+[release.md](release.md). The `main`
 branch and image alias cannot advance production. Every publication passes the
 physical WebAuthn gate, and the workflow records the registry manifest digest
 in its summary. The repository is hardcoded in Compose as

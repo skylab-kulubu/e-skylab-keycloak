@@ -1,11 +1,14 @@
 package com.skylab.authenticator;
 
 import com.skylab.account.PersonalEmailOffer;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.authenticators.broker.AbstractIdpAuthenticator;
 import org.keycloak.authentication.authenticators.broker.util.SerializedBrokeredIdentityContext;
+import org.keycloak.connections.jpa.JpaConnectionProvider;
 import org.keycloak.models.AuthenticationExecutionModel;
 import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.IdentityProviderStorageProvider;
@@ -16,6 +19,7 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.RequiredActionProviderModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserProvider;
+import org.keycloak.models.jpa.entities.RealmEntity;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
 import java.util.HashMap;
@@ -32,6 +36,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -58,6 +63,7 @@ class SkyYtuFirstLoginTest {
     private final Map<String, String> notes = new HashMap<>();
     /** Lowercased address to the attribute that holds it, as Keycloak's exact search sees it. */
     private final Map<String, String> attributeHolders = new HashMap<>();
+    private final EntityManager database = mock(EntityManager.class);
     private final SkyYtuFirstLogin step = new SkyYtuFirstLogin();
 
     @BeforeEach
@@ -72,6 +78,12 @@ class SkyYtuFirstLoginTest {
         when(providers.getByAlias("OBS")).thenReturn(obs);
         when(authSession.getRealm()).thenReturn(realm);
         when(realm.isLoginWithEmailAllowed()).thenReturn(true);
+        when(realm.getId()).thenReturn("realm-id");
+        JpaConnectionProvider jpa = mock(JpaConnectionProvider.class);
+        when(session.getProvider(JpaConnectionProvider.class)).thenReturn(jpa);
+        when(jpa.getEntityManager()).thenReturn(database);
+        when(database.find(eq(RealmEntity.class), eq("realm-id"), eq(LockModeType.PESSIMISTIC_WRITE), anyMap()))
+                .thenReturn(new RealmEntity());
         when(authSession.getAuthNote(anyString())).thenAnswer(call -> notes.get(call.<String>getArgument(0)));
         doAnswer(call -> notes.put(call.getArgument(0), call.getArgument(1)))
                 .when(authSession).setAuthNote(anyString(), anyString());
@@ -119,6 +131,25 @@ class SkyYtuFirstLoginTest {
         assertEquals("  Yeni.Ogrenci@STD.Yildiz.edu.tr ", stored().getFirstAttribute("schoolEmail"));
         assertEquals("Bilgisayar Mühendisliği", stored().getFirstAttribute("department"));
         assertNull(notes.get(ENFORCE));
+    }
+
+    @Test
+    void theAddressIsLockedBeforeItIsLookedUp() {
+        brokered(null, "yeni.ogrenci@std.yildiz.edu.tr");
+
+        run();
+
+        var order = inOrder(database, users);
+        order.verify(database).find(eq(RealmEntity.class), eq("realm-id"), eq(LockModeType.PESSIMISTIC_WRITE), anyMap());
+        order.verify(users).getUserByEmail(realm, "yeni.ogrenci@std.yildiz.edu.tr");
+    }
+
+    @Test
+    void aLoginThatOpensNoAccountWithTheAddressTakesNoLock() {
+        brokered("already@example.org", "yeni.ogrenci@std.yildiz.edu.tr");
+        run();
+
+        verify(database, never()).find(eq(RealmEntity.class), any(), any(LockModeType.class), anyMap());
     }
 
     private UserModel holderWithEmail(boolean verified) {

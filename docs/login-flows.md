@@ -9,11 +9,36 @@ hesabın okul e-postasını ya da kodla kanıtlanmış kişisel e-postayı alır
 `sky-username-password-form` (`com.skylab.authenticator.SkyUsernamePasswordFormFactory`) yapar:
 Keycloak'ın `UsernamePasswordForm`'u, yalnız araması değişmiş; parola denetimi, brute force,
 devre dışı hesap, hata mesajları ve passkey yolu Keycloak'ındır. İki kişiyi gösteren ya da
-kanıtlanmamış bir adres, yanlış parolayla aynı cevabı alır. Uzlaştırıcı onu realm tarayıcı
+kanıtlanmamış bir adres, yanlış parolayla aynı cevabı alır. YTÜ bağlantılı okul adresi, başkasının
+doğrulanmamış birincil e-postasıyla aynıysa YTÜ bağlantılı kişiyi gösterir. Uzlaştırıcı onu realm tarayıcı
 akışı `browser plus passkey`'de `auth-username-password-form`'un yerine, aynı alt akışa ve
 aynı önceliğe koyar; `KEYCLOAK_PASSWORD_FORM=auth-username-password-form` geri alır. Ayrıntı ve
 geri dönüş sırası:
 [`docs/v2-identity-reconcile-runbook.md`](v2-identity-reconcile-runbook.md) §15.
+
+## YTÜ hesabını bağlarken okul adresi başka hesaptaysa
+
+Bir adres iki hesapta kanıtlıysa girişte kimseyi göstermez. Hesap Merkezi'nden ("YTÜ hesabını
+bağla", `kc_action=idp_link`) yapılan bağlama bu yüzden, bağlanacak okul adresi başka bir hesapta
+kanıtlıysa reddedilir: o hesabın doğrulanmış birincili, YTÜ bağlantılı okul e-postası, damgalı kişisel
+e-postası ya da kullanıcı adıysa, ya da aynı Microsoft hesabı ona bağlıysa. Doğrulanmamış bir birincil
+bağlamayı engellemez; adresi yalnız yazmış biri gerçek sahibini durduramaz.
+
+- **Yarış.** Veritabanında bir özniteliğin ya da Microsoft hesap kimliğinin tekliği yoktur.
+  `YtuLinkGuard` denetimi hiçbir şey yazılmadan, realm satırı kilitliyken (`EmailAddressOwnership`) ve
+  önbelleksiz sorguyla yapar; kilit bağlantı commit olana dek tutulur. Adresi kanıtlı yapan öbür yollar
+  (ilk YTÜ girişinde açılan hesap, `sky-account`'un e-posta uçları) aynı kilidi alır. İki hesap aynı anda
+  aynı adresi bağlarsa ikincisi bekler, birincinin satırını görür ve reddedilir. Kilit beş saniyede
+  alınamazsa bağlama yapılmaz. Admin REST ve toplu içe aktarma bu kilidi almaz.
+- **Kime söylenir.** Ret yalnız o adresle YTÜ'de az önce giriş yapmış kişiye görünür; öbür hesabın
+  kim olduğunu söylemez.
+- **Cevap.** `SkyIdpLinkAction` uygulamaya `kc_action_status=school_email_in_use` ile döner. Bu değeri
+  bilmeyen uygulama onu başarısız bağlama sayar. Kayıt sonundaki YTÜ adımında dönülecek uygulama sayfası
+  yoktur; orada Keycloak'ın hata sayfası aynı metni gösterir.
+- **Onay sayfası** hangi SKY LAB hesabına bağlandığını ad ve e-postayla gösterir.
+- **Dokunulmayanlar.** Bağlı hesabın YTÜ girişi ve önceden aynı adresi paylaşan hesaplar olduğu gibi
+  çalışır. İlk YTÜ girişinde "Yeni hesap aç" cevabı beklerken aynı YTÜ hesabı başka yerde bağlandıysa
+  ikinci hesap açılmaz, aynı metin gösterilir.
 
 ## Parola sıfırlama ve OTP doğrulaması
 

@@ -104,6 +104,15 @@ below have recorded evidence and an owner.
     `KC-SERVICES0047: microsoft (com.skylab.broker.SkyMicrosoftIdentityProviderFactory)`).
   `tests/microsoft-reauthentication.sh` (dev mode) and the `login` integration
   group (the built image) fail if the forwarding disappears or doubles.
+- The SPI also replaces Keycloak's `idp_link` required action under the same ID
+  (`com.skylab.passkey.SkyIdpLinkAction` extends `IdpLinkAction`) and wraps the
+  Microsoft provider's `AuthenticationCallback`. On every upgrade, diff
+  `IdpLinkAction` and `IdentityBrokerService` (`authenticated`,
+  `redirectToErrorWhenLinkingFailed`, the auth notes `idp_link_status` and
+  `idp_link_error`, `LINKING_IDENTITY_PROVIDER`) and
+  `AuthenticationManager.setKcActionStatus`; a new method of the callback
+  interface must be delegated. `tests/existing-account-link.sh` fails if a
+  refused link is written or its status is lost.
 
 ## 1. Capture and verify a backup
 

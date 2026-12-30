@@ -168,6 +168,42 @@ class SkyUsernamePasswordFormTest {
         assertEquals(1, fixture.refusals);
     }
 
+    // The School e-mail is this person's username too, and somebody else's unverified Primary e-mail:
+    // Keycloak's own lookup finds that other person, so the password is checked on this one directly.
+    @Test
+    void aSchoolEmailThatIsAlsoTheUsernameIsCheckedOnThePersonItself() {
+        UserModel owner = user("ada@std.yildiz.edu.tr");
+        Fixture fixture = new Fixture(new LoginIdentifiers.Person(owner, false));
+        fixture.usernameFindsTheSamePerson = false;
+
+        assertTrue(fixture.validate(form("Ada@STD.yildiz.edu.tr", "secret")));
+
+        assertEquals(List.of(owner), fixture.directChecks);
+        assertTrue(fixture.stockCalls.isEmpty());
+        assertEquals(0, fixture.refusals);
+        verify(fixture.context).setUser(owner);
+        verify(fixture.authSession).setAuthNote(ATTEMPTED, "Ada@STD.yildiz.edu.tr");
+    }
+
+    @Test
+    void aWrongPasswordIsCountedForThePersonEvenWhenKeycloakFindsSomebodyElseByTheAddress() {
+        UserModel owner = user("ada@std.yildiz.edu.tr");
+        UserModel unproven = user("other");
+        for (boolean direct : new boolean[]{true, false}) {
+            Fixture fixture = new Fixture(new LoginIdentifiers.Person(owner, false));
+            fixture.usernameFindsTheSamePerson = !direct;
+            fixture.stockResult = false;
+            when(fixture.users.getUserByEmail(fixture.realm, "ada@std.yildiz.edu.tr")).thenReturn(unproven);
+            when(fixture.context.getStatus()).thenReturn(FlowStatus.FAILURE_CHALLENGE);
+            when(fixture.context.getError()).thenReturn(AuthenticationFlowError.INVALID_CREDENTIALS);
+
+            assertFalse(fixture.validate(form("ada@std.yildiz.edu.tr", "wrong")));
+
+            assertEquals(1, fixture.failuresRecorded);
+            verify(fixture.context, never()).setUser(any());
+        }
+    }
+
     @Test
     void aUserSetBeforeTheFormIsNeverLookedUp() {
         Fixture fixture = new Fixture(new LoginIdentifiers.Ambiguous());
@@ -258,7 +294,9 @@ class SkyUsernamePasswordFormTest {
         final EventBuilder event = mock(EventBuilder.class);
         final KeycloakSession session = mock(KeycloakSession.class);
         final RealmModel realm = mock(RealmModel.class);
+        final UserProvider users = mock(UserProvider.class);
         final List<MultivaluedMap<String, String>> stockCalls = new ArrayList<>();
+        final List<UserModel> directChecks = new ArrayList<>();
         boolean stockResult = true;
         boolean usernameFindsTheSamePerson = true;
         int refusals;
@@ -267,7 +305,6 @@ class SkyUsernamePasswordFormTest {
         private final SkyUsernamePasswordForm form;
 
         Fixture(LoginIdentifiers.Match match) {
-            UserProvider users = mock(UserProvider.class);
             when(context.getAuthenticationSession()).thenReturn(authSession);
             when(context.getEvent()).thenReturn(event);
             when(context.getSession()).thenReturn(session);
@@ -285,6 +322,13 @@ class SkyUsernamePasswordFormTest {
                 @Override
                 boolean keycloakForm(AuthenticationFlowContext ignored, MultivaluedMap<String, String> formData) {
                     stockCalls.add(formData);
+                    return stockResult;
+                }
+
+                @Override
+                boolean passwordAndAccountAreGood(AuthenticationFlowContext ignored, UserModel user,
+                                                  MultivaluedMap<String, String> formData) {
+                    directChecks.add(user);
                     return stockResult;
                 }
 

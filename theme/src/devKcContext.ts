@@ -309,7 +309,12 @@ const { getKcContextMock } = createGetKcContextMock({
       idpAlias: microsoftProvider.alias,
       brokerContext: { username: previewUser.email }
     },
-    "link-idp-action.ftl": { idpDisplayName: "YTÜ Microsoft", isAppInitiatedAction: true },
+    "link-idp-action.ftl": {
+      idpDisplayName: "YTÜ Microsoft",
+      isAppInitiatedAction: true,
+      skyLinkAccountName: `${previewUser.firstName} ${previewUser.lastName}`,
+      skyLinkAccountAddress: "ayse.yilmaz@example.com"
+    },
     "passkey-offer.ftl": {},
     "sky-email-code-sign-up.ftl": {
       isAppInitiatedAction: false

@@ -2,3 +2,4 @@ com.skylab.account.PersonalEmailOffer
 com.skylab.authenticator.SkyStaySignedIn
 com.skylab.passkey.SignUpCredentialsRequiredAction
 com.skylab.account.ClubPrimaryChange
+com.skylab.passkey.SkyIdpLinkAction

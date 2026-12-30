@@ -89,6 +89,9 @@ transaction advisory **try**-lock ve güncel owner sorgusuna katılır. Kilit do
 beklemek yerine rollback edip yeniden deneme gerekir. Böylece native insertin
 aldığı FK kilidinden sonra başka callback'i bekleyen bir kilit döngüsü kurulmaz.
 Özellik kapalıyken bu ek ortak guard çalışmaz. A6'ya B12 code/proof şartı eklenmez.
+A6 bu guard'dan önce, özellikten bağımsız olarak okul adresini de denetler ve aynı Microsoft
+hesabı ya da adres başka hesapta kanıtlıysa kişiye söyleyerek reddeder:
+[YTÜ hesabını bağlarken](login-flows.md#ytü-hesabını-bağlarken-okul-adresi-başka-hesaptaysa).
 
 ## Doğrulama
 

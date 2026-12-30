@@ -589,6 +589,107 @@ follow "$JAR" "$(form_action kc-form-login)" --data-urlencode "username=$MOCK_US
 kcadm get "users/$a6" -r "$REALM" | jq -e '.email=="a6.b12@example.invalid"' >/dev/null || fail 'A6 primary changed'
 printf '  feature-on A6 native link passed\n'
 
+# a6_to_tenant LABEL USERNAME: a fresh browser signs in as the person, asks for the YTÜ link and stops
+# at the tenant's sign-in page. a6_at_tenant: the last step, as MOCK_USERNAME; back at the application.
+a6_to_tenant() {
+  JAR="$STATE_DIR/$1.cookies"
+  rm -f "$JAR"
+  follow "$JAR" "$(auth_url '&kc_action=idp_link:OBS')"
+  follow "$JAR" "$(form_action kc-form-login)" --data-urlencode "username=$2" --data-urlencode "password=$LOCAL_PASSWORD" --data-urlencode credentialId=
+  [[ $LANDED == page && $BODY == *'name="continue"'* ]] || fail "$1: the link was not asked for ($(page_summary))"
+  follow "$JAR" "$(form_action '')" --data-urlencode continue=
+}
+a6_at_tenant() {
+  follow "$JAR" "$(form_action kc-form-login)" --data-urlencode "username=$MOCK_USERNAME" --data-urlencode "password=$MOCK_PASSWORD" --data-urlencode credentialId=
+  [[ $LANDED == app && $LOCATION == *'kc_action=idp_link'* ]] || fail "the link did not come back to the application ($(page_summary))"
+}
+a6_status() { grep -Eo 'kc_action_status=[a-z_]+' <<<"$LOCATION" | cut -d= -f2; }
+# a6_refused USER_ID WHAT: the application got the refusal and nothing of the link was written.
+a6_refused() {
+  [[ $(a6_status) == school_email_in_use ]] || fail "$2: the link was not refused ($(a6_status))"
+  [[ $(links "$1") == 0 ]] || fail "$2: a refused link was written"
+  kcadm get "users/$1" -r "$REALM" | jq -e '(.attributes.schoolEmail // []) == [] and (.attributes.university // []) == []' >/dev/null \
+    || fail "$2: a refused link left YTÜ attributes behind"
+}
+
+stage 'A6 refuses a school address that is proven on another account'
+older=$(local_person a6-older taken-primary@std.yildiz.edu.tr)
+local_person a6-older-personal a6.older.personal@example.invalid personalEmail=taken-personal@std.yildiz.edu.tr \
+  personalEmailVerifiedAt=2026-10-01T00:00:00Z >/dev/null
+newer=$(local_person a6-newer a6.newer@example.invalid)
+for held in primary personal; do
+  mock_person "Taken-$held@std.yildiz.edu.tr" 'Fizik'
+  a6_to_tenant "a6-taken-$held" a6-newer
+  a6_at_tenant
+  a6_refused "$newer" "the address of another account ($held)"
+done
+[[ $(links "$older") == 0 ]] || fail 'the refusal linked the account that holds the address'
+# The YTÜ account that b12-a6 has already linked.
+MOCK_USERNAME=link-a6@std.yildiz.edu.tr
+a6_to_tenant a6-taken-link a6-newer
+a6_at_tenant
+a6_refused "$newer" 'a YTÜ account linked to another account'
+[[ $(links "$a6") == 1 ]] || fail 'the refusal touched the linked account'
+printf '  A6: another account with the address as Primary, as Personal, or with the YTÜ link refuses it, nothing written passed\n'
+
+stage 'A6 is not blocked by an address nobody proved, and accounts that already share one keep working'
+squatter=$(local_person a6-squatter unproven-a6@std.yildiz.edu.tr)
+kcadm update "users/$squatter" -r "$REALM" -s emailVerified=false >/dev/null
+mock_person unproven-a6@std.yildiz.edu.tr 'Fizik'
+a6_to_tenant a6-unproven a6-newer
+a6_at_tenant
+[[ $(a6_status) == success && $(links "$newer") == 1 ]] || fail "an unverified address of somebody else blocked the link ($(a6_status))"
+local_person a6-shared-older shared-a6@std.yildiz.edu.tr >/dev/null
+mock_person shared-a6@std.yildiz.edu.tr 'Fizik'
+shared=$(local_person a6-shared-linked a6.shared.linked@example.invalid schoolEmail=shared-a6@std.yildiz.edu.tr)
+kcadm create "users/$shared/federated-identity/OBS" -r "$REALM" \
+  -b "{\"identityProvider\":\"OBS\",\"userId\":\"$MOCK_ID\",\"userName\":\"$MOCK_USERNAME\"}" >/dev/null
+ytu_login a6-shared "$MOCK_USERNAME"
+[[ $LANDED == app && $(links "$shared") == 1 ]] || fail "an account that already shared its address could not sign in ($(page_summary))"
+printf '  A6: an unverified address does not block the link; an existing shared address still signs in passed\n'
+
+stage 'two simultaneous A6 links of one YTÜ account: one is linked, the other refused'
+for round in 1 2; do
+  mock_person "race-$round-a6@std.yildiz.edu.tr" 'Fizik'
+  racers=()
+  runs=()
+  for side in left right; do
+    racers+=("$(local_person "a6-race-$round-$side" "a6.race.$round.$side@example.invalid")")
+    a6_to_tenant "a6-race-$round-$side" "a6-race-$round-$side"
+    (
+      STATE_DIR="$STATE_DIR/a6-race-$round-$side"
+      mkdir -p "$STATE_DIR"
+      # Both browsers are at the tenant's page before either posts.
+      for _ in $(seq 1 300); do [[ -e $STATE_DIR/../a6-race-$round.go ]] && break; sleep 0.1; done
+      a6_at_tenant
+      a6_status >"$STATE_DIR/status"
+    ) &
+    runs+=("$!")
+  done
+  : >"$STATE_DIR/a6-race-$round.go"
+  for run in "${runs[@]}"; do wait "$run" || fail 'a simultaneous link did not come back to the application'; done
+  [[ $(cat "$STATE_DIR/a6-race-$round-left/status" "$STATE_DIR/a6-race-$round-right/status" | sort | paste -sd, -) == school_email_in_use,success ]] \
+    || fail 'two simultaneous links did not end as one link and one refusal'
+  [[ $(($(links "${racers[0]}") + $(links "${racers[1]}"))) == 1 ]] || fail 'two simultaneous links were both written'
+done
+printf '  A6: two simultaneous links of one YTÜ account end as one link and one refusal passed\n'
+
+stage 'a waiting "new account" answer opens nothing once the YTÜ account was linked elsewhere'
+stale_owner=$(local_person a6-stale a6.stale@example.invalid)
+mock_person stale-a6@std.yildiz.edu.tr 'Fizik'
+ytu_login a6-stale-first "$MOCK_USERNAME"
+on_link_stage question || fail "question missing ($(page_summary))"
+stale_jar=$JAR
+stale_action=$(form_action '')
+a6_to_tenant a6-stale-link a6-stale
+a6_at_tenant
+[[ $(a6_status) == success && $(links "$stale_owner") == 1 ]] || fail "the link from the other browser failed ($(a6_status))"
+request "$stale_jar" "$stale_action" --data-urlencode sky-existing-account-action=new-account
+[[ $STATUS == 409 && $BODY == *"$(sed -n 's/^ytuLinkSchoolEmailInUse=//p' "$REPOSITORY_ROOT/spi/src/main/resources/theme-resources/messages/messages_en.properties")"* ]] \
+  || fail "the stale answer was not refused with its message (HTTP $STATUS)"
+[[ -z $(user_by_username "$MOCK_USERNAME") ]] || fail 'the stale answer opened a second account'
+printf '  a stale "new account" answer: refused with a message, no second account passed\n'
+
 stage 'native resident passkey proof with explicit mediation'
 passkey_id=$(local_person b12-passkey passkey.b12@example.invalid)
 other_passkey_id=$(local_person b12-other-passkey other.passkey.b12@example.invalid)

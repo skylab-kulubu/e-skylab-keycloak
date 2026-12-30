@@ -31,7 +31,10 @@ import java.util.Map;
  *
  * <p>Public for the sky-club-email provider ({@code com.skylab.clubemail}), SkyMail's writer of the
  * Club e-mail: it takes the same lock first ({@link #lock}), reads the account after it and checks
- * the other accounts with {@link #isTakenAfterLock}.
+ * the other accounts with {@link #isTakenAfterLock}; and for the first YTÜ login
+ * ({@code com.skylab.authenticator.SkyYtuFirstLogin}), which takes it before it decides whether the
+ * School e-mail is free. {@link YtuLinkGuard} asks the narrower question whether another account has
+ * proven the address.
  */
 public final class EmailAddressOwnership {
 
@@ -40,6 +43,26 @@ public final class EmailAddressOwnership {
             + " and (lower(u.email) = :address or lower(u.username) = :address or exists"
             + " (select a.id from UserAttributeEntity a where a.user = u and a.name in (:personal, :school, :club)"
             + " and lower(a.value) = :address))";
+    /**
+     * The accounts that have <em>proven</em> an address, by the rules {@link LoginIdentifiers} signs
+     * people in with: a verified {@code email}, a School e-mail with the YTÜ link, a stamped Personal
+     * e-mail; and a username, which nobody can choose with an {@code @} in it (only a first YTÜ login
+     * or an administrator sets one). An unverified {@code email} is no proof.
+     */
+    static final String PROVEN_OWNERS_QUERY = "select u.id from UserEntity u where u.realmId = :realm and u.id <> :exclude"
+            + " and u.serviceAccountClientLink is null"
+            + " and ((lower(u.email) = :address and u.emailVerified = true) or lower(u.username) = :address"
+            + " or (exists (select s.id from UserAttributeEntity s where s.user = u and s.name = :school"
+            + " and lower(s.value) = :address)"
+            + " and exists (select f.userId from FederatedIdentityEntity f where f.user = u"
+            + " and f.identityProvider = :provider))"
+            + " or (exists (select p.id from UserAttributeEntity p where p.user = u and p.name = :personal"
+            + " and lower(p.value) = :address)"
+            + " and exists (select v.id from UserAttributeEntity v where v.user = u and v.name = :stamp"
+            + " and v.value <> '')))";
+    /** The accounts a person of an identity provider is already linked to. */
+    static final String LINK_OWNERS_QUERY = "select f.user.id from FederatedIdentityEntity f where f.realmId = :realm"
+            + " and f.identityProvider = :provider and f.userId = :subject and f.user.id <> :exclude";
 
     private EmailAddressOwnership() {
     }
@@ -75,6 +98,52 @@ public final class EmailAddressOwnership {
                     .setMaxResults(1)
                     .getResultList().isEmpty();
             return taken || PersonalEmailVerification.isTakenByAnother(session, realm, user, normalised);
+        } catch (RuntimeException failed) {
+            session.getTransactionManager().setRollbackOnly();
+            throw new IllegalStateException("e-mail ownership could not be checked", failed);
+        }
+    }
+
+    /**
+     * Acquires the transaction lock, then answers for a YTÜ identity that is about to be linked or to
+     * open an account: whether an account other than {@code user} (null: any account) is linked to
+     * {@code subject}, or has proven {@code address} (null or blank: not asked). Keycloak has no
+     * database constraint for either: the link's key is the provider and the local user, and a user
+     * attribute has no uniqueness at all. The lock is what makes the answer hold until the caller's
+     * own write commits: of two requests for one address, the second waits here and then reads the
+     * first one's committed rows.
+     */
+    static boolean isProvenByAnotherAfterLock(KeycloakSession session, RealmModel realm, UserModel user,
+                                              String providerAlias, String subject, String address) {
+        try {
+            EntityManager em = lockedEntityManager(session, realm);
+            String exclude = user == null ? "" : user.getId();
+            if (!em.createQuery(LINK_OWNERS_QUERY, String.class)
+                    .setFlushMode(FlushModeType.COMMIT)
+                    .setHint("org.hibernate.cacheable", false)
+                    .setParameter("realm", realm.getId())
+                    .setParameter("exclude", exclude)
+                    .setParameter("provider", providerAlias)
+                    .setParameter("subject", subject)
+                    .setMaxResults(1)
+                    .getResultList().isEmpty()) {
+                return true;
+            }
+            if (address == null || address.isBlank()) {
+                return false;
+            }
+            return !em.createQuery(PROVEN_OWNERS_QUERY, String.class)
+                    .setFlushMode(FlushModeType.COMMIT)
+                    .setHint("org.hibernate.cacheable", false)
+                    .setParameter("realm", realm.getId())
+                    .setParameter("exclude", exclude)
+                    .setParameter("address", PersonalEmailProof.normalise(address))
+                    .setParameter("school", IdentityResource.SCHOOL_EMAIL_ATTRIBUTE)
+                    .setParameter("provider", providerAlias)
+                    .setParameter("personal", IdentityResource.PERSONAL_EMAIL_ATTRIBUTE)
+                    .setParameter("stamp", IdentityResource.PERSONAL_EMAIL_VERIFIED_AT_ATTRIBUTE)
+                    .setMaxResults(1)
+                    .getResultList().isEmpty();
         } catch (RuntimeException failed) {
             session.getTransactionManager().setRollbackOnly();
             throw new IllegalStateException("e-mail ownership could not be checked", failed);

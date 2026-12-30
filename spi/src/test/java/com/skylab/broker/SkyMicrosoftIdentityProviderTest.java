@@ -1,16 +1,23 @@
 package com.skylab.broker;
 
+import com.skylab.account.YtuLinkGuard;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.ext.RuntimeDelegate;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.keycloak.broker.provider.AuthenticationRequest;
+import org.keycloak.broker.provider.BrokeredIdentityContext;
+import org.keycloak.broker.provider.UserAuthenticationIdentityProvider.AuthenticationCallback;
 import org.keycloak.broker.provider.util.IdentityBrokerState;
+import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.RealmModel;
 import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import org.keycloak.social.microsoft.MicrosoftIdentityProviderConfig;
 import org.keycloak.social.microsoft.MicrosoftIdentityProviderFactory;
+import org.mockito.MockedStatic;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -24,9 +31,13 @@ import java.util.ServiceLoader;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class SkyMicrosoftIdentityProviderTest {
@@ -119,6 +130,32 @@ class SkyMicrosoftIdentityProviderTest {
         assertEquals(List.of("app-id"), query.get("client_id"));
         assertEquals(List.of("code"), query.get("response_type"));
         assertEquals(List.of("https://e.example/realms/e-skylab/broker/OBS/endpoint"), query.get("redirect_uri"));
+    }
+
+    @Test
+    void aRefusedLinkEndsWithKeycloaksOwnLinkErrorAndNeverReachesTheLink() {
+        for (boolean refused : new boolean[]{true, false}) {
+            KeycloakSession session = mock(KeycloakSession.class);
+            RealmModel realm = mock(RealmModel.class);
+            AuthenticationCallback keycloak = mock(AuthenticationCallback.class);
+            IdentityProviderModel obs = new IdentityProviderModel();
+            obs.setAlias("OBS");
+            obs.setEnabled(true);
+            BrokeredIdentityContext context = new BrokeredIdentityContext("subject", obs);
+            Response linked = mock(Response.class);
+            Response error = mock(Response.class);
+            when(keycloak.authenticated(context)).thenReturn(linked);
+            when(keycloak.error(obs, "federated_identity_account_exists", "ytuLinkSchoolEmailInUse")).thenReturn(error);
+            try (MockedStatic<YtuLinkGuard> guard = mockStatic(YtuLinkGuard.class)) {
+                guard.when(() -> YtuLinkGuard.refuses(session, realm, context)).thenReturn(refused);
+
+                Response answer = new SkyMicrosoftIdentityProvider.LinkCheckingCallback(session, realm, keycloak)
+                        .authenticated(context);
+
+                assertSame(refused ? error : linked, answer);
+                verify(keycloak, times(refused ? 0 : 1)).authenticated(context);
+            }
+        }
     }
 
     @Test

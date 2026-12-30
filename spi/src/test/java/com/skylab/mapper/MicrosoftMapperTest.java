@@ -2,11 +2,15 @@ package com.skylab.mapper;
 
 import org.junit.jupiter.api.Test;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
+import org.keycloak.broker.provider.IdentityProviderMapper;
 import org.keycloak.broker.provider.IdentityProviderMapperSyncModeDelegate;
 import org.keycloak.models.IdentityProviderMapperModel;
 import org.keycloak.models.IdentityProviderMapperSyncMode;
 import org.keycloak.models.IdentityProviderModel;
+import org.keycloak.models.IdentityProviderStorageProvider;
 import org.keycloak.models.IdentityProviderSyncMode;
+import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.UserModel;
 
 import java.io.IOException;
@@ -15,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -97,6 +102,55 @@ class MicrosoftMapperTest {
         }), IdentityProviderMapperSyncMode.FORCE, user(attributes), null);
         assertEquals(0, calls.get());
         assertEquals("Fizik", attributes.get("department"));
+    }
+
+    @Test
+    void aDepartmentReadAheadIsStoredWithoutAskingGraphAgain() {
+        AtomicInteger calls = new AtomicInteger();
+        MicrosoftMapper mapper = new MicrosoftMapper(token -> {
+            calls.incrementAndGet();
+            return Optional.of("Kimya");
+        });
+        KeycloakSession session = mock(KeycloakSession.class);
+        IdentityProviderStorageProvider providers = mock(IdentityProviderStorageProvider.class);
+        KeycloakSessionFactory factories = mock(KeycloakSessionFactory.class);
+        when(session.identityProviders()).thenReturn(providers);
+        when(session.getKeycloakSessionFactory()).thenReturn(factories);
+        when(factories.getProviderFactory(IdentityProviderMapper.class, MicrosoftMapper.PROVIDER_ID)).thenReturn(mapper);
+        BrokeredIdentityContext context = context(IdentityProviderSyncMode.LEGACY, TOKEN);
+        String alias = context.getIdpConfig().getAlias();
+
+        when(providers.getMappersByAliasStream(alias)).thenAnswer(call -> Stream.empty());
+        MicrosoftMapper.readAhead(session, context);
+        assertEquals(0, calls.get(), "an identity provider without the mapper asks nobody");
+
+        when(providers.getMappersByAliasStream(alias))
+                .thenAnswer(call -> Stream.of(mapperModel(IdentityProviderMapperSyncMode.FORCE)));
+        MicrosoftMapper.readAhead(session, context);
+        Map<String, String> attributes = new HashMap<>();
+        IdentityProviderMapperSyncModeDelegate.delegateUpdateBrokeredUser(
+                null, null, user(attributes), mapperModel(IdentityProviderMapperSyncMode.FORCE), context, mapper);
+
+        assertEquals("Kimya", attributes.get("department"));
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void aFailedReadAheadKeepsTheStoredDepartmentAndIsNotRetried() {
+        AtomicInteger calls = new AtomicInteger();
+        MicrosoftMapper mapper = new MicrosoftMapper(token -> {
+            calls.incrementAndGet();
+            throw new IOException("Graph is unreachable");
+        });
+        BrokeredIdentityContext context = context(IdentityProviderSyncMode.LEGACY, TOKEN);
+        context.getContextData().put(MicrosoftMapper.READ_AHEAD, "");
+        Map<String, String> attributes = new HashMap<>(Map.of("department", "Fizik"));
+
+        IdentityProviderMapperSyncModeDelegate.delegateUpdateBrokeredUser(
+                null, null, user(attributes), mapperModel(IdentityProviderMapperSyncMode.FORCE), context, mapper);
+
+        assertEquals("Fizik", attributes.get("department"));
+        assertEquals(0, calls.get());
     }
 
     @Test

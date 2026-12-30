@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
@@ -99,6 +100,54 @@ class EmailAddressOwnershipTest {
 
         assertTrue(EmailAddressOwnership.isTakenAfterLock(session, realm, own, "private@example.com"));
         verify(em.createQuery(EmailAddressOwnership.OWNERS_QUERY, String.class)).setParameter("exclude", "own-id");
+    }
+
+    @Test
+    void theProvenOwnerQuestionLocksFirstThenAsksTheLinkAndTheAddress() {
+        KeycloakSession session = mock(KeycloakSession.class);
+        RealmModel realm = mock(RealmModel.class);
+        when(realm.getId()).thenReturn("realm-id");
+        EntityManager em = mockDatabase(session, realm);
+        UserModel own = mock(UserModel.class);
+        when(own.getId()).thenReturn("own-id");
+
+        assertFalse(EmailAddressOwnership.isProvenByAnotherAfterLock(
+                session, realm, own, "OBS", "subject", " Ada@STD.yildiz.edu.tr "));
+
+        var order = inOrder(em);
+        order.verify(em).find(eq(RealmEntity.class), eq("realm-id"), eq(LockModeType.PESSIMISTIC_WRITE), anyMap());
+        order.verify(em).createQuery(EmailAddressOwnership.LINK_OWNERS_QUERY, String.class);
+        order.verify(em).createQuery(EmailAddressOwnership.PROVEN_OWNERS_QUERY, String.class);
+        TypedQuery<String> query = em.createQuery(EmailAddressOwnership.PROVEN_OWNERS_QUERY, String.class);
+        verify(query).setParameter("subject", "subject");
+        verify(query, times(2)).setParameter("exclude", "own-id");
+        verify(query, times(2)).setParameter("provider", "OBS");
+        verify(query, times(2)).setHint("org.hibernate.cacheable", false);
+        verify(query).setParameter("address", "ada@std.yildiz.edu.tr");
+        verify(query).setParameter("stamp", "personalEmailVerifiedAt");
+    }
+
+    @Test
+    void onlyProvenAddressesCountForTheProvenOwnerQuestion() {
+        String query = EmailAddressOwnership.PROVEN_OWNERS_QUERY;
+        assertTrue(query.contains("lower(u.email) = :address and u.emailVerified = true"));
+        assertTrue(query.contains("s.name = :school") && query.contains("f.identityProvider = :provider"));
+        assertTrue(query.contains("p.name = :personal") && query.contains("v.name = :stamp"));
+    }
+
+    @Test
+    void withoutAnAddressOnlyTheLinkIsAsked() {
+        KeycloakSession session = mock(KeycloakSession.class);
+        RealmModel realm = mock(RealmModel.class);
+        when(realm.getId()).thenReturn("realm-id");
+        EntityManager em = mockDatabase(session, realm);
+
+        for (String none : new String[]{null, "", "  "}) {
+            assertFalse(EmailAddressOwnership.isProvenByAnotherAfterLock(session, realm, null, "OBS", "subject", none));
+        }
+
+        verify(em, never()).createQuery(EmailAddressOwnership.PROVEN_OWNERS_QUERY, String.class);
+        verify(em, times(3)).createQuery(EmailAddressOwnership.LINK_OWNERS_QUERY, String.class);
     }
 
     @Test

@@ -72,7 +72,7 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         if (error != null) auth.removeAuthNote(BrokerLinkState.ERROR);
         if ("new-account".equals(stage)) {
             auth.removeAuthNote(BrokerLinkState.STAGE);
-            context.success();
+            openNewAccount(context);
             return;
         }
         if (stage == null && skip(context, broker)) {
@@ -108,7 +108,7 @@ public final class SkyExistingAccountPrompt implements Authenticator {
                 return;
             }
             BrokerLinkState.clear(context);
-            context.success();
+            openNewAccount(context);
             return;
         }
         SerializedBrokeredIdentityContext broker = broker(context);
@@ -147,6 +147,21 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         } else {
             authenticate(context);
         }
+    }
+
+    /**
+     * Keycloak opens the account next, in this request, looking only at usernames and e-mails. The
+     * person can have linked this YTÜ account to another account while the page waited for an answer
+     * ({@link YtuLinkGuard#takenMeanwhile}): then no second account is opened for the same address.
+     */
+    private void openNewAccount(AuthenticationFlowContext context) {
+        SerializedBrokeredIdentityContext broker = broker(context);
+        if (broker != null && YtuLinkGuard.takenMeanwhile(context.getSession(), context.getRealm(), broker)) {
+            context.challenge(context.form().setError(YtuLinkGuard.SCHOOL_EMAIL_IN_USE)
+                    .createErrorPage(Response.Status.CONFLICT));
+            return;
+        }
+        context.success();
     }
 
     private boolean skip(AuthenticationFlowContext context, SerializedBrokeredIdentityContext broker) {

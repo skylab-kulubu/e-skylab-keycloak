@@ -68,6 +68,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     skipToContent: "İçeriğe geç",
     skylabInfoLabel: "Ek bilgi",
     skylabAttemptedUserLabel: "Giriş yapılan hesap",
+    skylabLinkAccountLabel: "Bağlanacak SKY LAB hesabı",
     languages: "Dil seçimi",
     skylabLoading: "Yükleniyor…",
     // The brand panel beside the card on wide screens
@@ -443,7 +444,8 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     identityProviderUnexpectedErrorMessage:
       "YTÜ hesabınla giriş sırasında beklenmeyen bir sorun oluştu. Tekrar dene.",
     identityProviderAuthenticationFailedMessage: "YTÜ hesabınla giriş tamamlanamadı. Tekrar dene.",
-    identityProviderAlreadyLinkedMessage: "Bu YTÜ hesabı zaten başka bir SKY LAB hesabına bağlı."
+    identityProviderAlreadyLinkedMessage: "Bu YTÜ hesabı zaten başka bir SKY LAB hesabına bağlı.",
+    ytuLinkSchoolEmailInUse: "Bu okul adresiyle başka bir hesabın var. Onunla giriş yap."
   },
   en: {
     afterSignUpSchoolTitle: "Would you like to link your university account?",
@@ -494,6 +496,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     skipToContent: "Skip to content",
     skylabInfoLabel: "Additional information",
     skylabAttemptedUserLabel: "Signing in as",
+    skylabLinkAccountLabel: "SKY LAB account to link",
     languages: "Language",
     skylabLoading: "Loading…",
     // The brand panel beside the card on wide screens
@@ -862,7 +865,8 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     identityProviderUnexpectedErrorMessage:
       "Something unexpected went wrong while signing in with your YTÜ account. Please try again.",
     identityProviderAuthenticationFailedMessage: "Signing in with your YTÜ account could not be completed. Please try again.",
-    identityProviderAlreadyLinkedMessage: "This YTÜ account is already linked to another SKY LAB account."
+    identityProviderAlreadyLinkedMessage: "This YTÜ account is already linked to another SKY LAB account.",
+    ytuLinkSchoolEmailInUse: "You already have another account with this school address. Sign in with that one."
   }
 }).build();
 

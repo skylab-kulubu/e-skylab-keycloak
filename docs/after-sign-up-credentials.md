@@ -47,7 +47,7 @@ YTÜ seçimi yalnız `kc_action=idp_link` ve `kc_action_parameter=OBS` client no
 planlanmaz. `SignUpCredentialsRequiredAction.evaluateTriggers`, native AIA bittikten ve kendi
 success/cancelled/error durumunu yazdıktan sonra ikinci sayfayı ekler; yalnız B10'un terminal
 status/OBS parameter notları tüketilir. Terminal broker conflict/error ekranı atlanmaz, bağlı sonucu
-uydurulmaz. Sayfa2/native credential action'lar en sondaki SkyStaySignedIn sorusundan önce çalışır.
+uydurulmaz. Okul adresi başka hesapta kanıtlıysa bağlama reddedilir ve aynı hata ekranı bunu söyler. Sayfa2/native credential action'lar en sondaki SkyStaySignedIn sorusundan önce çalışır.
 
 Mevcut girilmiş ad/soyad ve kişisel primary korunur. Graph adını güncelleyen yeni hook yoktur;
 “adın doğrulanır” sözü verilmez. OBS linki nedeniyle ad alanının kilitlenmesi, adın Graph'tan

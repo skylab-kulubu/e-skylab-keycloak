@@ -309,6 +309,7 @@ class SkyResetCredentialChooseUserTest {
         UserModel ada = person("ada");
         // Keycloak's e-mail lookup ignores case; the mock answers the typed spelling.
         when(users.getUserByEmail(realm, "SHARED@std.yildiz.edu.tr")).thenReturn(ada);
+        when(ada.isEmailVerified()).thenReturn(true);
         UserModel bob = person("bob");
         school(bob, "Shared@std.yildiz.edu.tr");
         ytuLinked(bob);
@@ -316,6 +317,19 @@ class SkyResetCredentialChooseUserTest {
         submit("SHARED@std.yildiz.edu.tr");
 
         assertNobody("SHARED@std.yildiz.edu.tr", Errors.USER_NOT_FOUND, null);
+    }
+
+    @Test
+    void anUnverifiedPrimaryOfSomebodyElseDoesNotHideTheYtuLinkedPerson() {
+        UserModel squatter = person("squatter");
+        when(users.getUserByEmail(realm, "Shared@std.yildiz.edu.tr")).thenReturn(squatter);
+        UserModel bob = person("bob");
+        school(bob, "Shared@std.yildiz.edu.tr");
+        ytuLinked(bob);
+
+        submit("Shared@std.yildiz.edu.tr");
+
+        assertChosen(bob, "Shared@std.yildiz.edu.tr");
     }
 
     @Test

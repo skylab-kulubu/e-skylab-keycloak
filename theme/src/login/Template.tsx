@@ -64,6 +64,16 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
             </div>
           )}
 
+          {kcContext.pageId === "link-idp-action.ftl" && kcContext.skyLinkAccountAddress && (
+            <div id="sl-link-account" className="sl-legacy-attempted-user">
+              <span className="sl-legacy-attempted-user__label">{msgStr("skylabLinkAccountLabel")}</span>
+              {kcContext.skyLinkAccountName && (
+                <span className="sl-legacy-attempted-user__name">{kcContext.skyLinkAccountName}</span>
+              )}
+              <span className="sl-legacy-attempted-user__address">{kcContext.skyLinkAccountAddress}</span>
+            </div>
+          )}
+
           {displayRequiredFields && (
             <p className="sl-legacy-required-note">
               <span aria-hidden="true">*</span> {msg("requiredFields")}

@@ -2,6 +2,8 @@ package com.skylab.account;
 
 import com.skylab.broker.SkyMicrosoftIdentityProvider;
 import com.skylab.broker.SkyMicrosoftIdentityProviderFactory;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
@@ -62,6 +64,8 @@ class SkyExistingAccountPromptTest {
     private final SkyExistingAccountPrompt step = new SkyExistingAccountPrompt(
             new EmailCodeSettings("OBS", 500, null, 10), mail, failures);
 
+    private EntityManager database;
+
     private static boolean profileWasSet;
 
     @BeforeAll
@@ -107,6 +111,7 @@ class SkyExistingAccountPromptTest {
         doAnswer(c -> notes.put(c.getArgument(0), c.getArgument(1))).when(auth).setAuthNote(anyString(), anyString());
         doAnswer(c -> notes.remove(c.getArgument(0))).when(auth).removeAuthNote(anyString());
         when(realm.getId()).thenReturn("realm"); when(realm.isLoginWithEmailAllowed()).thenReturn(true);
+        database = EmailAddressOwnershipTest.mockDatabase(session, realm);
         KeycloakContext keycloak = mock(KeycloakContext.class);
         when(session.getContext()).thenReturn(keycloak); when(keycloak.getRealm()).thenReturn(realm);
         when(realm.getWebAuthnPolicyPasswordless()).thenReturn(new WebAuthnPolicy());
@@ -229,6 +234,25 @@ class SkyExistingAccountPromptTest {
         verify(context).success(); verifyNoInteractions(mail);
         clearInvocations(context);
         current.set(target); step.authenticate(context); verify(context).success();
+    }
+
+    @Test
+    void aNewAccountIsNotOpenedOnceTheYtuAccountWasLinkedElsewhereMeanwhile() {
+        @SuppressWarnings("unchecked")
+        TypedQuery<String> owners = mock(TypedQuery.class, RETURNS_SELF);
+        when(owners.getResultList()).thenReturn(java.util.List.of("linked-meanwhile"));
+        when(database.createQuery(EmailAddressOwnership.PROVEN_OWNERS_QUERY, String.class)).thenReturn(owners);
+        when(form.setError(YtuLinkGuard.SCHOOL_EMAIL_IN_USE)).thenReturn(form);
+        Response refusal = mock(Response.class);
+        when(form.createErrorPage(Response.Status.CONFLICT)).thenReturn(refusal);
+
+        action("new-account", null, null);
+        verify(context).challenge(refusal);
+
+        notes.put(BrokerLinkState.STAGE, "new-account"); // After a new start of the flow.
+        step.authenticate(context);
+        verify(context, times(2)).challenge(refusal);
+        verify(context, never()).success();
     }
 
     @Test

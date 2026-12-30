@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jboss.logging.Logger;
 import org.keycloak.broker.provider.AbstractIdentityProviderMapper;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
+import org.keycloak.broker.provider.IdentityProviderMapper;
 import org.keycloak.models.IdentityProviderMapperModel;
 import org.keycloak.models.IdentityProviderSyncMode;
 import org.keycloak.models.KeycloakSession;
@@ -35,6 +36,8 @@ public final class MicrosoftMapper extends AbstractIdentityProviderMapper {
     public static final String PROVIDER_ID = "microsoft-department-mapper";
     static final String DEPARTMENT_ATTRIBUTE = "department";
     static final String FEDERATED_ACCESS_TOKEN = "FEDERATED_ACCESS_TOKEN";
+    /** The department {@link #readAhead} got from Graph; empty when there is none to store. */
+    static final String READ_AHEAD = "SKY_DEPARTMENT_READ_AHEAD";
     private static final Logger LOG = Logger.getLogger(MicrosoftMapper.class);
     private static final String GRAPH_API_URL = "https://graph.microsoft.com/v1.0/me?$select=department";
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -146,24 +149,40 @@ public final class MicrosoftMapper extends AbstractIdentityProviderMapper {
         }
     }
 
-    private void synchronizeDepartment(BrokeredIdentityContext context, UserModel user) {
-        Object tokenValue = context.getContextData().get(FEDERATED_ACCESS_TOKEN);
-        if (!(tokenValue instanceof String token) || token.isBlank()) {
-            LOG.warn("Microsoft access token is unavailable; department was not synchronized");
-            return;
+    /**
+     * Reads the department now, when the identity provider imports it, for a caller about to hold a
+     * database lock until the login ends: this mapper then stores what was read and asks nobody.
+     */
+    public static void readAhead(KeycloakSession session, BrokeredIdentityContext context) {
+        boolean imported = session.identityProviders().getMappersByAliasStream(context.getIdpConfig().getAlias())
+                .anyMatch(mapper -> PROVIDER_ID.equals(mapper.getIdentityProviderMapper()));
+        if (imported && session.getKeycloakSessionFactory()
+                .getProviderFactory(IdentityProviderMapper.class, PROVIDER_ID) instanceof MicrosoftMapper mapper) {
+            context.getContextData().put(READ_AHEAD, mapper.read(context).orElse(""));
         }
+    }
 
-        Optional<String> department;
-        try {
-            department = departments.department(token);
-        } catch (Exception exception) {
-            LOG.warn("Microsoft Graph department synchronization failed", exception);
-            return;
-        }
+    private void synchronizeDepartment(BrokeredIdentityContext context, UserModel user) {
+        Optional<String> department = context.getContextData().get(READ_AHEAD) instanceof String read
+                ? Optional.of(read) : read(context);
         department
                 .filter(value -> !value.isBlank())
                 .filter(value -> !value.equals(user.getFirstAttribute(DEPARTMENT_ATTRIBUTE)))
                 .ifPresent(value -> user.setSingleAttribute(DEPARTMENT_ATTRIBUTE, value));
+    }
+
+    private Optional<String> read(BrokeredIdentityContext context) {
+        Object tokenValue = context.getContextData().get(FEDERATED_ACCESS_TOKEN);
+        if (!(tokenValue instanceof String token) || token.isBlank()) {
+            LOG.warn("Microsoft access token is unavailable; department was not synchronized");
+            return Optional.empty();
+        }
+        try {
+            return departments.department(token);
+        } catch (Exception exception) {
+            LOG.warn("Microsoft Graph department synchronization failed", exception);
+            return Optional.empty();
+        }
     }
 
     private static Optional<String> fetchDepartment(String token) throws Exception {

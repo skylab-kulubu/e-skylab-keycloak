@@ -60,6 +60,23 @@ describe("every Keycloak page renders inside the login page chrome", () => {
     document.documentElement.className = "";
   });
 
+  it("names the account a YTÜ link goes to, by name and address, and never guesses one", async () => {
+    const { container } = await renderPage("link-idp-action.ftl");
+    const account = container.querySelector("#sl-link-account");
+    expect(account).toHaveTextContent("Bağlanacak SKY LAB hesabı");
+    expect(account).toHaveTextContent("Ayşe Yılmaz");
+    expect(account).toHaveTextContent("ayse.yilmaz@example.com");
+    cleanup();
+
+    // Without the SPI's attributes (Keycloak's own action) the page is Keycloak's own.
+    const plain = getDevKcContextForPage("link-idp-action.ftl", "tr");
+    const { skyLinkAccountName, skyLinkAccountAddress, ...native } = plain as typeof plain & Record<string, unknown>;
+    expect([skyLinkAccountName, skyLinkAccountAddress]).toEqual(["Ayşe Yılmaz", "ayse.yilmaz@example.com"]);
+    const view = render(<KcPage kcContext={native as typeof plain} />);
+    await waitFor(() => expect(view.container.querySelectorAll("h1")).toHaveLength(1));
+    expect(view.container.querySelector("#sl-link-account")).toBeNull();
+  });
+
   it.each(themedPageIds)("%s uses the animated logo, glass card and KVKK footer", async pageId => {
     const { container } = await renderPage(pageId);
 

@@ -1321,6 +1321,14 @@ ve yanlış parolayla aynı "Geçersiz kullanıcı adı veya şifre" mesajı. Ka
 hiç kimseyi göstermez; cevabı yazım hatasınınkidir. Kullanıcı adı `@` içeren eski bir hesap o
 adresi taşıyan başka birine çözülüyorsa kişi aynı cevabı alır.
 
+Tek istisna: girdi bir kişinin YTÜ bağlantılı okul adresiyse ve başka birinin yalnız
+**doğrulanmamış** `email`'iyse YTÜ bağlantılı kişi seçilir. Adresi kanıtlayan odur; doğrulanmamış
+hesap adresi yalnız yazmıştır ve o adresle giremez (kullanıcı adıyla girer). İki hesapta da kanıtlı
+bir adres eskisi gibi kimseyi seçmez ve sunucu günlüğüne sayı düşer:
+`sky_login_identifier_ambiguous realm=… accounts=2` (adres ve kişi yazılmaz). Bir `accounts` satırı,
+o adresin sahiplerinden biri giremiyor demektir; Hesap Merkezi'nden bağlama artık yeni çift üretmez
+([YTÜ hesabını bağlarken](login-flows.md#ytü-hesabını-bağlarken-okul-adresi-başka-hesaptaysa)).
+
 ### Keycloak'ın davranışı nasıl korunuyor
 
 `SkyUsernamePasswordForm`, Keycloak'ın `UsernamePasswordForm`'unu genişletir ve yalnız
@@ -1340,7 +1348,8 @@ passkey (conditional UI) yolu Keycloak'ındır. İki ayrıntı:
 
 Belirsiz bir girdi, Keycloak'ın her girdide yaptığı gibi, kendi aramasının bulduğu kişiye
 (varsa, `email`'in ya da kullanıcı adının sahibi) brute-force hatası yazar; okul ya da kişisel
-e-posta sahibine yazmaz.
+e-posta sahibine yazmaz. Okul adresi başkasının doğrulanmamış `email`'ine yeğlendiğinde yanlış
+parola ikisine de yazılır: Keycloak kendi bulduğuna, form gerçekten denediği kişiye.
 
 ### Uzlaştırıcı
 

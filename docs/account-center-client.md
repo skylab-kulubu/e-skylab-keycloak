@@ -45,7 +45,10 @@ Uzlaştırıcı, gizli `account-center` istemcisini şu sözleşmeyle yönetir:
   isteğinin 403 aldığını (tam kapsamla 200 alırdı) ve claim'de
   `realm-management` bulunmadığını doğrular. `manage-account-links` ayrıca
   `account` istemcisinin scope mapping izin listesindedir; AIA `idp_link`
-  eylemi `client.hasScope` denetimi yapar.
+  eylemi `client.hasScope` denetimi yapar. Eylem Hesap Merkezi'ne
+  `kc_action=idp_link` ve `kc_action_status` ile döner: Keycloak'ın `success`,
+  `cancelled` değerleri ve SPI'ın `school_email_in_use` değeri (okul adresi
+  başka bir hesapta kanıtlı; bağlanmadı, oturum sürüyor).
 - Core claim kapsamı yalnız gerekli `sub` ve `auth_time` alanlarını, bir de
   Hesap Merkezi'nin oturum sınırı ve gömülü görünümü için `sky_session_started`,
   `sky_session_expires` (SPI'daki `sky-session-lifetime-mapper`) ve `sky_embed`

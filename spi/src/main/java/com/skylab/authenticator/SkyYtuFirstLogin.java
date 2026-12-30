@@ -1,5 +1,6 @@
 package com.skylab.authenticator;
 
+import com.skylab.account.EmailAddressOwnership;
 import com.skylab.account.PersonalEmailOffer;
 import com.skylab.account.PersonalEmailProof;
 import org.jboss.logging.Logger;
@@ -105,6 +106,9 @@ public final class SkyYtuFirstLogin implements Authenticator, AuthenticatorFacto
             context.success();
             return;
         }
+        // Held until this request ends, which is where Keycloak opens the account when no page comes
+        // in between: nobody can prove the address on another account after it was found free here.
+        EmailAddressOwnership.lock(context.getSession(), context.getRealm());
         Holder holder = holder(context.getSession(), context.getRealm(), address);
         boolean force = syncsWithForce(context.getSession(), brokered);
         if (force && holder == Holder.NOBODY && usernameKnown(context.getSession(), context.getRealm(), brokered, address)) {

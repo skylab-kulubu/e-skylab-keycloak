@@ -24,6 +24,12 @@ export type KcContextExtensionPerPage = {
     skyExistingAccountResendAfter?: string;
   };
   "passkey-offer.ftl": {};
+  // Keycloak's own confirmation before a YTÜ link; the SPI's SkyIdpLinkAction adds the account that
+  // will be linked: its name (if any) and its Primary e-mail (or username).
+  "link-idp-action.ftl": {
+    skyLinkAccountName?: string;
+    skyLinkAccountAddress?: string;
+  };
   // Rendered by the SPI's sky-personal-email-offer required action (first YTÜ login, ticket 21).
   "sky-personal-email-offer.ftl": {
     skyOfferStage?: string;

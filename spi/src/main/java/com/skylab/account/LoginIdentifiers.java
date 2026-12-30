@@ -1,5 +1,6 @@
 package com.skylab.account;
 
+import org.jboss.logging.Logger;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.ModelDuplicateException;
 import org.keycloak.models.RealmModel;
@@ -30,13 +31,21 @@ import java.util.Map;
  *
  * <p>Every route is always asked, so an input that names two different people is recognised
  * even when one route alone would pick one of them; the form then answers exactly as for an
- * unknown username. Keycloak's own routes are the ones {@code KeycloakModelUtils
- * .findUserByNameOrEmail} uses (case-insensitive username; case-insensitive {@code email} when
- * the realm allows e-mail login and the input holds an {@code @}); the two attributes are
+ * unknown username, and the log gets one line with the number of people (never the input). One
+ * exception: a Primary e-mail nobody has proven yet gives way to the School e-mail of a Verified
+ * YTÜ account. Anyone can be given an address they do not own as an unverified Primary e-mail, and
+ * that must not keep the address's proven owner out. It gives way only when the unverified
+ * Primary e-mail is the sole route to that other person; two proven holders stay ambiguous.
+ *
+ * <p>Keycloak's own routes are the ones {@code KeycloakModelUtils.findUserByNameOrEmail} uses
+ * (case-insensitive username; case-insensitive {@code email} when the realm allows e-mail login
+ * and the input holds an {@code @}); the two attributes are
  * compared case-insensitively too, because Microsoft writes {@code schoolEmail} as Graph returns
  * it while this extension stores {@code personalEmail} lowercased.
  */
 public final class LoginIdentifiers {
+
+    private static final Logger LOG = Logger.getLogger(LoginIdentifiers.class);
 
     /**
      * Candidates read per attribute. Addresses are unique by the rules that write them, so a
@@ -97,12 +106,12 @@ public final class LoginIdentifiers {
             byUsername = users.getUserByUsername(realm, identifier);
             byEmail = emailRoutes ? users.getUserByEmail(realm, identifier) : null;
         } catch (ModelDuplicateException duplicate) {
-            return new Ambiguous();
+            return ambiguous(realm, "2+");
         }
         // KeycloakModelUtils.findUserByNameOrEmail prefers the e-mail route.
         UserModel keycloakMatch = byEmail != null ? byEmail : byUsername;
         add(people, byUsername);
-        add(people, byEmail);
+        boolean schoolProven = false;
 
         if (emailRoutes && identifier.length() <= MAX_ADDRESS_LENGTH) {
             String address = PersonalEmailProof.normalise(identifier);
@@ -111,12 +120,13 @@ public final class LoginIdentifiers {
             String club = ClubEmail.address(address);
             List<UserModel> clubHolders = club == null ? List.of() : candidates(users, realm, ClubEmail.ATTRIBUTE, club);
             if (school == null || personal == null || clubHolders == null) {
-                return new Ambiguous();
+                return ambiguous(realm, CANDIDATE_LIMIT + "+");
             }
             for (UserModel candidate : school) {
                 if (holds(candidate, IdentityResource.SCHOOL_EMAIL_ATTRIBUTE, address)
                         && users.getFederatedIdentity(realm, candidate, ytuIdpAlias) != null) {
                     add(people, candidate);
+                    schoolProven = true;
                 }
             }
             for (UserModel candidate : personal) {
@@ -133,14 +143,26 @@ public final class LoginIdentifiers {
             }
         }
 
+        // Last: every other route to the same person has been asked by now.
+        if (byEmail != null && (byEmail.isEmailVerified() || !schoolProven)) {
+            add(people, byEmail);
+        }
+
         if (people.isEmpty()) {
             return new Nobody();
         }
         if (people.size() > 1) {
-            return new Ambiguous();
+            return ambiguous(realm, Integer.toString(people.size()));
         }
         UserModel person = people.values().iterator().next();
-        return new Person(person, keycloakMatch != null);
+        return new Person(person, keycloakMatch != null && keycloakMatch.getId().equals(person.getId()));
+    }
+
+    /** The people an input names stay out of the log, and so does the input: the count only. */
+    private static Ambiguous ambiguous(RealmModel realm, String accounts) {
+        LOG.warnf("sky_login_identifier_ambiguous realm=%s accounts=%s: an address typed at sign-in names more than"
+                + " one account, so nobody was chosen", realm.getName(), accounts);
+        return new Ambiguous();
     }
 
     /**

@@ -1263,9 +1263,15 @@ textarea.sl-legacy-input {
   font-size: 0.75rem;
 }
 
-.sl-legacy-attempted-user #kc-attempted-username {
+.sl-legacy-attempted-user #kc-attempted-username,
+.sl-legacy-attempted-user__name {
   color: var(--sl-legacy-ink);
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sl-legacy-attempted-user__address {
+  color: var(--sl-legacy-ink);
   overflow-wrap: anywhere;
 }
 

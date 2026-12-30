@@ -1,5 +1,6 @@
 package com.skylab.account;
 
+import jakarta.ws.rs.core.MultivaluedMap;
 import org.keycloak.Config;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
@@ -10,11 +11,13 @@ import org.keycloak.authentication.authenticators.broker.IdpReviewProfileAuthent
 import org.keycloak.authentication.authenticators.broker.util.SerializedBrokeredIdentityContext;
 import org.keycloak.broker.provider.AbstractIdentityProvider;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
+import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.AuthenticationExecutionModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
+import org.keycloak.models.utils.FormMessage;
 import org.keycloak.provider.ProviderConfigProperty;
 
 import java.util.List;
@@ -24,6 +27,8 @@ import java.util.Map;
 public class SkyExistingAccountPromptFactory implements AuthenticatorFactory {
     public static final String REVIEW_ID = "sky-broker-review-profile";
     public static final String PROVEN_ID = "sky-existing-account-proven";
+    /** The message key of the profile page's refusal of a username with an {@code @}. */
+    static final String USERNAME_WITH_AT = "usernameWithAtMessage";
     private volatile EmailCodeSettings settings = EmailCodeSettings.from(null, Map.of());
 
     @Override public Authenticator create(KeycloakSession session) {
@@ -63,7 +68,7 @@ public class SkyExistingAccountPromptFactory implements AuthenticatorFactory {
                         SerializedBrokeredIdentityContext serialized, BrokeredIdentityContext broker) {
                     if (marked(context)) {
                         if (!restartIfRequested(context) && validated(context) != null) context.success();
-                    } else super.actionImpl(context, serialized, broker);
+                    } else if (!addressTypedAsUsername(context, serialized)) super.actionImpl(context, serialized, broker);
                 }
             };
         }
@@ -95,6 +100,31 @@ public class SkyExistingAccountPromptFactory implements AuthenticatorFactory {
                 @Override public void close() { }
             };
         }
+    }
+
+    /**
+     * Keycloak signs people in by username or e-mail, so a username that is somebody's address would take
+     * it from them. Only the name Microsoft sent may hold an {@code @}; any other one a person types on
+     * the first login's profile page is refused there, before Keycloak stores it.
+     */
+    private static boolean addressTypedAsUsername(AuthenticationFlowContext context,
+                                                  SerializedBrokeredIdentityContext serialized) {
+        MultivaluedMap<String, String> form = context.getHttpRequest().getDecodedFormParameters();
+        List<String> typed = form.get(UserModel.USERNAME);
+        if (typed == null || typed.stream().allMatch(name -> name == null || name.indexOf('@') < 0
+                || sentByMicrosoft(name, serialized))) return false;
+        context.challenge(context.form()
+                .setErrors(List.of(new FormMessage(UserModel.USERNAME, USERNAME_WITH_AT)))
+                .setAttribute(LoginFormsProvider.UPDATE_PROFILE_CONTEXT_ATTR, serialized)
+                .setFormData(form)
+                .createUpdateProfilePage());
+        return true;
+    }
+
+    /** The username of the brokered identity: as Microsoft sent it, or as a username mapper wrote it. */
+    private static boolean sentByMicrosoft(String name, SerializedBrokeredIdentityContext serialized) {
+        return name.strip().equalsIgnoreCase(serialized.getBrokerUsername())
+                || name.strip().equalsIgnoreCase(serialized.getUsername());
     }
 
     static boolean marked(AuthenticationFlowContext context) {

@@ -32,6 +32,7 @@ import org.keycloak.http.HttpRequest;
 import org.keycloak.models.*;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import org.keycloak.sessions.RootAuthenticationSessionModel;
+import org.keycloak.userprofile.UserProfileProvider;
 import org.mockito.ArgumentCaptor;
 
 import java.util.HashMap;
@@ -253,6 +254,93 @@ class SkyExistingAccountPromptTest {
         step.authenticate(context);
         verify(context, times(2)).challenge(refusal);
         verify(context, never()).success();
+    }
+
+    @Test
+    void aNewAccountWhoseLocksStayTakenIsNotOpenedAndTheReloadedPageAsksAgain() {
+        when(form.setError(YtuLinkGuard.BUSY)).thenReturn(form);
+        Response tryAgain = mock(Response.class);
+        when(form.createErrorPage(Response.Status.SERVICE_UNAVAILABLE)).thenReturn(tryAgain);
+        EmailAddressOwnershipTest.holdLocksElsewhere(database);
+
+        action("new-account", null, null);
+        assertTrue(Thread.interrupted());
+        verify(context).challenge(tryAgain); verify(context, never()).success();
+
+        var locks = database.createNativeQuery(OwnershipKeys.TRY_LOCK_QUERY);
+        doReturn(true).when(locks).getSingleResult();
+        step.authenticate(context); // The reload.
+        verify(context).success();
+        assertNull(notes.get(BrokerLinkState.STAGE));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void provenOnAThirdAccount() {
+        TypedQuery<String> owners = mock(TypedQuery.class, RETURNS_SELF);
+        when(owners.getResultList()).thenReturn(java.util.List.of("third-account"));
+        when(database.createQuery(EmailAddressOwnership.PROVEN_OWNERS_QUERY, String.class)).thenReturn(owners);
+    }
+
+    @Test
+    void theChosenAccountIsNotLinkedWhenAThirdAccountHasProvenTheSchoolAddress() {
+        String code = send();
+        provenOnAThirdAccount();
+
+        action("verify", "code", code);
+
+        verify(context, never()).success();
+        assertNull(notes.get(BrokerLinkState.PROOF)); assertNull(notes.get(BrokerLinkState.REQUIRED));
+        assertNull(current.get(), "a new start drops the proven person");
+        step.authenticate(context);
+        assertEquals("identifier", attributes.get("skyExistingAccountStage"));
+        assertEquals("school_email_in_use", attributes.get("skyExistingAccountError"));
+        assertEquals("school@std.yildiz.edu.tr", attributes.get("skyExistingAccountIdentifier"));
+        assertFalse(attributes.containsValue("third-account"));
+    }
+
+    @Test
+    void theChosenAccountIsNotLinkedWhileAnotherRequestHoldsTheAddress() {
+        String code = send();
+        when(database.createNativeQuery(OwnershipKeys.TRY_LOCK_QUERY).getSingleResult()).thenReturn(false);
+
+        action("verify", "code", code);
+
+        verify(context, never()).success(); assertNull(notes.get(BrokerLinkState.PROOF));
+        step.authenticate(context);
+        assertEquals("identifier", attributes.get("skyExistingAccountStage"));
+        assertEquals("try_again", attributes.get("skyExistingAccountError"));
+    }
+
+    /** The profile page of a first login that opens an account, answered with these usernames. */
+    private void reviewProfile(String... usernames) {
+        posted.clear();
+        posted.put("username", java.util.List.of(usernames));
+        new SkyExistingAccountPromptFactory.Review().create(session).action(context);
+    }
+
+    @Test
+    void theProfilePageRefusesAUsernameThatIsAnAddressUnlessMicrosoftSentIt() {
+        when(form.setErrors(anyList())).thenReturn(form);
+        when(form.setFormData(any())).thenReturn(form);
+        Response page = mock(Response.class);
+        when(form.createUpdateProfilePage()).thenReturn(page);
+
+        for (String[] typed : new String[][]{{"victim@example.org"}, {" victim@example.org "}, {"@"}, {"ada", "victim@example.org"}}) {
+            clearInvocations(context, form);
+            reviewProfile(typed);
+            verify(context).challenge(page);
+            verify(form).setErrors(argThat(errors -> errors.size() == 1 && "username".equals(errors.getFirst().getField())
+                    && "usernameWithAtMessage".equals(errors.getFirst().getMessage())));
+            verify(form).setFormData(posted);
+            verify(context, never()).success();
+        }
+        verify(session, never()).getProvider(UserProfileProvider.class);
+
+        // Everything else is Keycloak's own page: here it stops at the profile provider this test lacks.
+        for (String typed : new String[]{"ada.lovelace", "School@STD.yildiz.edu.tr"}) {
+            assertThrows(NullPointerException.class, () -> reviewProfile(typed));
+        }
+        verify(session, times(2)).getProvider(UserProfileProvider.class);
     }
 
     @Test

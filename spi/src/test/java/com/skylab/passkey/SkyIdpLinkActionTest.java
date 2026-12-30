@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -66,6 +67,8 @@ class SkyIdpLinkActionTest {
         });
         when(form.createForm("link-idp-action.ftl")).thenReturn(mock(Response.class));
         when(auth.getAuthNote(anyString())).thenAnswer(call -> authNotes.get(call.<String>getArgument(0)));
+        doAnswer(call -> authNotes.put(call.getArgument(0), call.getArgument(1)))
+                .when(auth).setAuthNote(anyString(), anyString());
         doAnswer(call -> authNotes.remove(call.<String>getArgument(0))).when(auth).removeAuthNote(anyString());
         when(auth.getClientNote(anyString())).thenAnswer(call -> clientNotes.get(call.<String>getArgument(0)));
         doAnswer(call -> clientNotes.put(call.getArgument(0), call.getArgument(1)))
@@ -138,20 +141,36 @@ class SkyIdpLinkActionTest {
     }
 
     @Test
-    void theSignUpsOwnYtuStepKeepsKeycloaksErrorPage() throws Exception {
-        comesBackFromMicrosoft("ERROR", YtuLinkGuard.SCHOOL_EMAIL_IN_USE);
-        authNotes.put(AfterSignUpState.NOTE, "state");
-        LoginFormsProvider errors = mock(LoginFormsProvider.class, RETURNS_SELF);
-        Response page = mock(Response.class);
-        when(session.getProvider(LoginFormsProvider.class)).thenReturn(errors);
-        when(errors.createErrorPage(Response.Status.BAD_REQUEST)).thenReturn(page);
+    void aLinkThatCouldNotBeCheckedInTimeIsAnOrdinaryFailedLinkToTheApplication() throws Exception {
+        comesBackFromMicrosoft("ERROR", YtuLinkGuard.BUSY);
 
         action.processAction(context);
 
-        verify(context).challenge(page);
-        verify(context, never()).cancel();
-        assertNull(clientNotes.get(Constants.KC_ACTION_STATUS));
-        assertEquals(IdpLinkAction.PROVIDER_ID, clientNotes.get(Constants.KC_ACTION));
+        verify(context).cancel();
+        verify(context, never()).challenge(any());
+        assertEquals("error", clientNotes.get(Constants.KC_ACTION_STATUS));
+        assertNull(clientNotes.get(Constants.KC_ACTION));
+        assertTrue(authNotes.isEmpty());
+    }
+
+    @Test
+    void theSignUpsOwnYtuStepGoesOnToTheLastPageWhichSaysWhy() throws Exception {
+        for (String refusal : new String[]{YtuLinkGuard.SCHOOL_EMAIL_IN_USE, YtuLinkGuard.BUSY}) {
+            clearInvocations(context);
+            clientNotes.put(Constants.KC_ACTION, IdpLinkAction.PROVIDER_ID);
+            clientNotes.put(Constants.KC_ACTION_EXECUTING, IdpLinkAction.PROVIDER_ID);
+            comesBackFromMicrosoft("ERROR", refusal);
+            authNotes.put(AfterSignUpState.NOTE, "state");
+
+            action.processAction(context);
+
+            verify(context).cancel();
+            verify(context, never()).challenge(any());
+            // SignUpCredentialsRequiredAction continues at a finished action with this parameter.
+            assertEquals(Map.of(Constants.KC_ACTION_STATUS, "error", Constants.KC_ACTION_PARAMETER, "OBS"), clientNotes);
+            assertEquals(Map.of(AfterSignUpState.NOTE, "state", "sky-after-sign-up.not-linked",
+                    refusal.equals(YtuLinkGuard.BUSY) ? "afterSignUpSchoolDeferred" : refusal), authNotes);
+        }
     }
 
     @Test

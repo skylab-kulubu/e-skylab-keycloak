@@ -78,7 +78,9 @@ const serverMessageKeys = [
   "identityProviderUnexpectedErrorMessage",
   "identityProviderAuthenticationFailedMessage",
   "identityProviderAlreadyLinkedMessage",
-  "ytuLinkSchoolEmailInUse"
+  "ytuLinkSchoolEmailInUse",
+  "ytuLinkBusy",
+  "usernameWithAtMessage"
 ];
 
 describe("theme copy", () => {

@@ -45,6 +45,15 @@ describe("registration-only native choices", () => {
     expect(view.container.querySelector('input[type="password"], input[name="redirect_uri"], input[name="state"]')).toBeNull();
     expect(view.getByText(/Kodla girmeye devam edebilirsin/)).toBeVisible();
   });
+  it("says why the school account was not linked and still offers every choice", async () => {
+    window.history.replaceState(null, "", "/?viewMode=docs");
+    const summary = "Bu okul adresiyle başka bir hesabın var. Onunla giriş yap.";
+    const context = Object.assign(getDevKcContextForPage("sky-after-sign-up-credentials.ftl", "tr"), { message: { type: "error", summary } });
+    const view = render(<KcPage kcContext={context} />);
+    await waitFor(() => expect(view.container.querySelector(".sl-legacy-shell")).toHaveAttribute("data-sl-translations", "ready"));
+    expect(view.getByRole("alert")).toHaveTextContent(summary);
+    expect(view.container.querySelectorAll('button[name="sky-sign-up-credential-choice"]')).toHaveLength(3);
+  });
   it.each(["sky-after-sign-up-school.ftl", "sky-after-sign-up-credentials.ftl"] as const)(
     "%s sends only the first choice, and takes one again after the back button", async pageId => {
       const uninstall = installNavigationLoading();

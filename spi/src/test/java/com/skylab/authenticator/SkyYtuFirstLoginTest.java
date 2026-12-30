@@ -2,13 +2,16 @@ package com.skylab.authenticator;
 
 import com.skylab.account.PersonalEmailOffer;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
+import jakarta.persistence.Query;
+import jakarta.ws.rs.core.Response;
+import org.hibernate.Session;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.authenticators.broker.AbstractIdpAuthenticator;
 import org.keycloak.authentication.authenticators.broker.util.SerializedBrokeredIdentityContext;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
+import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.AuthenticationExecutionModel;
 import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.IdentityProviderStorageProvider;
@@ -19,7 +22,6 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.RequiredActionProviderModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserProvider;
-import org.keycloak.models.jpa.entities.RealmEntity;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
 import java.util.HashMap;
@@ -30,23 +32,26 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * The first step of the first broker login flow (eskylab-login-ux 07) against a brokered identity
  * kept in a real {@link SerializedBrokeredIdentityContext} note and a mocked user store. Every
- * outcome ends in {@code context.success()}; only the brokered e-mail and the review profile note
- * differ.
+ * outcome but a busy address ends in {@code context.success()}; only the brokered e-mail and the
+ * review profile note differ.
  */
 class SkyYtuFirstLoginTest {
 
@@ -64,6 +69,7 @@ class SkyYtuFirstLoginTest {
     /** Lowercased address to the attribute that holds it, as Keycloak's exact search sees it. */
     private final Map<String, String> attributeHolders = new HashMap<>();
     private final EntityManager database = mock(EntityManager.class);
+    private final Query locks = mock(Query.class, RETURNS_SELF);
     private final SkyYtuFirstLogin step = new SkyYtuFirstLogin();
 
     @BeforeEach
@@ -82,8 +88,11 @@ class SkyYtuFirstLoginTest {
         JpaConnectionProvider jpa = mock(JpaConnectionProvider.class);
         when(session.getProvider(JpaConnectionProvider.class)).thenReturn(jpa);
         when(jpa.getEntityManager()).thenReturn(database);
-        when(database.find(eq(RealmEntity.class), eq("realm-id"), eq(LockModeType.PESSIMISTIC_WRITE), anyMap()))
-                .thenReturn(new RealmEntity());
+        when(database.createNativeQuery(anyString())).thenReturn(locks);
+        Session hibernate = mock(Session.class);
+        when(database.unwrap(Session.class)).thenReturn(hibernate);
+        when(hibernate.<String>doReturningWork(any())).thenReturn("PostgreSQL");
+        when(locks.getSingleResult()).thenReturn(true);
         when(authSession.getAuthNote(anyString())).thenAnswer(call -> notes.get(call.<String>getArgument(0)));
         doAnswer(call -> notes.put(call.getArgument(0), call.getArgument(1)))
                 .when(authSession).setAuthNote(anyString(), anyString());
@@ -140,8 +149,32 @@ class SkyYtuFirstLoginTest {
         run();
 
         var order = inOrder(database, users);
-        order.verify(database).find(eq(RealmEntity.class), eq("realm-id"), eq(LockModeType.PESSIMISTIC_WRITE), anyMap());
+        order.verify(database, times(2)).createNativeQuery("select pg_try_advisory_xact_lock(hashtextextended(:scope,0))");
         order.verify(users).getUserByEmail(realm, "yeni.ogrenci@std.yildiz.edu.tr");
+        verify(locks).setParameter("scope", "sky-email-address:8:realm-id:30:yeni.ogrenci@std.yildiz.edu.tr");
+        verify(locks).setParameter("scope", "sky-broker-subject:8:realm-id:3:OBS:19:microsoft-object-id");
+    }
+
+    @Test
+    void anAddressThatStaysLockedShowsATryAgainPageAndOpensNothing() {
+        brokered(null, "yeni.ogrenci@std.yildiz.edu.tr");
+        when(locks.getSingleResult()).thenAnswer(call -> {
+            Thread.currentThread().interrupt(); // The wait ends at once.
+            return false;
+        });
+        LoginFormsProvider form = mock(LoginFormsProvider.class);
+        Response page = mock(Response.class);
+        when(context.form()).thenReturn(form);
+        when(form.setError("ytuLinkBusy")).thenReturn(form);
+        when(form.createErrorPage(Response.Status.SERVICE_UNAVAILABLE)).thenReturn(page);
+
+        step.authenticate(context);
+
+        assertTrue(Thread.interrupted());
+        verify(context).challenge(page);
+        verify(context, never()).success();
+        assertNull(stored().getEmail());
+        verify(users, never()).getUserByEmail(any(), anyString());
     }
 
     @Test
@@ -149,7 +182,7 @@ class SkyYtuFirstLoginTest {
         brokered("already@example.org", "yeni.ogrenci@std.yildiz.edu.tr");
         run();
 
-        verify(database, never()).find(eq(RealmEntity.class), any(), any(LockModeType.class), anyMap());
+        verify(database, never()).createNativeQuery(anyString());
     }
 
     private UserModel holderWithEmail(boolean verified) {

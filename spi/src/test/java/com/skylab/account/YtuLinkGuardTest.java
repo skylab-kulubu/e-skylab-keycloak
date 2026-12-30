@@ -2,9 +2,10 @@ package com.skylab.account;
 
 import com.skylab.mapper.MicrosoftMapper;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
-import jakarta.persistence.LockTimeoutException;
+import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
+import jakarta.ws.rs.core.Response;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.keycloak.authentication.authenticators.broker.util.SerializedBrokeredIdentityContext;
@@ -20,7 +21,6 @@ import org.keycloak.models.KeycloakTransactionManager;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserProvider;
-import org.keycloak.models.jpa.entities.RealmEntity;
 import org.keycloak.services.resources.IdentityBrokerService;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
@@ -28,17 +28,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -96,6 +98,11 @@ class YtuLinkGuardTest {
         return model;
     }
 
+    @AfterEach
+    void clearTheInterrupt() {
+        Thread.interrupted();
+    }
+
     @SuppressWarnings("unchecked")
     private TypedQuery<String> answers(String jpql, List<String> owners) {
         TypedQuery<String> query = mock(TypedQuery.class, RETURNS_SELF);
@@ -108,7 +115,7 @@ class YtuLinkGuardTest {
     void aFreeSchoolAddressIsLinked() {
         TypedQuery<String> query = answers(EmailAddressOwnership.PROVEN_OWNERS_QUERY, List.of());
 
-        assertFalse(YtuLinkGuard.refuses(session, realm, broker));
+        assertNull(YtuLinkGuard.refusal(session, realm, broker));
 
         verify(query).setParameter("address", "ada@std.yildiz.edu.tr");
         verify(query).setParameter("exclude", "own-id");
@@ -119,11 +126,11 @@ class YtuLinkGuardTest {
     void anAddressProvenOnAnotherAccountIsRefusedAfterTheLockAndBeforeAnyWrite() {
         answers(EmailAddressOwnership.PROVEN_OWNERS_QUERY, List.of("older-account"));
 
-        assertTrue(YtuLinkGuard.refuses(session, realm, broker));
+        assertEquals(YtuLinkGuard.SCHOOL_EMAIL_IN_USE, YtuLinkGuard.refusal(session, realm, broker));
 
         var order = inOrder(school, em);
         order.verify(school).preprocessFederatedIdentity(any(), any(), any(), any());
-        order.verify(em).find(eq(RealmEntity.class), eq("realm-id"), eq(LockModeType.PESSIMISTIC_WRITE), anyMap());
+        order.verify(em, times(2)).createNativeQuery(OwnershipKeys.TRY_LOCK_QUERY);
         order.verify(em).createQuery(EmailAddressOwnership.PROVEN_OWNERS_QUERY, String.class);
         verify(users, never()).addFederatedIdentity(any(), any(), any());
         verify(user, never()).setAttribute(any(), any());
@@ -133,7 +140,7 @@ class YtuLinkGuardTest {
     void aYtuAccountLinkedToAnotherAccountIsRefusedToo() {
         TypedQuery<String> query = answers(EmailAddressOwnership.LINK_OWNERS_QUERY, List.of("older-account"));
 
-        assertTrue(YtuLinkGuard.refuses(session, realm, broker));
+        assertEquals(YtuLinkGuard.SCHOOL_EMAIL_IN_USE, YtuLinkGuard.refusal(session, realm, broker));
 
         verify(query).setParameter("subject", "subject");
     }
@@ -142,9 +149,9 @@ class YtuLinkGuardTest {
     void anOrdinaryLoginIsNeverAskedAndNeverLocks() {
         when(auth.getAuthNote(IdentityBrokerService.LINKING_IDENTITY_PROVIDER)).thenReturn(null);
 
-        assertFalse(YtuLinkGuard.refuses(session, realm, broker));
+        assertNull(YtuLinkGuard.refusal(session, realm, broker));
 
-        verify(em, never()).find(any(Class.class), any(), any(LockModeType.class), anyMap());
+        verify(em, never()).createNativeQuery(anyString());
         verify(school, never()).preprocessFederatedIdentity(any(), any(), any(), any());
     }
 
@@ -152,19 +159,33 @@ class YtuLinkGuardTest {
     void anAccountThatIsAlreadyLinkedKeepsKeycloaksOwnBehaviour() {
         when(users.getFederatedIdentity(realm, user, "OBS")).thenReturn(new FederatedIdentityModel("OBS", "subject", "ada"));
 
-        assertFalse(YtuLinkGuard.refuses(session, realm, broker));
+        assertNull(YtuLinkGuard.refusal(session, realm, broker));
 
-        verify(em, never()).find(any(Class.class), any(), any(LockModeType.class), anyMap());
+        verify(em, never()).createNativeQuery(anyString());
     }
 
     @Test
-    void withoutTheLockNothingIsLinked() {
+    void aLinkWhoseLocksStayTakenAsksToTryAgainAndRollsNothingBack() {
         KeycloakTransactionManager transaction = mock(KeycloakTransactionManager.class);
         when(session.getTransactionManager()).thenReturn(transaction);
-        when(em.find(eq(RealmEntity.class), eq("realm-id"), eq(LockModeType.PESSIMISTIC_WRITE), anyMap()))
-                .thenThrow(new LockTimeoutException());
+        EmailAddressOwnershipTest.holdLocksElsewhere(em);
 
-        assertThrows(IllegalStateException.class, () -> YtuLinkGuard.refuses(session, realm, broker));
+        assertEquals(YtuLinkGuard.BUSY, YtuLinkGuard.refusal(session, realm, broker));
+
+        verify(em, never()).createQuery(anyString(), eq(String.class));
+        verify(transaction, never()).setRollbackOnly();
+        assertEquals(Response.Status.SERVICE_UNAVAILABLE, YtuLinkGuard.status(YtuLinkGuard.BUSY));
+        assertEquals(Response.Status.CONFLICT, YtuLinkGuard.status(YtuLinkGuard.SCHOOL_EMAIL_IN_USE));
+    }
+
+    @Test
+    void aLinkThatCannotBeCheckedIsNotMade() {
+        KeycloakTransactionManager transaction = mock(KeycloakTransactionManager.class);
+        when(session.getTransactionManager()).thenReturn(transaction);
+        when(em.createNativeQuery(OwnershipKeys.TRY_LOCK_QUERY).getSingleResult())
+                .thenThrow(new IllegalStateException("fixture"));
+
+        assertThrows(IllegalStateException.class, () -> YtuLinkGuard.refusal(session, realm, broker));
 
         verify(transaction).setRollbackOnly();
     }
@@ -178,10 +199,30 @@ class YtuLinkGuardTest {
         first.setSingleAttribute("schoolEmail", "Ada@STD.yildiz.edu.tr");
 
         // The profile page's path: the address was another account's before this login began.
-        assertFalse(YtuLinkGuard.takenMeanwhile(session, realm, first));
+        assertNull(YtuLinkGuard.refusalToOpen(session, realm, first));
 
         first.setEmail("ada@std.yildiz.edu.tr");
-        assertTrue(YtuLinkGuard.takenMeanwhile(session, realm, first));
+        assertEquals(YtuLinkGuard.SCHOOL_EMAIL_IN_USE, YtuLinkGuard.refusalToOpen(session, realm, first));
         verify(query).setParameter("exclude", "");
+    }
+
+    @Test
+    void theAccountChosenOnThePromptIsRefusedWhenAThirdAccountHasProvenTheAddress() {
+        TypedQuery<String> query = answers(EmailAddressOwnership.PROVEN_OWNERS_QUERY, List.of("third-account"));
+        SerializedBrokeredIdentityContext first = new SerializedBrokeredIdentityContext();
+        first.setId("subject");
+        first.setIdentityProviderId("OBS");
+        first.setSingleAttribute("schoolEmail", "Ada@STD.yildiz.edu.tr");
+
+        assertEquals(YtuLinkGuard.SCHOOL_EMAIL_IN_USE, YtuLinkGuard.refusalToChoose(session, realm, user, first));
+        verify(query).setParameter("exclude", "own-id");
+        verify(query).setParameter("address", "ada@std.yildiz.edu.tr");
+
+        // The sign-in code may already hold the chosen account's row: one try, no wait.
+        Query locks = em.createNativeQuery(OwnershipKeys.TRY_LOCK_QUERY);
+        clearInvocations(locks);
+        when(locks.getSingleResult()).thenReturn(false);
+        assertEquals(YtuLinkGuard.BUSY, YtuLinkGuard.refusalToChoose(session, realm, user, first));
+        verify(locks, times(1)).getSingleResult();
     }
 }

@@ -49,11 +49,13 @@ describe("first Microsoft login existing-account protection", () => {
   it.each([
     ["tr", "link_expired", "10 dakikalık süre doldu. Hesabını bağlamak için yeniden giriş yap."],
     ["en", "link_expired", "The 10 minutes are up. Sign in again to link your account."],
+    ["tr", "school_email_in_use", "Bu okul adresiyle başka bir hesabın var. Onunla giriş yap."],
+    ["en", "school_email_in_use", "You already have another account with this school address. Sign in with that one."],
     ["tr", "code_expired", "Kod yanlış ya da süresi dolmuş. Yeni bir kod iste."],
     ["en", "code_expired", "The code is wrong or has expired. Ask for a new one."]
   ] as const)("says in %s what to do about %s", async (languageTag, error, text) => {
     const { container } = await page({
-      skyExistingAccountStage: error === "link_expired" ? "identifier" : "code", skyExistingAccountError: error
+      skyExistingAccountStage: error === "code_expired" ? "code" : "identifier", skyExistingAccountError: error
     }, languageTag);
     expect(container.querySelector('[role="alert"]')).toHaveTextContent(text);
   });

@@ -35,7 +35,8 @@ import org.keycloak.social.microsoft.MicrosoftIdentityProviderConfig;
  * {@code none}), is left exactly as Keycloak forwards it.
  *
  * <p>When Microsoft sends a signed-in person back to link their YTÜ account, the link is refused
- * before Keycloak writes it if the School e-mail is proven on another account ({@link YtuLinkGuard}).
+ * before Keycloak writes it if the School e-mail is proven on another account, or if that could not be
+ * checked in time ({@link YtuLinkGuard}).
  */
 public class SkyMicrosoftIdentityProvider extends MicrosoftIdentityProvider {
 
@@ -101,9 +102,10 @@ public class SkyMicrosoftIdentityProvider extends MicrosoftIdentityProvider {
 
         @Override
         public Response authenticated(BrokeredIdentityContext context) {
-            if (YtuLinkGuard.refuses(session, realm, context)) {
-                return keycloak.error(context.getIdpConfig(), Errors.FEDERATED_IDENTITY_EXISTS,
-                        YtuLinkGuard.SCHOOL_EMAIL_IN_USE);
+            String refusal = YtuLinkGuard.refusal(session, realm, context);
+            if (refusal != null) {
+                return keycloak.error(context.getIdpConfig(), YtuLinkGuard.BUSY.equals(refusal)
+                        ? Errors.IDENTITY_PROVIDER_ERROR : Errors.FEDERATED_IDENTITY_EXISTS, refusal);
             }
             return keycloak.authenticated(context);
         }

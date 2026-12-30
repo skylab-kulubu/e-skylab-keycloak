@@ -1,6 +1,7 @@
 package com.skylab.account;
 
 import jakarta.persistence.FlushModeType;
+import org.keycloak.authentication.authenticators.broker.AbstractIdpAuthenticator;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
 import org.keycloak.broker.provider.IdentityBrokerException;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
@@ -12,6 +13,7 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.jpa.entities.UserEntity;
+import org.keycloak.services.ErrorPageException;
 import org.keycloak.services.managers.BruteForceProtector;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
@@ -35,7 +37,11 @@ public final class BrokerLinkCommitGuard {
 
     private BrokerLinkCommitGuard() { }
 
-    /** Ordinary linked logins, native duplicates and A6 have no marker and keep native behaviour. */
+    /**
+     * Ordinary linked logins, native duplicates and A6 have no marker and keep native behaviour. The end
+     * of a first login is asked once more, in every realm, with or without the prompt, whether its account
+     * is still the only owner of the YTÜ identity ({@link YtuLinkGuard#checkFinishedFirstLogin}).
+     */
     public static void check(KeycloakSession session, RealmModel realm, UserModel user,
                              BrokeredIdentityContext broker) {
         check(session, realm, user, broker, BrokerLinkCommitGuard::lockedSnapshot);
@@ -51,10 +57,14 @@ public final class BrokerLinkCommitGuard {
         AuthenticationSessionModel auth = broker.getAuthenticationSession();
         boolean marked = auth != null && (auth.getAuthNote(BrokerLinkState.REQUIRED) != null
                 || auth.getAuthNote(BrokerLinkState.PROOF) != null);
+        boolean firstLogin = marked || auth != null
+                && auth.getAuthNote(AbstractIdpAuthenticator.FIRST_BROKER_LOGIN_SUCCESS) != null;
         boolean active = enabled(realm);
-        if (!active && !marked) return;
+        if (!active && !firstLogin) return;
         try {
-            if (!active) throw refused(); // A pending proof cannot outlive turning the protection off.
+            if (!active && marked) throw refused(); // A pending proof cannot outlive turning the protection off.
+            if (firstLogin) YtuLinkGuard.checkFinishedFirstLogin(session, realm, user, broker, marked);
+            if (!active) return;
             protectSubject(session, realm, user, broker);
             if (!marked) {
                 // Native/A6 callbacks share the subject guard, their semantics stay native. The prompt's
@@ -111,6 +121,8 @@ public final class BrokerLinkCommitGuard {
             });
             auth.removeAuthNote(BrokerLinkState.REQUIRED);
             auth.removeAuthNote(BrokerLinkState.PROOF);
+        } catch (ErrorPageException told) {
+            throw told; // Rolled back already; Keycloak answers with this page.
         } catch (RuntimeException failed) {
             session.getTransactionManager().setRollbackOnly();
             throw refused();
@@ -145,19 +157,15 @@ public final class BrokerLinkCommitGuard {
      * active, every Microsoft callback (including native/A6) joins this narrow transaction guard.
      * Try-lock instead of waiting: native insertion already holds a user FK (and FORCE can have
      * written names), so waiting for another callback's subject lock could invert lock order.
-     * PostgreSQL only; unsupported databases fail closed here, never fall back to an unlocked read.
+     * A database without that lock locks the realm row instead, never reads unlocked.
      */
     private static void protectSubject(KeycloakSession session, RealmModel realm, UserModel user,
                                        BrokeredIdentityContext broker) {
         JpaConnectionProvider jpa = session.getProvider(JpaConnectionProvider.class);
         if (jpa == null || broker.getId() == null || broker.getId().isBlank()) throw refused();
         var em = jpa.getEntityManager();
-        String scope = "sky-broker-subject:" + realm.getId().length() + ":" + realm.getId()
-                + ":" + broker.getIdpConfig().getAlias().length() + ":" + broker.getIdpConfig().getAlias()
-                + ":" + broker.getId().length() + ":" + broker.getId();
-        Object claimed = em.createNativeQuery("select pg_try_advisory_xact_lock(hashtextextended(:scope,0))")
-                .setFlushMode(FlushModeType.COMMIT).setParameter("scope", scope).getSingleResult();
-        if (!Boolean.TRUE.equals(claimed)) throw refused();
+        if (!OwnershipKeys.claim(em, realm, OwnershipKeys.NO_WAIT,
+                OwnershipKeys.subject(realm, broker.getIdpConfig().getAlias(), broker.getId()))) throw refused();
         List<?> owners = em.createNativeQuery("select USER_ID from FEDERATED_IDENTITY where REALM_ID=:realm"
                         + " and IDENTITY_PROVIDER=:provider and FEDERATED_USER_ID=:subject")
                 .setFlushMode(FlushModeType.COMMIT).setParameter("realm", realm.getId())

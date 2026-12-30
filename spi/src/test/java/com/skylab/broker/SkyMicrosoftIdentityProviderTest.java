@@ -134,7 +134,7 @@ class SkyMicrosoftIdentityProviderTest {
 
     @Test
     void aRefusedLinkEndsWithKeycloaksOwnLinkErrorAndNeverReachesTheLink() {
-        for (boolean refused : new boolean[]{true, false}) {
+        for (String refusal : new String[]{"ytuLinkSchoolEmailInUse", "ytuLinkBusy", null}) {
             KeycloakSession session = mock(KeycloakSession.class);
             RealmModel realm = mock(RealmModel.class);
             AuthenticationCallback keycloak = mock(AuthenticationCallback.class);
@@ -145,15 +145,16 @@ class SkyMicrosoftIdentityProviderTest {
             Response linked = mock(Response.class);
             Response error = mock(Response.class);
             when(keycloak.authenticated(context)).thenReturn(linked);
-            when(keycloak.error(obs, "federated_identity_account_exists", "ytuLinkSchoolEmailInUse")).thenReturn(error);
+            when(keycloak.error(obs, "ytuLinkBusy".equals(refusal) ? "identity_provider_error"
+                    : "federated_identity_account_exists", refusal)).thenReturn(error);
             try (MockedStatic<YtuLinkGuard> guard = mockStatic(YtuLinkGuard.class)) {
-                guard.when(() -> YtuLinkGuard.refuses(session, realm, context)).thenReturn(refused);
+                guard.when(() -> YtuLinkGuard.refusal(session, realm, context)).thenReturn(refusal);
 
                 Response answer = new SkyMicrosoftIdentityProvider.LinkCheckingCallback(session, realm, keycloak)
                         .authenticated(context);
 
-                assertSame(refused ? error : linked, answer);
-                verify(keycloak, times(refused ? 0 : 1)).authenticated(context);
+                assertSame(refusal != null ? error : linked, answer);
+                verify(keycloak, times(refusal != null ? 0 : 1)).authenticated(context);
             }
         }
     }

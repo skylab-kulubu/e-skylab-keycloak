@@ -13,7 +13,7 @@ import org.keycloak.util.JsonSerialization;
 import java.io.IOException;
 
 /**
- * Keycloak's {@code idp_link} action ("YTÜ hesabını bağla") with two additions; everything else is
+ * Keycloak's {@code idp_link} action ("YTÜ hesabını bağla") with three additions; everything else is
  * Keycloak's own. Same provider ID: Keycloak keeps a custom factory over an internal one with the
  * same ID, so the realm's required action needs no change.
  *
@@ -24,8 +24,11 @@ import java.io.IOException;
  *   <li>A link refused because the School e-mail is proven on another account ({@link YtuLinkGuard})
  *       goes back to the application that asked for it, with
  *       {@code kc_action_status=}{@value #SCHOOL_EMAIL_IN_USE}, so the application can say what to do
- *       next. An application that does not know the value treats it as a failed link. The sign-up's own
- *       YTÜ step has no application page to return to yet: there Keycloak's error page says it.</li>
+ *       next. An application that does not know the value treats it as a failed link. A link that could
+ *       not be checked in time goes back as Keycloak's plain {@value #ERROR}: the person can try again.</li>
+ *   <li>The sign-up's own YTÜ step has no application page to return to yet. Its account is open and
+ *       stays open: the sign-up goes on to its last page, which shows why the YTÜ account was not
+ *       linked.</li>
  * </ul>
  */
 public final class SkyIdpLinkAction extends IdpLinkAction {
@@ -34,6 +37,8 @@ public final class SkyIdpLinkAction extends IdpLinkAction {
     static final String ACCOUNT_ADDRESS = "skyLinkAccountAddress";
     /** The {@code kc_action_status} of the refusal; Account Center reads it. */
     static final String SCHOOL_EMAIL_IN_USE = "school_email_in_use";
+    /** Keycloak's own {@code kc_action_status} of a failed action. */
+    static final String ERROR = "error";
 
     @Override
     public void requiredActionChallenge(RequiredActionContext context) {
@@ -52,7 +57,8 @@ public final class SkyIdpLinkAction extends IdpLinkAction {
     @Override
     public void processAction(RequiredActionContext context) {
         AuthenticationSessionModel auth = context.getAuthenticationSession();
-        if (AfterSignUpState.present(auth) || !refusedForTheSchoolEmail(auth)) {
+        String refusal = refusal(auth);
+        if (refusal == null) {
             super.processAction(context);
             return;
         }
@@ -61,24 +67,29 @@ public final class SkyIdpLinkAction extends IdpLinkAction {
         auth.removeAuthNote(IDP_LINK_ERROR);
         // As AuthenticationManager.setKcActionStatus ends an application's action, with our own value.
         // The action is over by then, so the "cancelled" Keycloak would write next no longer applies.
-        auth.setClientNote(Constants.KC_ACTION_STATUS, SCHOOL_EMAIL_IN_USE);
+        boolean signUp = AfterSignUpState.present(auth);
+        auth.setClientNote(Constants.KC_ACTION_STATUS,
+                !signUp && YtuLinkGuard.SCHOOL_EMAIL_IN_USE.equals(refusal) ? SCHOOL_EMAIL_IN_USE : ERROR);
         auth.removeClientNote(Constants.KC_ACTION);
         auth.removeClientNote(Constants.KC_ACTION_EXECUTING);
+        if (signUp) {
+            SignUpCredentialsRequiredAction.tellWhyNotLinked(auth, refusal);
+        }
         context.cancel();
     }
 
-    /** Whether the link has come back from Microsoft with {@link YtuLinkGuard}'s refusal. */
-    private static boolean refusedForTheSchoolEmail(AuthenticationSessionModel auth) {
+    /** {@link YtuLinkGuard}'s refusal the link has come back from Microsoft with, or null. */
+    private static String refusal(AuthenticationSessionModel auth) {
         String error = auth.getAuthNote(IDP_LINK_ERROR);
         if (error == null || !Boolean.parseBoolean(auth.getAuthNote(KC_ACTION_LINKING_IDENTITY_PROVIDER))
                 || !RequiredActionContext.KcActionStatus.ERROR.name().equals(auth.getAuthNote(IDP_LINK_STATUS))) {
-            return false;
+            return null;
         }
         try {
-            return YtuLinkGuard.SCHOOL_EMAIL_IN_USE.equals(
-                    JsonSerialization.readValue(error, FormMessage.class).getMessage());
+            String message = JsonSerialization.readValue(error, FormMessage.class).getMessage();
+            return YtuLinkGuard.SCHOOL_EMAIL_IN_USE.equals(message) || YtuLinkGuard.BUSY.equals(message) ? message : null;
         } catch (IOException unreadable) {
-            return false; // Keycloak's own code reads it again and reports it.
+            return null; // Keycloak's own code reads it again and reports it.
         }
     }
 

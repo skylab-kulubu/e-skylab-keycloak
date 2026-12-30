@@ -24,9 +24,9 @@ Taban adres: `https://e.yildizskylab.com/realms/e-skylab/sky-handoff/v1`
   bağlantısı yok (tema sayfayı çizemezse yerleşik düz sayfa).
 - Hedefler istemci öznitelikleridir (`sky.handoff.enabled`, `signInPath`,
   `returnParam`); köken her zaman `https://*.yildizskylab.com`.
-- `GET admin/targets` / `PUT admin/targets/{clientId}`: superadmin sayfasının
+- `GET admin/targets` / `PUT admin/targets/{clientId}`: yönetim paneli sayfasının
   kullandığı dar yönetim uçları; yalnız `/ADMIN` grubunun üyeleri (alt grup
-  üyeliği de sayılır), yalnız superadmin'in `admin` istemcisinin (`azp`) çevrimiçi
+  üyeliği de sayılır), yalnız yönetim panelinin `admin` istemcisinin (`azp`) çevrimiçi
   token'ıyla. Grup `KC_SPI_REALM_RESTAPI_EXTENSION__SKY_HANDOFF__ADMIN_GROUP` ya da
   `SKY_HANDOFF_ADMIN_GROUP`, istemci `..._ADMIN_CLIENT` ya da
   `SKY_HANDOFF_ADMIN_CLIENT` ile değişir; grup yoksa herkes `403` alır. Yalnız üç
@@ -178,15 +178,15 @@ uzlaştırma yeniden yazımından sonra korunduklarını doğrular):
   `//`, `..`, `.` parçası, sorgu ve parça olamaz.
 - `returnParam`: `^[A-Za-z][A-Za-z0-9_]{0,31}$`.
 
-## Yönetim uçları (superadmin)
+## Yönetim uçları
 
-Hedefleri yalnız SKY LAB yöneticileri değiştirir; superadmin'in "SkyApp'ten geçiş" sayfası bu
+Hedefleri yalnız SKY LAB yöneticileri değiştirir; yönetim panelinin "SkyApp'ten geçiş" sayfası bu
 uçları sunucu tarafından, oturum açmış yöneticinin kendi token'ıyla çağırır. Core'a yeni bir
 Keycloak yetkisi verilmez.
 
-- **Kim:** Keycloak'ın doğruladığı bir bearer token; `azp`'si superadmin'in istemcisi **`admin`**,
+- **Kim:** Keycloak'ın doğruladığı bir bearer token; `azp`'si yönetim panelinin istemcisi **`admin`**,
   canlı ve **çevrimiçi** bir oturuma bağlı (`sid`), etkin bir kişi ve bu kişi Keycloak grubu
-  **`/ADMIN`**'in üyesi (superadmin ve core'un yönetici saydığı grup). Üyelik token claim'lerinden
+  **`/ADMIN`**'in üyesi (yönetim panelinin ve core'un yönetici saydığı grup). Üyelik token claim'lerinden
   değil kişinin grup eşlemelerinden okunur; `/ADMIN`'in herhangi bir alt grubunun üyeliği de sayılır
   (Keycloak'ın `isMemberOf` anlamı). Başka istemcilerin (`my.`, SkyApp, `admin-cli` …) token'ları,
   kişi `/ADMIN` üyesi olsa da reddedilir.

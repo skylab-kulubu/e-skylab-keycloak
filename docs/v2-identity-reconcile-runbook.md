@@ -870,7 +870,7 @@ silinir ve önceki Keycloak imajına dönülür; öbür üç servisin token'ı d
 
 ## 12. inscribed: site istemcilerinde roller ve düz `roles` claim'i ([ADR 0056](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md))
 
-CMS, Fatih'in inscribed'ına geçer. inscribed External modda token'ı `aud=skycms` ile
+CMS, inscribed'dır. inscribed External modda token'ı `aud=skycms` ile
 doğrular, kiracıyı `azp`'den, yetkileri **tek, sabit, düz** bir claim'den okur:
 `roles`. Eski CMS `cms:access`'i `resource_access[azp].roles`'tan okuyordu; bu yol
 istemciye göre değiştiği için inscribed onu okuyamaz. inscribed'ın yetenekleri
@@ -1082,8 +1082,6 @@ Access token'a şunlar girer:
    sadece tam yollu Group Membership mapper'ları taşıyorsa yapılır. O da yoksa istemci mapper'ı
    `groups` eklenir. `groups`'u başka biçimde (düz adlarla) yazan bir mapper `PROBLEM`'dir;
    dokunulmaz.
-
-`frontend-main` kurulmaz: bugün sandbox'ta ana site uygulaması yok. Olunca aynı betiğe eklenir.
 
 CMS rolleri, düz `roles` claim'i ve service account'un `content:read` + `schema:sync`'i bu
 betiğin işi değil. Ardından §12'deki betik koşar:
@@ -2442,11 +2440,6 @@ Kuru koşu aynı satırı ve `would kcadm update clients/<id>` satırını basar
 `adminUrl` ve ön kanal çıkış adresi yönetilmez; başka bir ada işaret eden mutlak bir değer
 `WARNING` basar (`/` ile başlayan göreli değer basmaz).
 
-**Yayın sırası:** bu adımı içeren sürüm `notify.` geçiş penceresinde canlıya çıkar. DNS, Dokploy alan
-adı, sertifika ve skynotify-frontend'in `AUTH_URL`'i `notify.`'da hazır olur; aynı pencerede
-uzlaştırıcı eski adları kaldırır. Uzlaştırıcı daha önce koşarsa `iletisim.`'ten giriş kesilir ve
-`notify.` henüz açılmamıştır.
-
 **Geri dönüş:** `KEYCLOAK_SKYNOTIFY_UI_ORIGINS` kökenleri ezer (boşlukla ayrılmış, ilki arayüzün kendi
 adresi). Eski ada dönmek için uzlaştırma bu değerle koşar:
 `KEYCLOAK_SKYNOTIFY_UI_ORIGINS="https://iletisim.yildizskylab.com"`
@@ -3654,16 +3647,10 @@ ya da tohumlanmadan SkyNotify'ın ucu kimseye açık değildir (zararsız; kayı
 DK'nın SkyNotify'a girmesi için `skynotify:access`, gönderim sayfasını açması için `skynotify:mails:read`
 gerekir; ikisi de aşağıdaki tohum ekiyle DK'ya verilir.
 
-**Bilinçli sapma: DK hem içeriği açar hem açılış kaydını okur.** DK
-`skynotify:system-mails:read`'i (ADMIN, YK, DK) korur: "DK her şeyin sahibi, her şeyi görebilmeli"; DK
-kulübün denetim organıdır, tam görünürlük ister. Bu rol maskeli içeriği açar, yani DK kendi açışlarının
-kaydını da okur. NIST SP 800-53 AU-9(4)'ün görevler ayrılığından (denetlenen kendi kaydını okumaz) ve
-Purview'daki ayrımdan bilinçli sapmadır; gerekçe kulüp yönetiminin kararıdır. Telafi: DK'nın açışları da
-`sent_content_views`'a yazılır ve "Kim açtı"da görünür kalır; kayıt yalnız eklenir, hiçbir rol onu
-gizlemez ya da silemez (yalnız `SENT_CONTENT_VIEWS_RETENTION_DAYS` sonunda süpürülür). ADMIN ve YK
-içeriği açar, kaydı okumaz. DK'nın `system-mails:read`'i bugüne kadar `skynotify:access` ve
-`skynotify:mails:read` olmadığı için fiilen çalışmıyordu; bu yayınla DK maskeli içerik dahil bütün
-gönderimleri açabilir hale gelir.
+**DK hem içeriği açar hem açılış kaydını okur.** DK `skynotify:system-mails:read`'i (ADMIN, YK, DK)
+korur; bu rol maskeli içeriği açar. DK'nın açışları da `sent_content_views`'a yazılır ve "Kim açtı"da
+görünür; kayıt yalnız eklenir, hiçbir rol onu gizlemez ya da silemez (yalnız
+`SENT_CONTENT_VIEWS_RETENTION_DAYS` sonunda süpürülür). ADMIN ve YK içeriği açar, kaydı okumaz.
 
 **DK'nın SkyNotify okuması: `skynotify:access` ve `skynotify:mails:read`.** DK her şeyi
 okur, hiçbir şeyi değiştirmez (Entra Global Reader; denetim kaydı için Audit Reader karşılığı
@@ -3741,7 +3728,7 @@ rolünü `/ROLLER` altındaki bir yaprağa üye olarak alır; yaprak tek bir ist
 | `CORE-UYELIK-KAYIT` | `core` `membership:record` (yetki paketi "Üyelik kaydı": üyelik ücretini alır ve panelde işler, iptal edemez; rol başka hiçbir gruba verilmez, §19) |
 | `SKYCLOUD-ACCESS`, `SKYCLOUD-ADMIN` | `skycloud` `skycloud:access`, `admin` (SkyCloud/Nextcloud yöneticisi) |
 
-SkyCloud kullanılıyor ve kalıyor (S8'in SkyCloud kısmını değiştirir): erişim ve
+SkyCloud'da erişim ve
 yönetici rolü yaprak olur, liderler `skycloud:access`'i Leader grubundan alır (§27). `SKYCLOUD-ADMIN`'in
 rol adı (`admin`) F0 ölçümündeki `f3|kayip|skycloud|admin` satırından alındı; production kuru
 koşusunda `the role skycloud/admin does not exist` uyarısı çıkarsa ad `role-groups.json`'da
@@ -3827,7 +3814,7 @@ Rol F3'te kalkmadan önce bunlar client rolü olarak doğrudan Leader grupların
 | İstemci / rol | Neden |
 | --- | --- |
 | ~~`forms` `skyforms:access`~~ | **Bilet 03'ten (2026-10-23) beri yazılmaz**: Forms koltuğu uygulama rolüdür, köklerin ve `/ROLLER`'in dışındaki ataması panelindir (§33). Betiğin önceden yaptığı eşlemeler yerinde kalır; bütün en üst ekiplere tek seferlik başlangıç ataması (§33.3) verir |
-| `skycloud` `skycloud:access` (isteğe bağlı) | SkyCloud kullanılıyor ve kalıyor; bugün `_LEADER` composite'iyle geliyor, liderler F3'te kaybetmesin diye. `skycloud` yoksa (sandbox) `WARNING` ile atlanır |
+| `skycloud` `skycloud:access` (isteğe bağlı) | Bugün `_LEADER` composite'iyle geliyor, liderler F3'te kaybetmesin diye. `skycloud` yoksa (sandbox) `WARNING` ile atlanır |
 
 Composite'in öbür üç Forms rolü (`skyforms:form:manage`, `skyforms:response:manage`,
 `skyforms:feedback:manage`) **verilmez**: Forms depolarında okuyan yok, F3 kilidi onları ölü sayar;

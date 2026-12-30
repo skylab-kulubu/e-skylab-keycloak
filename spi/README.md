@@ -23,8 +23,8 @@ sağlayıcıları, olay kaydı, User Profile) kullanır; ikinci bir kullanıcı 
 
 | Keycloak SPI'ı | Sağlayıcı kimliği | Sınıf | Ne yapar | Ayrıntı |
 | --- | --- | --- | --- | --- |
-| `AuthenticatorFactory` | `sky-username-password-form` | `authenticator.SkyUsernamePasswordFormFactory` | Parolalı girişte kullanıcı adı, birincil, okul, kişisel ve kulüp e-postasını kabul eder | [Giriş akışları](../docs/login-flows.md#parolalı-girişte-dört-tanımlayıcı-k4) |
-| `AuthenticatorFactory` | `sky-reset-credentials-choose-user` | `authenticator.SkyResetCredentialChooseUser` | "Şifremi unuttum"da aynı tanımlayıcılarla kişiyi bulur | [Giriş akışları](../docs/login-flows.md#parola-sıfırlama-k4b-ve-otp-doğrulaması) |
+| `AuthenticatorFactory` | `sky-username-password-form` | `authenticator.SkyUsernamePasswordFormFactory` | Parolalı girişte kullanıcı adı, birincil, okul, kişisel ve kulüp e-postasını kabul eder | [Giriş akışları](../docs/login-flows.md#parolalı-girişte-dört-tanımlayıcı) |
+| `AuthenticatorFactory` | `sky-reset-credentials-choose-user` | `authenticator.SkyResetCredentialChooseUser` | "Şifremi unuttum"da aynı tanımlayıcılarla kişiyi bulur | [Giriş akışları](../docs/login-flows.md#parola-sıfırlama-ve-otp-doğrulaması) |
 | `AuthenticatorFactory` | `sky-ytu-first-login` | `authenticator.SkyYtuFirstLogin` | İlk YTÜ girişinde okul adresini doğrulanmış birincil e-posta yapar | [Giriş akışları](../docs/login-flows.md) |
 | `AuthenticatorFactory` | `sky-email-code` | `account.EmailCodeAuthenticatorFactory` | "E-postayla devam et": giriş kodu ve e-postayla kayıt | [Giriş akışları](../docs/login-flows.md#e-postayla-devam-et-giriş-kodu-spi-1210) |
 | `AuthenticatorFactory` | `sky-existing-account-prompt`, `sky-broker-review-profile`, `sky-existing-account-proven` | `account.SkyExistingAccountPromptFactory` (+ `$Review`, `$Proven`) | Yeni Microsoft hesabını mevcut SKY LAB hesabına kanıtla bağlar | [broker-existing-account.md](../docs/broker-existing-account.md) |

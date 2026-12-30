@@ -147,7 +147,7 @@ geri alması bu yayında geri dönüş değildir.
   `http(s)://`, `mailto:`, `tel:` ile başlıyorsa bırakır, `fixURLs` bu öneki değiştiremez (çift
   kodlanmış karakter başvurularıyla denendi). Tema değişmedi.
 - Organizations, SAML, X.509, Kerberos, CIBA, dinamik istemci kaydı, Authorization Services ve
-  Standard Token Exchange (yalnız admin panelinin istemcisinde açık, panel henüz kullanmıyor) bu
+  Standard Token Exchange (yalnız admin panelinin istemcisinde açık) bu
   sürümün kırıcı değişikliklerinden etkilenecek biçimde kullanılmıyor.
 - 26.8.3: PAR, cihaz yetkilendirmesi ve CIBA parametre sınırları (kullanılmıyor; CIBA her istemcide
   kapalı), "Link only" kimlik sağlayıcıları (yok), istemci kaydı uç noktasının bearer token denetimi

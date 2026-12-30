@@ -34,7 +34,7 @@ docker pull ghcr.io/skylab-kulubu/e-skylab-keycloak:production
 | --- | --- |
 | `production` | Canlıda çalışan imaj; `production` dalının her yayınında güncellenir |
 | `sha-<commit>` | `production` dalının tek bir commit'inin değişmez imajı |
-| `X.Y.Z`, `latest` | Yalnız `vX.Y.Z` etiketinde yayımlanır (son: `26.7.4`, 2026-09-20; güncel değil, `production`'ı kullanın) |
+| `vX.Y.Z`, `vX.Y`, `vX`, `latest` | GitHub Release yayımlanınca var olan imaja eklenir (`vX.Y`, `vX` ve `latest` yalnız kendi dizisinin en yeni kararlı sürümüne); deponun kendi sürümüdür, Keycloak'ınki değil |
 
 Bilgisayarında denemek için [`examples/docker-compose.yml`](examples/docker-compose.yml)
 imajı kendi PostgreSQL ve RabbitMQ'suyla ve entegrasyon testlerinin örnek realm'iyle
@@ -207,8 +207,7 @@ Terimler e-skylab [CONTEXT.md](https://github.com/skylab-kulubu/e-skylab/blob/ma
 | `sky-handoff` | `/realms/{realm}/sky-handoff/v1` | SkyApp'in bir SKY LAB sitesini WebView'inde oturum açık açmasını sağlar ([ADR 0048](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md)) | [docs/sky-handoff-api.md](docs/sky-handoff-api.md) |
 | `sky-club-email` | `/realms/{realm}/sky-club-email/v1` | SkyMail'in verdiği etkin kulüp adresini kişinin hesabına `clubEmail` olarak yazar ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)) | [docs/sky-club-email-api.md](docs/sky-club-email-api.md) |
 
-Platformun ortak API belge sayfası (Scalar) `api.yildizskylab.com` kökünde hazırlanıyor;
-henüz canlı değil.
+Platformun ortak API belge sayfası (Scalar) `https://api.yildizskylab.com` kökündedir.
 
 ## Olaylar
 
@@ -221,6 +220,7 @@ CloudEvents 1.0 ikili kipinde yayımlar. Exchange production'da `keycloak.events
 | `KK.EVENT.CLIENT.{realm}.SUCCESS.{clientId}.{eventType}` | `REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROFILE`, `DELETE_ACCOUNT`, `UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL`, `FEDERATED_IDENTITY_LINK`, `REMOVE_FEDERATED_IDENTITY` |
 | `KK.EVENT.ADMIN.{realm}.SUCCESS.USER.{operation}` | Admin API'siyle kullanıcı `CREATE`, `UPDATE`, `DELETE` |
 | `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP.DELETE` | Grup silme |
+| `KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP_MEMBERSHIP.{operation}` | Gruba ekleme `CREATE`, gruptan çıkarma `DELETE`; `KK_TO_RMQ_ADMIN_RESOURCES` yoksa yayımlanır, ayar listeyi daraltır |
 
 Tüketici core'dur. Sözleşme [`rabbitmq-provider/asyncapi.json`](rabbitmq-provider/asyncapi.json)
 (AsyncAPI 3.0.0); gövde, başlıklar, metrikler ve ayarlar:

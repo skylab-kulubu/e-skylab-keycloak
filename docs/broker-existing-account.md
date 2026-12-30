@@ -33,9 +33,9 @@ Tek başına B12 `off`, YTÜ akış bağlamasını geri almaz; bunun ayrı bayra
 
 Bu özellik PostgreSQL gerektirir; PostgreSQL 17 ve `Dockerfile`'daki Keycloak sürümüyle (26.8.3)
 sınanır.
-Kapalıyken H2 dahil mevcut native davranış değişmez. Açıkken PostgreSQL'in dar
-transaction kilidi kullanılamıyorsa bağlantı güvenli biçimde reddedilir; kilitsiz
-fallback yoktur. Sandbox yürüyüşü ve yayın onayı tamamlanmadan kayıt özelliği
+Kapalıyken native adımlar değişmez; yalnız ilk girişin bağlantısı yazılırken okul adresi ve
+Microsoft hesabı yeniden denetlenir. Dar transaction kilidi olmayan veritabanında (geliştirme
+H2'si) realm satırı kilitlenir; kilitsiz fallback yoktur. Sandbox yürüyüşü ve yayın onayı tamamlanmadan kayıt özelliği
 canlıda açılmaz. Bu belge bir yayın onayı değildir.
 
 IdP alias kaynağı bütün yeni adımlarda `SKY_ACCOUNT_YTU_IDP_ALIAS`, yoksa `OBS`'dir. Bu
@@ -79,8 +79,8 @@ güncel target row'u `FOR UPDATE NOWAIT`, mevcut OTP row'larını da `FOR UPDATE
 ile tutar. Cache yerine yeni scalar sorgularla primary, enabled, normal hesap,
 OTP snapshot ve etkin akış yapılandırmasını yeniden denetler. Süre kilitlerden sonra
 ve Keycloak transaction prepare aşamasında tekrar denetlenir. Hata native link
-inserti dahil transaction'ı rollback eder. Burada global realm/ownership kilidi
-alınmaz ve data-marshaller getter'ına yan etki eklenmez.
+inserti dahil transaction'ı rollback eder. Burada global realm kilidi alınmaz, dar adres ve
+Microsoft hesabı kilitleri beklemeden denenir; data-marshaller getter'ına yan etki eklenmez.
 
 Keycloak 26.8.3'ün federated identity PK'si `(provider, local user)`'dır; external
 subject indeksi unique değildir. Bu yüzden özellik açıkken mevcut native/A6 dahil
@@ -88,7 +88,8 @@ bütün SKY Microsoft callback'leri `(realm, alias, external subject)` için Pos
 transaction advisory **try**-lock ve güncel owner sorgusuna katılır. Kilit doluysa
 beklemek yerine rollback edip yeniden deneme gerekir. Böylece native insertin
 aldığı FK kilidinden sonra başka callback'i bekleyen bir kilit döngüsü kurulmaz.
-Özellik kapalıyken bu ek ortak guard çalışmaz. A6'ya B12 code/proof şartı eklenmez.
+Özellik kapalıyken bu ek ortak guard çalışmaz; ilk girişin bağlantısı yazılırken yapılan okul adresi ve
+Microsoft hesabı denetimi ise her realm'de çalışır. A6'ya B12 code/proof şartı eklenmez.
 A6 bu guard'dan önce, özellikten bağımsız olarak okul adresini de denetler ve aynı Microsoft
 hesabı ya da adres başka hesapta kanıtlıysa kişiye söyleyerek reddeder:
 [YTÜ hesabını bağlarken](login-flows.md#ytü-hesabını-bağlarken-okul-adresi-başka-hesaptaysa).

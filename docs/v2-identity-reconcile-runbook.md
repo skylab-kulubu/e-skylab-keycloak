@@ -4426,7 +4426,7 @@ alan `sign-up`). Yürütme ve ayar realm'e özel olduğu için sandbox ve canlı
   "birkaç saniye sonra yeniden dene" der. Kullanıcı adı da seçilince bir dakika tutulur.
 - Kayıt, Hesap Merkezi'nin son e-posta doğrulaması/birincil değişimi ve ilk YTÜ girişindeki kişisel
   e-posta teklifinin doğrulaması ayrıca realm satırında aynı **veritabanı transaction kilidini** alır
-  (`EmailAddressOwnership`, `PESSIMISTIC_WRITE`). Kilit ilk sahiplik yazımından önce alınır ve
+  (`EmailAddressOwnership`, `PESSIMISTIC_WRITE`), ardından adresin kendi dar kilidini. Kilit ilk sahiplik yazımından önce alınır ve
   commit/rollback'e kadar kalır; altında posta ya da Graph çağrısı yapılmaz. Kilit sonrası scalar ID
   sorgusu birincil adresi, kullanıcı adını, kişisel ve okul adresi özniteliklerini taze veritabanından
   denetler; Keycloak'ın eski kullanıcı önbelleği olumsuz sonucu yeni sahibin üstünü örtemez. DB'nin

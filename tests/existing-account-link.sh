@@ -854,19 +854,33 @@ release_key
 follow "$JAR" "$(sed -E 's/session_code=[^&]*&//' <<<"$answer")"
 [[ $LANDED == app ]] || fail "a reload did not open the account ($(page_summary))"
 [[ $(links "$(user_by_username "$MOCK_USERNAME" | jq -r .id)") == 1 ]] || fail 'the account opened by the reload has no link'
-# The second request of a first login does not wait at all; a reload of it writes the link.
+# The second request of a first login waits as well: a lock released in time only delays it.
+second=$(local_person busy-second busy.second@example.invalid)
 mock_person busy-second@std.yildiz.edu.tr 'Fizik'
-ytu_login busy-second "$MOCK_USERNAME"
-walk "$(form_action '')" --data-urlencode sky-existing-account-action=new-account
-paused_before_the_link busy-second
+to_second_request() {
+  local mails
+  mails=$(mail_count busy.second@example.invalid)
+  ytu_login "$1" "$MOCK_USERNAME"
+  link_action existing
+  link_action send --data-urlencode username=busy-second
+  for _ in $(seq 1 30); do (($(mail_count busy.second@example.invalid) > mails)) && break; sleep 1; done
+  code=$(mail_code busy.second@example.invalid)
+  walk "$(form_action '')" --data-urlencode sky-existing-account-action=verify --data-urlencode "code=$code"
+  paused_before_the_link "$1"
+}
+to_second_request busy-second-late
 hold_key "$(subject_key "$MOCK_ID")"
 request "$FIRST_JAR" "$SECOND_REQUEST"
-is_busy_page || fail "a second request whose Microsoft account is held did not ask to try again (HTTP $STATUS)"
-first=$(user_by_username "$MOCK_USERNAME" | jq -r .id)
-[[ $(links "$first") == 0 ]] || fail 'a link was written without the lock'
+[[ $STATUS == 503 && $BODY == *"$(message_en ytuFirstLoginBusy)"* && $(links "$second") == 0 ]] \
+  || fail "a second request whose Microsoft account stays held did not say to sign in again (HTTP $STATUS)"
 release_key
+to_second_request busy-second-again
+hold_key "$(subject_key "$MOCK_ID")"
+(sleep 2; release_key) &
+release=$!
 follow "$FIRST_JAR" "$SECOND_REQUEST"
-[[ $LANDED == app && $(links "$first") == 1 ]] || fail "a reload did not write the link ($(page_summary))"
+wait "$release" || fail 'the lock was not released'
+[[ $LANDED == app && $(links "$second") == 1 ]] || fail "a lock released in time kept the link from being written ($(page_summary))"
 # The login events name the refusal only by its key, never the address or the Microsoft account.
 kcadm get events -r "$REALM" -q "user=$busy" -q max=100 | jq -e --arg address busy-a6@std.yildiz.edu.tr --arg subject "$busy_subject" '
   map(select(.error != null)) | length > 0

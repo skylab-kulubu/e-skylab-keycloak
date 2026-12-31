@@ -37,10 +37,12 @@ bağlamayı engellemez; adresi yalnız yazmış biri gerçek sahibini durduramaz
   tamamlanamadı. Sayfayı yenileyip yeniden dene." der, yenilenen sayfa kaldığı yerden sürer. Olay
   kaydına adres ya da Microsoft kimliği eklenmez.
 - **İlk girişin iki isteği.** Keycloak hesabı bir istekte açar, bağlantıyı sonraki istekte yazar; ilk
-  isteğin kilitleri arada biter. `BrokerLinkCommitGuard` bağlantı yazılırken denetimi beklemeden
-  yineler. Arada aynı YTÜ hesabı başka hesaba bağlandıysa bağlantı geri alınır ve kişi aynı metni
-  görür. Bu, "hesabın var mı" sorusu kapalı realm'de de çalışır. Açılmış hesap bağlantısız ve
-  adresi doğrulanmamış kalır; kişinin sonraki YTÜ girişi bağlantının olduğu hesabı açar.
+  isteğin kilitleri arada biter. `BrokerLinkCommitGuard` bağlantı yazılırken aynı kilitlerle denetimi
+  yineler; kilit beş saniyede alınamazsa kişiye yeniden giriş yapması söylenir (Keycloak o isteğin
+  kodunu tükettiği için yenilemek işe yaramaz). Arada aynı YTÜ hesabı başka hesaba bağlandıysa
+  bağlantı geri alınır ve kişi aynı metni görür. Bu, "hesabın var mı" sorusu kapalı realm'de de
+  çalışır. Açılmış hesap bağlantısız ve adresi doğrulanmamış kalır; kişinin sonraki YTÜ girişi
+  bağlantının olduğu hesabı açar.
 - **Var olan hesabı seçen kişi.** "Evet, giriş yap ve bağla" ile seçilen hesaba, okul adresi üçüncü
   bir hesapta kanıtlıysa bağlantı yazılmaz. Kişi hesabını yazdığı sayfaya aynı metinle döner.
 - **Kapanmayan yollar.** Öbür hesaptaki doğrulanmamış birincil, bağlamadan sonra giriş koduyla ya da

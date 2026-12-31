@@ -80,7 +80,7 @@ ile tutar. Cache yerine yeni scalar sorgularla primary, enabled, normal hesap,
 OTP snapshot ve etkin akış yapılandırmasını yeniden denetler. Süre kilitlerden sonra
 ve Keycloak transaction prepare aşamasında tekrar denetlenir. Hata native link
 inserti dahil transaction'ı rollback eder. Burada global realm kilidi alınmaz, dar adres ve
-Microsoft hesabı kilitleri beklemeden denenir; data-marshaller getter'ına yan etki eklenmez.
+Microsoft hesabı kilitleri en çok beş saniye beklenir; data-marshaller getter'ına yan etki eklenmez.
 
 Keycloak 26.8.3'ün federated identity PK'si `(provider, local user)`'dır; external
 subject indeksi unique değildir. Bu yüzden özellik açıkken mevcut native/A6 dahil

@@ -64,6 +64,16 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
             </div>
           )}
 
+          {kcContext.pageId === "link-idp-action.ftl" && kcContext.skyLinkAccountAddress && (
+            <div id="sl-link-account" className="sl-legacy-attempted-user">
+              <span className="sl-legacy-attempted-user__label">{msgStr("skylabLinkAccountLabel")}</span>
+              {kcContext.skyLinkAccountName && (
+                <span className="sl-legacy-attempted-user__name">{kcContext.skyLinkAccountName}</span>
+              )}
+              <span className="sl-legacy-attempted-user__address">{kcContext.skyLinkAccountAddress}</span>
+            </div>
+          )}
+
           {displayRequiredFields && (
             <p className="sl-legacy-required-note">
               <span aria-hidden="true">*</span> {msg("requiredFields")}
@@ -76,6 +86,15 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
     >
       <div className="sl-legacy-content">{children}</div>
       <BrokerLinkEscape kcContext={kcContext} i18n={i18n} />
+
+      {/* The account can have no password (its first YTÜ login stopped halfway): the login page's e-mail code opens it. */}
+      {kcContext.pageId === "login-idp-link-confirm.ftl" && (
+        <div className="sl-legacy-try-another-way">
+          <a id="sl-link-confirm-email-code" className="sl-text-button" href={url.loginRestartFlowUrl}>
+            {msgStr("confirmLinkEmailCode")}
+          </a>
+        </div>
+      )}
 
       {auth?.showTryAnotherWayLink && (
         <form

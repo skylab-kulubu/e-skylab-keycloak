@@ -253,6 +253,16 @@ stage_login_by_either_email() {
   [[ $(lbe_failures "$holder") == '0 false' ]] \
     || fail "K4: an ambiguous address charged the School e-mail's holder ($(lbe_failures "$holder"))"
   kcadm delete "attack-detection/brute-force/users/$other" -r "$V2_REALM" >/dev/null
+  # An address the first person never proved is the YTÜ-linked person's alone: it signs them in, and
+  # the first person's own password no longer opens anything with it.
+  kcadm update "users/$other" -r "$V2_REALM" -s emailVerified=false >/dev/null
+  lbe_expect_signed_in_as k4-school-over-unverified k4.shared@std.example.edu.tr "$client_secret" "$holder"
+  lbe_attempt k4-unverified-other k4.shared@std.example.edu.tr "$LBE_OTHER_PASSWORD" "$client_secret"
+  lbe_expect_answer 'unverified Primary of somebody else' "$wrong_password_answer" k4-other k4-holder
+  lbe_await_failures "$other" 1 'unverified Primary, charged like the stock form'
+  lbe_await_failures "$holder" 1 'wrong password of the person the address names'
+  kcadm delete "attack-detection/brute-force/users/$other" -r "$V2_REALM" >/dev/null
+  kcadm update "users/$other" -r "$V2_REALM" -s emailVerified=true >/dev/null
   # Without the second holder the same address is the first person's again.
   kcadm delete "users/$holder" -r "$V2_REALM" >/dev/null
   v2_login_account_center k4-shared-alone "$LBE_OTHER_PASSWORD" "$client_secret" k4.shared@std.example.edu.tr

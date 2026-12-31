@@ -60,6 +60,23 @@ describe("every Keycloak page renders inside the login page chrome", () => {
     document.documentElement.className = "";
   });
 
+  it("names the account a YTÜ link goes to, by name and address, and never guesses one", async () => {
+    const { container } = await renderPage("link-idp-action.ftl");
+    const account = container.querySelector("#sl-link-account");
+    expect(account).toHaveTextContent("Bağlanacak SKY LAB hesabı");
+    expect(account).toHaveTextContent("Ayşe Yılmaz");
+    expect(account).toHaveTextContent("ayse.yilmaz@example.com");
+    cleanup();
+
+    // Without the SPI's attributes (Keycloak's own action) the page is Keycloak's own.
+    const plain = getDevKcContextForPage("link-idp-action.ftl", "tr");
+    const { skyLinkAccountName, skyLinkAccountAddress, ...native } = plain as typeof plain & Record<string, unknown>;
+    expect([skyLinkAccountName, skyLinkAccountAddress]).toEqual(["Ayşe Yılmaz", "ayse.yilmaz@example.com"]);
+    const view = render(<KcPage kcContext={native as typeof plain} />);
+    await waitFor(() => expect(view.container.querySelectorAll("h1")).toHaveLength(1));
+    expect(view.container.querySelector("#sl-link-account")).toBeNull();
+  });
+
   it.each(themedPageIds)("%s uses the animated logo, glass card and KVKK footer", async pageId => {
     const { container } = await renderPage(pageId);
 
@@ -128,7 +145,7 @@ describe("every Keycloak page renders inside the login page chrome", () => {
       ["delete-credential.ftl", ["#kc-accept", "#kc-decline"]],
       ["terms.ftl", ["#kc-terms-text", "#kc-accept", "#kc-decline"]],
       ["idp-review-user-profile.ftl", ["#kc-idp-review-profile-form", "#firstName"]],
-      ["login-idp-link-confirm.ftl", ["#kc-register-form", "#updateProfile", "#linkAccount"]],
+      ["login-idp-link-confirm.ftl", ["#kc-register-form", "#updateProfile", "#linkAccount", "#sl-link-confirm-email-code"]],
       ["login-idp-link-email.ftl", ["#instruction1", "#instruction2", "#instruction3"]],
       ["passkey-offer.ftl", ["#kc-passkey-offer-form", 'button[name="passkey-choice"][value="yes"]', 'button[name="passkey-choice"][value="no"]']],
       [

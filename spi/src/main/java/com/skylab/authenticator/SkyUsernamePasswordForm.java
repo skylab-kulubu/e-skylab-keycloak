@@ -9,6 +9,7 @@ import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.FlowStatus;
 import org.keycloak.authentication.authenticators.browser.UsernamePasswordForm;
+import org.keycloak.authentication.authenticators.util.AuthenticatorUtils;
 import org.keycloak.events.Details;
 import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.KeycloakSession;
@@ -36,8 +37,12 @@ import java.util.Set;
  *       person's username in the field. Afterwards the attempted username is set back to what
  *       was typed: the login and reset-password pages show it again, and an address must never
  *       reveal whose username it is. Keycloak finds the person for brute-force accounting from
- *       that note, which no longer resolves, so a wrong password is counted here instead, with
- *       exactly the call Keycloak's flow makes, once.</li>
+ *       that note, which no longer resolves to them, so a wrong password is counted here instead,
+ *       with exactly the call Keycloak's flow makes, once.</li>
+ *   <li>The same, when the typed School e-mail is also that person's username while Keycloak's
+ *       lookup finds somebody else by it, whose unverified Primary e-mail it is ({@link
+ *       LoginIdentifiers}): no username can stand in, so Keycloak's own checks run on the person
+ *       directly, in the stock form's order.</li>
  * </ul>
  *
  * <p>The page also says whether the realm offers Self-registration on its "E-postayla devam et" step
@@ -104,9 +109,13 @@ public class SkyUsernamePasswordForm extends UsernamePasswordForm {
         if (match instanceof LoginIdentifiers.Person person && !person.byKeycloakLookup()) {
             // Found by a School or Personal e-mail alone. A username that Keycloak resolves to
             // somebody else (a legacy username equal to another person's e-mail) cannot stand in
-            // for the address, so that person is refused like a typo.
-            return usernameFindsTheSamePerson(context, person.user())
-                    ? signInByAddress(context, formData, identifier, person.user())
+            // for the address, so that person is refused like a typo; unless that username is what
+            // was typed, which LoginIdentifiers has already settled in this person's favour.
+            if (usernameFindsTheSamePerson(context, person.user())) {
+                return signInByAddress(context, formData, identifier, person.user());
+            }
+            return identifier.equalsIgnoreCase(person.user().getUsername())
+                    ? signInDirectly(context, formData, identifier, person.user())
                     : refuseAsUnknown(context, identifier);
         }
         return keycloakForm(context, formData);
@@ -149,13 +158,41 @@ public class SkyUsernamePasswordForm extends UsernamePasswordForm {
             context.getAuthenticationSession().setAuthNote(ATTEMPTED_USERNAME, identifier);
             context.getEvent().detail(Details.USERNAME, identifier);
         }
-        if (!signedIn
-                && context.getStatus() == FlowStatus.FAILURE_CHALLENGE
-                && context.getError() == AuthenticationFlowError.INVALID_CREDENTIALS
-                && KeycloakModelUtils.findUserByNameOrEmail(context.getSession(), context.getRealm(), identifier) == null) {
-            recordFailedLogin(context, user);
+        if (!signedIn) {
+            countWrongPassword(context, identifier, user);
         }
         return signedIn;
+    }
+
+    private boolean signInDirectly(AuthenticationFlowContext context, MultivaluedMap<String, String> formData,
+                                   String identifier, UserModel user) {
+        context.getEvent().detail(Details.USERNAME, identifier);
+        context.getAuthenticationSession().setAuthNote(ATTEMPTED_USERNAME, identifier);
+        if (!passwordAndAccountAreGood(context, user, formData)) {
+            countWrongPassword(context, identifier, user);
+            return false;
+        }
+        AuthenticatorUtils.processRememberMe(context, formData);
+        context.setUser(user);
+        return true;
+    }
+
+    /** Keycloak's checks of its own form ({@code validateUserAndPassword}), its order; a seam for tests. */
+    boolean passwordAndAccountAreGood(AuthenticationFlowContext context, UserModel user,
+                                      MultivaluedMap<String, String> formData) {
+        return validatePassword(context, user, formData, true) && enabledUser(context, user);
+    }
+
+    /** Counts a wrong password for {@code user} unless Keycloak finds them, and counts it, by what was typed. */
+    private void countWrongPassword(AuthenticationFlowContext context, String identifier, UserModel user) {
+        if (context.getStatus() != FlowStatus.FAILURE_CHALLENGE
+                || context.getError() != AuthenticationFlowError.INVALID_CREDENTIALS) {
+            return;
+        }
+        UserModel counted = KeycloakModelUtils.findUserByNameOrEmail(context.getSession(), context.getRealm(), identifier);
+        if (counted == null || !counted.getId().equals(user.getId())) {
+            recordFailedLogin(context, user);
+        }
     }
 
     /**

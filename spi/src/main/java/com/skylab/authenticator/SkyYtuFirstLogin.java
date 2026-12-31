@@ -1,7 +1,9 @@
 package com.skylab.authenticator;
 
+import com.skylab.account.EmailAddressOwnership;
 import com.skylab.account.PersonalEmailOffer;
 import com.skylab.account.PersonalEmailProof;
+import com.skylab.account.YtuLinkGuard;
 import org.jboss.logging.Logger;
 import org.keycloak.Config;
 import org.keycloak.authentication.AuthenticationFlowContext;
@@ -56,7 +58,8 @@ import java.util.Map;
  *       covered: turn the step off before switching the identity provider to {@code FORCE}.</li>
  * </ul>
  *
- * <p>The flow always continues; the step never shows a page or tells whose address it is. When it
+ * <p>The flow continues; the step never tells whose address it is. The one page it can show asks to
+ * try again, when another request holds the same address or Microsoft account for too long. When it
  * writes an address no account holds, it also schedules the one-time Personal e-mail offer on the
  * sign-in session ({@link PersonalEmailOffer}, ticket 21), which the realm turns on separately.
  * {@code config/reconcile-account-center.sh} puts it into the realm's first broker login flow
@@ -103,6 +106,15 @@ public final class SkyYtuFirstLogin implements Authenticator, AuthenticatorFacto
         String address = schoolAddress(brokered.getFirstAttribute(SCHOOL_EMAIL_ATTRIBUTE));
         if (address == null) {
             context.success();
+            return;
+        }
+        // Held until this request ends, which is where Keycloak opens the account when no page comes
+        // in between: nobody can prove the address on another account after it was found free here.
+        // Only requests about this address or this Microsoft account wait for each other.
+        if (!EmailAddressOwnership.claim(context.getSession(), context.getRealm(), brokered.getIdentityProviderId(),
+                brokered.getId(), address)) {
+            context.challenge(context.form().setError(YtuLinkGuard.BUSY)
+                    .createErrorPage(YtuLinkGuard.status(YtuLinkGuard.BUSY))); // A reload asks again.
             return;
         }
         Holder holder = holder(context.getSession(), context.getRealm(), address);

@@ -68,6 +68,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     skipToContent: "İçeriğe geç",
     skylabInfoLabel: "Ek bilgi",
     skylabAttemptedUserLabel: "Giriş yapılan hesap",
+    skylabLinkAccountLabel: "Bağlanacak SKY LAB hesabı",
     languages: "Dil seçimi",
     skylabLoading: "Yükleniyor…",
     // The brand panel beside the card on wide screens
@@ -358,6 +359,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     confirmLinkIdpTitle: "Bu hesap zaten var",
     confirmLinkIdpReviewProfile: "Profili gözden geçir",
     confirmLinkIdpContinue: "Mevcut hesaba bağla",
+    confirmLinkEmailCode: "E-postana gelen kodla gir",
     emailLinkIdpTitle: "YTÜ hesabını bağla",
     emailLinkIdp1:
       "{1} adresi zaten bir SKY LAB hesabına ait. YTÜ girişini ({0}) bu hesaba bağlaman için talimatları e-postayla gönderdik.",
@@ -443,7 +445,11 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     identityProviderUnexpectedErrorMessage:
       "YTÜ hesabınla giriş sırasında beklenmeyen bir sorun oluştu. Tekrar dene.",
     identityProviderAuthenticationFailedMessage: "YTÜ hesabınla giriş tamamlanamadı. Tekrar dene.",
-    identityProviderAlreadyLinkedMessage: "Bu YTÜ hesabı zaten başka bir SKY LAB hesabına bağlı."
+    identityProviderAlreadyLinkedMessage: "Bu YTÜ hesabı zaten başka bir SKY LAB hesabına bağlı.",
+    ytuLinkSchoolEmailInUse: "Bu okul adresiyle başka bir hesabın var. Onunla giriş yap.",
+    ytuLinkBusy: "Şu an tamamlanamadı. Sayfayı yenileyip yeniden dene.",
+    ytuFirstLoginBusy: "Giriş tamamlanamadı. Biraz sonra yeniden giriş yap.",
+    usernameWithAtMessage: "Kullanıcı adında @ olamaz."
   },
   en: {
     afterSignUpSchoolTitle: "Would you like to link your university account?",
@@ -494,6 +500,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     skipToContent: "Skip to content",
     skylabInfoLabel: "Additional information",
     skylabAttemptedUserLabel: "Signing in as",
+    skylabLinkAccountLabel: "SKY LAB account to link",
     languages: "Language",
     skylabLoading: "Loading…",
     // The brand panel beside the card on wide screens
@@ -777,6 +784,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     confirmLinkIdpTitle: "This account already exists",
     confirmLinkIdpReviewProfile: "Review profile",
     confirmLinkIdpContinue: "Link to the existing account",
+    confirmLinkEmailCode: "Sign in with a code from your email",
     emailLinkIdpTitle: "Link your YTÜ account",
     emailLinkIdp1:
       "{1} already belongs to a SKY LAB account. We sent you an e-mail with instructions to link your YTÜ sign-in ({0}) to that account.",
@@ -862,7 +870,11 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     identityProviderUnexpectedErrorMessage:
       "Something unexpected went wrong while signing in with your YTÜ account. Please try again.",
     identityProviderAuthenticationFailedMessage: "Signing in with your YTÜ account could not be completed. Please try again.",
-    identityProviderAlreadyLinkedMessage: "This YTÜ account is already linked to another SKY LAB account."
+    identityProviderAlreadyLinkedMessage: "This YTÜ account is already linked to another SKY LAB account.",
+    ytuLinkSchoolEmailInUse: "You already have another account with this school address. Sign in with that one.",
+    ytuLinkBusy: "This could not be completed right now. Reload the page and try again.",
+    ytuFirstLoginBusy: "Your sign-in could not be completed. Sign in again in a moment.",
+    usernameWithAtMessage: "A username cannot contain @."
   }
 }).build();
 

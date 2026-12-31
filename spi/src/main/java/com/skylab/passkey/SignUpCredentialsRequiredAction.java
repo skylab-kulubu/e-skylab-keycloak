@@ -1,5 +1,6 @@
 package com.skylab.passkey;
 
+import com.skylab.account.YtuLinkGuard;
 import java.util.Set;
 import java.util.function.LongSupplier;
 import org.keycloak.Config;
@@ -9,20 +10,29 @@ import org.keycloak.authentication.RequiredActionFactory;
 import org.keycloak.authentication.RequiredActionProvider;
 import org.keycloak.common.util.Time;
 import org.keycloak.events.Errors;
+import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.Constants;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
+import org.keycloak.sessions.AuthenticationSessionModel;
 
 /** Session-only credential choices, scheduled after an optional native link has finished. */
 public final class SignUpCredentialsRequiredAction implements RequiredActionProvider, RequiredActionFactory {
     public static final String PROVIDER_ID = "sky-sign-up-credentials";
     static final String TEMPLATE = "sky-after-sign-up-credentials.ftl";
     static final String CHOICE = "sky-sign-up-credential-choice";
+    /** Why the YTÜ account was not linked just before this page: a message key, kept until the page is answered. */
+    private static final String NOT_LINKED_NOTE = "sky-after-sign-up.not-linked";
     private static final Set<String> TERMINAL_STATUSES = Set.of("success", "cancelled", "error");
     private final LongSupplier clock;
 
     public SignUpCredentialsRequiredAction() { this(Time::currentTime); }
     SignUpCredentialsRequiredAction(LongSupplier clock) { this.clock = clock; }
+
+    /** The refused link ({@link SkyIdpLinkAction}) does not end the sign-up; this action's page says it. */
+    static void tellWhyNotLinked(AuthenticationSessionModel auth, String refusal) {
+        auth.setAuthNote(NOT_LINKED_NOTE, YtuLinkGuard.BUSY.equals(refusal) ? "afterSignUpSchoolDeferred" : refusal);
+    }
 
     @Override
     public void evaluateTriggers(RequiredActionContext context) {
@@ -56,7 +66,10 @@ public final class SignUpCredentialsRequiredAction implements RequiredActionProv
             context.ignore();
             return;
         }
-        context.challenge(context.form().createForm(TEMPLATE));
+        LoginFormsProvider form = context.form();
+        String notLinked = context.getAuthenticationSession().getAuthNote(NOT_LINKED_NOTE);
+        if (notLinked != null) form.setError(notLinked);
+        context.challenge(form.createForm(TEMPLATE));
     }
 
     @Override
@@ -69,6 +82,7 @@ public final class SignUpCredentialsRequiredAction implements RequiredActionProv
             refuse(context);
             return;
         }
+        auth.removeAuthNote(NOT_LINKED_NOTE);
         String choice = SkyAfterLoginAuthenticator.choice(context.getHttpRequest().getDecodedFormParameters(), CHOICE);
         String nextAction;
         if ("passkey".equals(choice)) nextAction = "webauthn-register-passwordless";

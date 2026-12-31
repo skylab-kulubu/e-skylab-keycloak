@@ -2,6 +2,8 @@ package com.skylab.account;
 
 import com.skylab.broker.SkyMicrosoftIdentityProvider;
 import com.skylab.broker.SkyMicrosoftIdentityProviderFactory;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
@@ -30,10 +32,12 @@ import org.keycloak.http.HttpRequest;
 import org.keycloak.models.*;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import org.keycloak.sessions.RootAuthenticationSessionModel;
+import org.keycloak.userprofile.UserProfileProvider;
 import org.mockito.ArgumentCaptor;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -61,6 +65,8 @@ class SkyExistingAccountPromptTest {
     private final AtomicReference<UserModel> current = new AtomicReference<>();
     private final SkyExistingAccountPrompt step = new SkyExistingAccountPrompt(
             new EmailCodeSettings("OBS", 500, null, 10), mail, failures);
+
+    private EntityManager database;
 
     private static boolean profileWasSet;
 
@@ -107,6 +113,7 @@ class SkyExistingAccountPromptTest {
         doAnswer(c -> notes.put(c.getArgument(0), c.getArgument(1))).when(auth).setAuthNote(anyString(), anyString());
         doAnswer(c -> notes.remove(c.getArgument(0))).when(auth).removeAuthNote(anyString());
         when(realm.getId()).thenReturn("realm"); when(realm.isLoginWithEmailAllowed()).thenReturn(true);
+        database = EmailAddressOwnershipTest.mockDatabase(session, realm);
         KeycloakContext keycloak = mock(KeycloakContext.class);
         when(session.getContext()).thenReturn(keycloak); when(keycloak.getRealm()).thenReturn(realm);
         when(realm.getWebAuthnPolicyPasswordless()).thenReturn(new WebAuthnPolicy());
@@ -229,6 +236,173 @@ class SkyExistingAccountPromptTest {
         verify(context).success(); verifyNoInteractions(mail);
         clearInvocations(context);
         current.set(target); step.authenticate(context); verify(context).success();
+    }
+
+    @Test
+    void aNewAccountIsNotOpenedOnceTheYtuAccountWasLinkedElsewhereMeanwhile() {
+        @SuppressWarnings("unchecked")
+        TypedQuery<String> owners = mock(TypedQuery.class, RETURNS_SELF);
+        when(owners.getResultList()).thenReturn(java.util.List.of("linked-meanwhile"));
+        when(database.createQuery(EmailAddressOwnership.PROVEN_OWNERS_QUERY, String.class)).thenReturn(owners);
+        when(form.setError(YtuLinkGuard.SCHOOL_EMAIL_IN_USE)).thenReturn(form);
+        Response refusal = mock(Response.class);
+        when(form.createErrorPage(Response.Status.CONFLICT)).thenReturn(refusal);
+
+        action("new-account", null, null);
+        verify(context).challenge(refusal);
+
+        notes.put(BrokerLinkState.STAGE, "new-account"); // After a new start of the flow.
+        step.authenticate(context);
+        verify(context, times(2)).challenge(refusal);
+        verify(context, never()).success();
+    }
+
+    @Test
+    void aNewAccountWhoseLocksStayTakenIsNotOpenedAndTheReloadedPageAsksAgain() {
+        when(form.setError(YtuLinkGuard.BUSY)).thenReturn(form);
+        Response tryAgain = mock(Response.class);
+        when(form.createErrorPage(Response.Status.SERVICE_UNAVAILABLE)).thenReturn(tryAgain);
+        EmailAddressOwnershipTest.holdLocksElsewhere(database);
+
+        action("new-account", null, null);
+        assertTrue(Thread.interrupted());
+        verify(context).challenge(tryAgain); verify(context, never()).success();
+
+        var locks = database.createNativeQuery(OwnershipKeys.TRY_LOCK_QUERY);
+        doReturn(true).when(locks).getSingleResult();
+        step.authenticate(context); // The reload.
+        verify(context).success();
+        assertNull(notes.get(BrokerLinkState.STAGE));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void provenOnAThirdAccount() {
+        TypedQuery<String> owners = mock(TypedQuery.class, RETURNS_SELF);
+        when(owners.getResultList()).thenReturn(java.util.List.of("third-account"));
+        when(database.createQuery(EmailAddressOwnership.PROVEN_OWNERS_QUERY, String.class)).thenReturn(owners);
+    }
+
+    @Test
+    void theChosenAccountIsNotLinkedWhenAThirdAccountHasProvenTheSchoolAddress() {
+        String code = send();
+        provenOnAThirdAccount();
+
+        action("verify", "code", code);
+
+        verify(context, never()).success();
+        assertNull(notes.get(BrokerLinkState.PROOF)); assertNull(notes.get(BrokerLinkState.REQUIRED));
+        assertNull(current.get(), "a new start drops the proven person");
+        step.authenticate(context);
+        assertEquals("identifier", attributes.get("skyExistingAccountStage"));
+        assertEquals("school_email_in_use", attributes.get("skyExistingAccountError"));
+        assertEquals("school@std.yildiz.edu.tr", attributes.get("skyExistingAccountIdentifier"));
+        assertFalse(attributes.containsValue("third-account"));
+    }
+
+    @Test
+    void theChosenAccountIsNotLinkedWhileAnotherRequestHoldsTheAddress() {
+        String code = send();
+        when(database.createNativeQuery(OwnershipKeys.TRY_LOCK_QUERY).getSingleResult()).thenReturn(false);
+
+        action("verify", "code", code);
+
+        verify(context, never()).success(); assertNull(notes.get(BrokerLinkState.PROOF));
+        step.authenticate(context);
+        assertEquals("identifier", attributes.get("skyExistingAccountStage"));
+        assertEquals("try_again", attributes.get("skyExistingAccountError"));
+    }
+
+    /** The profile page of a first login that opens an account, answered with these usernames. */
+    private void reviewProfile(String... usernames) {
+        posted.clear();
+        posted.put("username", java.util.List.of(usernames));
+        new SkyExistingAccountPromptFactory.Review().create(session).action(context);
+    }
+
+    private void postProfile(Map<String, String> fields) {
+        posted.clear();
+        fields.forEach(posted::putSingle);
+        new SkyExistingAccountPromptFactory.Review().create(session).action(context);
+    }
+
+    private Response profilePage() {
+        when(form.setErrors(anyList())).thenReturn(form);
+        when(form.setFormData(any())).thenReturn(form);
+        Response page = mock(Response.class);
+        when(form.createUpdateProfilePage()).thenReturn(page);
+        return page;
+    }
+
+    @Test
+    void theProfilePageRefusesAUsernameThatIsAnAddressUnlessMicrosoftSentIt() {
+        Response page = profilePage();
+
+        for (String[] typed : new String[][]{{"victim@example.org"}, {" victim@example.org "}, {"@"}, {"ada", "victim@example.org"}}) {
+            clearInvocations(context, form);
+            reviewProfile(typed);
+            verify(context).challenge(page);
+            verify(form).setErrors(argThat(errors -> errors.size() == 1 && "username".equals(errors.getFirst().getField())
+                    && "usernameWithAtMessage".equals(errors.getFirst().getMessage())));
+            verify(form).setFormData(posted);
+            verify(context, never()).success();
+        }
+        verify(session, never()).getProvider(UserProfileProvider.class);
+
+        // Everything else is Keycloak's own page: here it stops at the profile provider this test lacks.
+        for (String typed : new String[]{"ada.lovelace", "School@STD.yildiz.edu.tr"}) {
+            assertThrows(NullPointerException.class, () -> reviewProfile(typed));
+        }
+        verify(session, times(2)).getProvider(UserProfileProvider.class);
+    }
+
+    /** Keycloak strips "user.attributes." from posted names; its map order decides which username stays. */
+    @Test
+    void theProfilePageRefusesAnAddressInKeycloaksOtherUsernameFieldToo() {
+        Response page = profilePage();
+        String other = "user.attributes.username";
+        String microsoft = "school@std.yildiz.edu.tr";
+        Map<String, String> many = new HashMap<>(Map.of("username", microsoft, other, "victim@example.org"));
+        for (int field = 0; field < 500; field++) many.put("field" + field, "x");
+
+        for (Map<String, String> fields : List.of(
+                Map.of(other, "victim@example.org"),
+                Map.of("username", "ada.lovelace", other, "victim@example.org"),
+                Map.of("username", "victim@example.org", other, microsoft),
+                many)) {
+            clearInvocations(context, form);
+            postProfile(fields);
+            verify(context).challenge(page);
+            verify(form).setErrors(anyList());
+        }
+        verify(session, never()).getProvider(UserProfileProvider.class);
+
+        for (Map<String, String> fields : List.of(
+                Map.of(other, "ada.lovelace"),
+                Map.of(other, microsoft),
+                Map.of("username", microsoft, other, "ada.lovelace"))) {
+            assertThrows(NullPointerException.class, () -> postProfile(fields));
+        }
+        verify(session, times(3)).getProvider(UserProfileProvider.class);
+    }
+
+    /** The page opens with the name Microsoft sent, an address, in the field: only a change is refused. */
+    @Test
+    void theAddressMicrosoftPutInTheUsernameFieldGivesNoErrorUntilThePersonChangesIt() {
+        Response page = profilePage();
+        notes.put(AbstractIdpAuthenticator.ENFORCE_UPDATE_PROFILE, "true");
+        String prefilled = SerializedBrokeredIdentityContext
+                .readFromAuthenticationSession(auth, AbstractIdpAuthenticator.BROKERED_CONTEXT_NOTE).getUsername();
+        assertEquals("school@std.yildiz.edu.tr", prefilled);
+
+        new SkyExistingAccountPromptFactory.Review().create(session).authenticate(context);
+        verify(context).challenge(page);
+        verify(form, never()).setErrors(anyList());
+
+        assertThrows(NullPointerException.class, () -> reviewProfile(prefilled)); // On to Keycloak's own page.
+        verify(form, never()).setErrors(anyList());
+
+        reviewProfile("other." + prefilled);
+        verify(form).setErrors(anyList());
     }
 
     @Test

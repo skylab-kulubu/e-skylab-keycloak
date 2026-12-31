@@ -334,12 +334,16 @@ test("native link can be cancelled before Microsoft; deferred credentials still 
 test("a Microsoft identity linked to another account cannot create a false linked result", async ({ browser }) => {
   const { context, page } = await fixture(browser, true);
   await withCleanup(page, async () => {
-    const { email } = await signup(page, context, "conflict");
+    const { email, auth } = await signup(page, context, "conflict");
     await beginNativeLink(page); await page.locator("#kc-continue").click();
     await page.locator("#username").fill(config.conflictMock); await page.locator("#password").fill(config.mockPassword);
     await page.locator("#kc-login").click();
-    await expect(page.locator('#kc-error-message, [role="alert"]')).not.toHaveCount(0);
-    expect(new URL(page.url()).pathname).not.toBe(new URL(config.callbackUrl).pathname);
+    // The new account stays: the next page says why there is no link, and the sign-up goes on.
+    await expect(page.locator("#kc-after-sign-up-credentials-form")).toBeVisible();
+    await expect(page.locator('[role="alert"]')).toContainText("Bu okul adresiyle başka bir hesabın var. Onunla giriş yap.");
+    expect((await person(context, email)).links).toBe(0);
+    await page.locator('[name="sky-sign-up-credential-choice"][value="skip"]').click();
+    await callback(page, context, auth);
     expect((await person(context, email)).links).toBe(0);
     expect((await person(context, "b10.holder@example.invalid")).links).toBe(1);
   }, [() => context.close()]);

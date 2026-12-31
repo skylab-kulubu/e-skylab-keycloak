@@ -3,7 +3,6 @@ package com.skylab.account;
 import com.skylab.broker.SkyMicrosoftIdentityProvider;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
-import jakarta.ws.rs.core.Response;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.AuthenticationFlowException;
@@ -46,6 +45,8 @@ public final class SkyExistingAccountPrompt implements Authenticator {
     static final String ESCAPE_ATTRIBUTE = "skyExistingAccountEscape";
     /** The page's error when the ten minutes since the account was chosen are over. */
     static final String EXPIRED = "link_expired";
+    /** The page's error when the School e-mail is proven on another account than the chosen one. */
+    static final String SCHOOL_EMAIL_IN_USE = "school_email_in_use";
     private final EmailCodeSettings settings;
     private final LoginCodeMail mail;
     private final EmailCodeAuthenticator budgets;
@@ -72,7 +73,7 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         if (error != null) auth.removeAuthNote(BrokerLinkState.ERROR);
         if ("new-account".equals(stage)) {
             auth.removeAuthNote(BrokerLinkState.STAGE);
-            context.success();
+            openNewAccount(context);
             return;
         }
         if (stage == null && skip(context, broker)) {
@@ -108,7 +109,7 @@ public final class SkyExistingAccountPrompt implements Authenticator {
                 return;
             }
             BrokerLinkState.clear(context);
-            context.success();
+            openNewAccount(context);
             return;
         }
         SerializedBrokeredIdentityContext broker = broker(context);
@@ -147,6 +148,26 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         } else {
             authenticate(context);
         }
+    }
+
+    /**
+     * Keycloak opens the account next, in this request, looking only at usernames and e-mails. The
+     * person can have linked this YTÜ account to another account while the page waited for an answer
+     * ({@link YtuLinkGuard#refusalToOpen}): then no second account is opened for the same address.
+     */
+    private void openNewAccount(AuthenticationFlowContext context) {
+        SerializedBrokeredIdentityContext broker = broker(context);
+        String refusal = broker == null ? null
+                : YtuLinkGuard.refusalToOpen(context.getSession(), context.getRealm(), broker);
+        if (refusal == null) {
+            context.success();
+            return;
+        }
+        // Reloading the page gives the same answer again, as its text says.
+        if (YtuLinkGuard.BUSY.equals(refusal)) {
+            context.getAuthenticationSession().setAuthNote(BrokerLinkState.STAGE, "new-account");
+        }
+        context.challenge(context.form().setError(refusal).createErrorPage(YtuLinkGuard.status(refusal)));
     }
 
     private boolean skip(AuthenticationFlowContext context, SerializedBrokeredIdentityContext broker) {
@@ -336,6 +357,17 @@ public final class SkyExistingAccountPrompt implements Authenticator {
         AuthenticationSessionModel auth = context.getAuthenticationSession();
         UserModel selected = stillLinkable(context);
         if (selected == null) return;
+        String refusal = YtuLinkGuard.refusalToChoose(context.getSession(), context.getRealm(), selected, broker(context));
+        if (YtuLinkGuard.SCHOOL_EMAIL_IN_USE.equals(refusal)) {
+            // A third account has proven the address Microsoft has just confirmed: that is the one to choose.
+            BrokerLinkState.restart(context, "identifier",
+                    BrokerLinkState.normal(broker(context).getFirstAttribute("schoolEmail")), SCHOOL_EMAIL_IN_USE);
+            return;
+        }
+        if (refusal != null) {
+            startAgain(context, "try_again");
+            return;
+        }
         if ("email_code".equals(auth.getAuthNote(BrokerLinkState.METHOD))) {
             LoginCodeFailureCounter.Guard persistent = failures.lock(context.getSession(), context.getRealm(), selected.getId());
             if (persistent == null || persistent.blocked()) {

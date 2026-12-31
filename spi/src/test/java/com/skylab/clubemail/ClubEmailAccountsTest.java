@@ -2,7 +2,9 @@ package com.skylab.clubemail;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
+import org.hibernate.Session;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.keycloak.connections.jpa.JpaConnectionProvider;
@@ -45,6 +47,7 @@ class ClubEmailAccountsTest {
     private UserProvider users;
     private EntityManager em;
     private TypedQuery<String> owners;
+    private Query addressLock;
     private Map<String, List<String>> attributes;
     private UserModel person;
 
@@ -66,6 +69,12 @@ class ClubEmailAccountsTest {
         owners = mock(TypedQuery.class, RETURNS_SELF);
         when(em.createQuery(anyString(), eq(String.class))).thenReturn(owners);
         when(owners.getResultList()).thenReturn(List.of());
+        addressLock = mock(Query.class, RETURNS_SELF);
+        when(em.createNativeQuery(anyString())).thenReturn(addressLock);
+        when(addressLock.getSingleResult()).thenReturn(true);
+        Session hibernate = mock(Session.class);
+        when(em.unwrap(Session.class)).thenReturn(hibernate);
+        when(hibernate.<String>doReturningWork(any())).thenReturn("PostgreSQL");
         attributes = new HashMap<>();
         person = person(SUB, attributes);
         when(users.getUserById(realm, SUB)).thenReturn(person);
@@ -111,6 +120,8 @@ class ClubEmailAccountsTest {
         order.verify(person).setSingleAttribute("clubEmail", ADDRESS);
         verify(owners).setParameter("exclude", SUB);
         verify(owners).setParameter("address", ADDRESS);
+        // A YTÜ login or link that wants this address waits on the same lock.
+        verify(addressLock).setParameter("scope", "sky-email-address:8:realm-id:29:" + ADDRESS);
         assertEquals(Map.of("clubEmail", List.of(ADDRESS)), attributes);
     }
 

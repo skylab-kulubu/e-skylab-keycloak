@@ -31,6 +31,7 @@ export default function ExistingAccount({ kcContext, i18n }: Props) {
     : error === "resend_too_soon" ? msgStr("emailCodeError.resend_too_soon")
     : error === "link_expired" ? msgStr("existingAccountExpired")
     : error === "code_expired" ? msgStr("emailCodeError.code_expired")
+    : error === "school_email_in_use" ? msgStr("ytuLinkSchoolEmailInUse")
     : error ? msgStr("existingAccountTryAgain") : undefined;
   // Below the field and above the buttons, as on the email code page (EmailCode.tsx).
   const describedBy = errorText ? "sky-existing-account-error" : undefined;

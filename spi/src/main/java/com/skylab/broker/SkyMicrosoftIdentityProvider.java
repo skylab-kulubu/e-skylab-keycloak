@@ -1,11 +1,17 @@
 package com.skylab.broker;
 
 import com.skylab.account.BrokerLinkCommitGuard;
+import com.skylab.account.YtuLinkGuard;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriBuilder;
 import org.keycloak.OAuth2Constants;
 import org.keycloak.authentication.AuthenticatorUtil;
 import org.keycloak.broker.provider.AuthenticationRequest;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
+import org.keycloak.broker.provider.UserAuthenticationIdentityProvider;
+import org.keycloak.events.Errors;
+import org.keycloak.events.EventBuilder;
+import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
@@ -27,6 +33,10 @@ import org.keycloak.social.microsoft.MicrosoftIdentityProviderConfig;
  * <p>An ordinary login (no Keycloak session) and a valid SSO session are unchanged. A
  * {@code prompt} configured on the identity provider, or sent by the client (also an empty one, and
  * {@code none}), is left exactly as Keycloak forwards it.
+ *
+ * <p>When Microsoft sends a signed-in person back to link their YTÜ account, the link is refused
+ * before Keycloak writes it if the School e-mail is proven on another account, or if that could not be
+ * checked in time ({@link YtuLinkGuard}).
  */
 public class SkyMicrosoftIdentityProvider extends MicrosoftIdentityProvider {
 
@@ -53,6 +63,11 @@ public class SkyMicrosoftIdentityProvider extends MicrosoftIdentityProvider {
     }
 
     @Override
+    public Object callback(RealmModel realm, AuthenticationCallback callback, EventBuilder event) {
+        return super.callback(realm, new LinkCheckingCallback(session, realm, callback), event);
+    }
+
+    @Override
     public void updateBrokeredUser(KeycloakSession session, RealmModel realm, UserModel user,
                                    BrokeredIdentityContext context) {
         BrokerLinkCommitGuard.check(session, realm, user, context);
@@ -71,5 +86,53 @@ public class SkyMicrosoftIdentityProvider extends MicrosoftIdentityProvider {
             prompt = clientPrompt;
         }
         return prompt != null;
+    }
+
+    /** Keycloak's own callback; a link {@link YtuLinkGuard} refuses ends like Keycloak's own refusals. */
+    static final class LinkCheckingCallback implements AuthenticationCallback {
+        private final KeycloakSession session;
+        private final RealmModel realm;
+        private final AuthenticationCallback keycloak;
+
+        LinkCheckingCallback(KeycloakSession session, RealmModel realm, AuthenticationCallback keycloak) {
+            this.session = session;
+            this.realm = realm;
+            this.keycloak = keycloak;
+        }
+
+        @Override
+        public Response authenticated(BrokeredIdentityContext context) {
+            String refusal = YtuLinkGuard.refusal(session, realm, context);
+            if (refusal != null) {
+                return keycloak.error(context.getIdpConfig(), YtuLinkGuard.BUSY.equals(refusal)
+                        ? Errors.IDENTITY_PROVIDER_ERROR : Errors.FEDERATED_IDENTITY_EXISTS, refusal);
+            }
+            return keycloak.authenticated(context);
+        }
+
+        @Override
+        public AuthenticationSessionModel getAndVerifyAuthenticationSession(String encodedCode) {
+            return keycloak.getAndVerifyAuthenticationSession(encodedCode);
+        }
+
+        @Override
+        public Response cancelled(IdentityProviderModel config) {
+            return keycloak.cancelled(config);
+        }
+
+        @Override
+        public Response retryLogin(UserAuthenticationIdentityProvider<?> provider, AuthenticationSessionModel authSession) {
+            return keycloak.retryLogin(provider, authSession);
+        }
+
+        @Override
+        public Response error(IdentityProviderModel config, String eventError, String message) {
+            return keycloak.error(config, eventError, message);
+        }
+
+        @Override
+        public Response error(IdentityProviderModel config, String message) {
+            return keycloak.error(config, message);
+        }
     }
 }

@@ -178,9 +178,10 @@ user_by_username() {
 # address, which Keycloak lowercases) and the School e-mail comes from the UPN as written (the
 # production importer maps Graph userPrincipalName). The tenant's own profile wants an e-mail; the
 # broker client never receives it (no email scope). Sets MOCK_USERNAME and MOCK_ID (the tenant's
-# object id: the brokered identity's id).
+# object id: the brokered identity's id). A third argument is a Graph mail that differs from the UPN:
+# the brokered username is then not the School e-mail.
 mock_person() {
-  MOCK_USERNAME=$(tr '[:upper:]' '[:lower:]' <<<"$1")
+  MOCK_USERNAME=$(tr '[:upper:]' '[:lower:]' <<<"${3:-$1}")
   MOCK_ID=$(kcadm create users -r "$MOCK" -i -s "username=$MOCK_USERNAME" -s enabled=true -s firstName=Yeni \
     -s lastName=Öğrenci -s "email=$MOCK_USERNAME" -s emailVerified=true \
     -s "attributes.upn=[\"$1\"]" -s "attributes.department=[\"$2\"]")
@@ -588,6 +589,365 @@ follow "$JAR" "$(form_action kc-form-login)" --data-urlencode "username=$MOCK_US
 [[ $LANDED == app && $(links "$a6") == 1 ]] || fail 'feature-on A6 link failed'
 kcadm get "users/$a6" -r "$REALM" | jq -e '.email=="a6.b12@example.invalid"' >/dev/null || fail 'A6 primary changed'
 printf '  feature-on A6 native link passed\n'
+
+# a6_to_tenant LABEL USERNAME: a fresh browser signs in as the person, asks for the YTÜ link and stops
+# at the tenant's sign-in page. a6_at_tenant: the last step, as MOCK_USERNAME; back at the application.
+a6_to_tenant() {
+  JAR="$STATE_DIR/$1.cookies"
+  rm -f "$JAR"
+  follow "$JAR" "$(auth_url '&kc_action=idp_link:OBS')"
+  follow "$JAR" "$(form_action kc-form-login)" --data-urlencode "username=$2" --data-urlencode "password=$LOCAL_PASSWORD" --data-urlencode credentialId=
+  [[ $LANDED == page && $BODY == *'name="continue"'* ]] || fail "$1: the link was not asked for ($(page_summary))"
+  follow "$JAR" "$(form_action '')" --data-urlencode continue=
+}
+a6_at_tenant() {
+  follow "$JAR" "$(form_action kc-form-login)" --data-urlencode "username=$MOCK_USERNAME" --data-urlencode "password=$MOCK_PASSWORD" --data-urlencode credentialId=
+  [[ $LANDED == app && $LOCATION == *'kc_action=idp_link'* ]] || fail "the link did not come back to the application ($(page_summary))"
+}
+a6_status() { grep -Eo 'kc_action_status=[a-z_]+' <<<"$LOCATION" | cut -d= -f2; }
+# a6_refused USER_ID WHAT: the application got the refusal and nothing of the link was written.
+a6_refused() {
+  [[ $(a6_status) == school_email_in_use ]] || fail "$2: the link was not refused ($(a6_status))"
+  [[ $(links "$1") == 0 ]] || fail "$2: a refused link was written"
+  kcadm get "users/$1" -r "$REALM" | jq -e '(.attributes.schoolEmail // []) == [] and (.attributes.university // []) == []' >/dev/null \
+    || fail "$2: a refused link left YTÜ attributes behind"
+}
+
+stage 'A6 refuses a school address that is proven on another account'
+older=$(local_person a6-older taken-primary@std.yildiz.edu.tr)
+local_person a6-older-personal a6.older.personal@example.invalid personalEmail=taken-personal@std.yildiz.edu.tr \
+  personalEmailVerifiedAt=2026-10-01T00:00:00Z >/dev/null
+newer=$(local_person a6-newer a6.newer@example.invalid)
+for held in primary personal; do
+  mock_person "Taken-$held@std.yildiz.edu.tr" 'Fizik'
+  a6_to_tenant "a6-taken-$held" a6-newer
+  a6_at_tenant
+  a6_refused "$newer" "the address of another account ($held)"
+done
+[[ $(links "$older") == 0 ]] || fail 'the refusal linked the account that holds the address'
+# The YTÜ account that b12-a6 has already linked.
+MOCK_USERNAME=link-a6@std.yildiz.edu.tr
+a6_to_tenant a6-taken-link a6-newer
+a6_at_tenant
+a6_refused "$newer" 'a YTÜ account linked to another account'
+[[ $(links "$a6") == 1 ]] || fail 'the refusal touched the linked account'
+printf '  A6: another account with the address as Primary, as Personal, or with the YTÜ link refuses it, nothing written passed\n'
+
+stage 'A6 is not blocked by an address nobody proved, and accounts that already share one keep working'
+squatter=$(local_person a6-squatter unproven-a6@std.yildiz.edu.tr)
+kcadm update "users/$squatter" -r "$REALM" -s emailVerified=false >/dev/null
+mock_person unproven-a6@std.yildiz.edu.tr 'Fizik'
+a6_to_tenant a6-unproven a6-newer
+a6_at_tenant
+[[ $(a6_status) == success && $(links "$newer") == 1 ]] || fail "an unverified address of somebody else blocked the link ($(a6_status))"
+local_person a6-shared-older shared-a6@std.yildiz.edu.tr >/dev/null
+mock_person shared-a6@std.yildiz.edu.tr 'Fizik'
+shared=$(local_person a6-shared-linked a6.shared.linked@example.invalid schoolEmail=shared-a6@std.yildiz.edu.tr)
+kcadm create "users/$shared/federated-identity/OBS" -r "$REALM" \
+  -b "{\"identityProvider\":\"OBS\",\"userId\":\"$MOCK_ID\",\"userName\":\"$MOCK_USERNAME\"}" >/dev/null
+ytu_login a6-shared "$MOCK_USERNAME"
+[[ $LANDED == app && $(links "$shared") == 1 ]] || fail "an account that already shared its address could not sign in ($(page_summary))"
+printf '  A6: an unverified address does not block the link; an existing shared address still signs in passed\n'
+
+stage 'two simultaneous A6 links of one YTÜ account: one is linked, the other refused'
+for round in 1 2; do
+  mock_person "race-$round-a6@std.yildiz.edu.tr" 'Fizik'
+  racers=()
+  runs=()
+  for side in left right; do
+    racers+=("$(local_person "a6-race-$round-$side" "a6.race.$round.$side@example.invalid")")
+    a6_to_tenant "a6-race-$round-$side" "a6-race-$round-$side"
+    (
+      STATE_DIR="$STATE_DIR/a6-race-$round-$side"
+      mkdir -p "$STATE_DIR"
+      # Both browsers are at the tenant's page before either posts.
+      for _ in $(seq 1 300); do [[ -e $STATE_DIR/../a6-race-$round.go ]] && break; sleep 0.1; done
+      a6_at_tenant
+      a6_status >"$STATE_DIR/status"
+    ) &
+    runs+=("$!")
+  done
+  : >"$STATE_DIR/a6-race-$round.go"
+  for run in "${runs[@]}"; do wait "$run" || fail 'a simultaneous link did not come back to the application'; done
+  [[ $(cat "$STATE_DIR/a6-race-$round-left/status" "$STATE_DIR/a6-race-$round-right/status" | sort | paste -sd, -) == school_email_in_use,success ]] \
+    || fail 'two simultaneous links did not end as one link and one refusal'
+  [[ $(($(links "${racers[0]}") + $(links "${racers[1]}"))) == 1 ]] || fail 'two simultaneous links were both written'
+done
+printf '  A6: two simultaneous links of one YTÜ account end as one link and one refusal passed\n'
+
+stage 'a waiting "new account" answer opens nothing once the YTÜ account was linked elsewhere'
+stale_owner=$(local_person a6-stale a6.stale@example.invalid)
+mock_person stale-a6@std.yildiz.edu.tr 'Fizik'
+ytu_login a6-stale-first "$MOCK_USERNAME"
+on_link_stage question || fail "question missing ($(page_summary))"
+stale_jar=$JAR
+stale_action=$(form_action '')
+a6_to_tenant a6-stale-link a6-stale
+a6_at_tenant
+[[ $(a6_status) == success && $(links "$stale_owner") == 1 ]] || fail "the link from the other browser failed ($(a6_status))"
+request "$stale_jar" "$stale_action" --data-urlencode sky-existing-account-action=new-account
+[[ $STATUS == 409 && $BODY == *"$(sed -n 's/^ytuLinkSchoolEmailInUse=//p' "$REPOSITORY_ROOT/spi/src/main/resources/theme-resources/messages/messages_en.properties")"* ]] \
+  || fail "the stale answer was not refused with its message (HTTP $STATUS)"
+[[ -z $(user_by_username "$MOCK_USERNAME") ]] || fail 'the stale answer opened a second account'
+printf '  a stale "new account" answer: refused with a message, no second account passed\n'
+
+# message_en KEY: the SPI's own English text; there is no SKY LAB theme here.
+message_en() { sed -n "s/^$1=//p" "$REPOSITORY_ROOT/spi/src/main/resources/theme-resources/messages/messages_en.properties"; }
+# ytu_to_tenant LABEL: a fresh browser at the tenant's sign-in page (the YTÜ button).
+ytu_to_tenant() {
+  JAR="$STATE_DIR/$1.cookies"
+  rm -f "$JAR"
+  follow "$JAR" "$(auth_url '&kc_idp_hint=OBS')"
+  [[ $LANDED == page ]] || fail "$1: the YTÜ button did not reach the tenant's sign-in page ($(page_summary))"
+}
+# walk URL [curl arguments...]: like follow, but takes a page of any status, and stops before a first
+# login's second request, the one that writes the link. WALKED is the last address asked for.
+walk() {
+  local hops=0
+  WALKED=$1
+  shift
+  request "$JAR" "$WALKED" "$@"
+  while [[ $STATUS == 30[1237] && $LOCATION != *'/broker/after-first-broker-login'* && $LOCATION != "$APP_REDIRECT"* ]]; do
+    WALKED=$LOCATION
+    [[ $WALKED == http* ]] || WALKED="$BASE_URL$WALKED"
+    request "$JAR" "$WALKED"
+    hops=$((hops + 1))
+    ((hops < 25)) || fail 'too many redirects'
+  done
+}
+# paused_before_the_link WHAT: the first login has finished its first request; SECOND_REQUEST is next.
+paused_before_the_link() {
+  [[ $STATUS == 30[1237] && $LOCATION == *'/broker/after-first-broker-login'* ]] \
+    || fail "$1: the first login did not stop before its second request (HTTP $STATUS)"
+  SECOND_REQUEST=$LOCATION
+  [[ $SECOND_REQUEST == http* ]] || SECOND_REQUEST="$BASE_URL$SECOND_REQUEST"
+  FIRST_JAR=$JAR
+}
+
+stage 'a YTÜ account linked elsewhere between the two requests of a first login'
+# new: "no, my first time" opened an account. chosen: an existing account was proven with a code.
+# native: the realm's existing-account prompt is off, Keycloak opened the account without a page.
+for kind in new chosen native; do
+  if [[ $kind == native ]]; then reconcile "$ADMIN_CONFIG" 0 KEYCLOAK_EXISTING_ACCOUNT_PROMPT=off >/dev/null; fi
+  mock_person "Between-$kind@std.yildiz.edu.tr" 'Fizik' "between.$kind.mail@std.yildiz.edu.tr"
+  other=$(local_person "between-$kind-other" "between.$kind.other@example.invalid")
+  if [[ $kind == native ]]; then
+    ytu_to_tenant "between-$kind"
+    walk "$(form_action kc-form-login)" --data-urlencode "username=$MOCK_USERNAME" --data-urlencode "password=$MOCK_PASSWORD" --data-urlencode credentialId=
+  else
+    ytu_login "between-$kind" "$MOCK_USERNAME"
+    on_link_stage question || fail "$kind: question missing ($(page_summary))"
+    if [[ $kind == new ]]; then
+      walk "$(form_action '')" --data-urlencode sky-existing-account-action=new-account
+    else
+      first=$(local_person between-chosen between.chosen@example.invalid)
+      link_action existing
+      link_action send --data-urlencode username=between-chosen
+      code=$(mail_code between.chosen@example.invalid)
+      walk "$(form_action '')" --data-urlencode sky-existing-account-action=verify --data-urlencode "code=$code"
+    fi
+  fi
+  paused_before_the_link "$kind"
+  if [[ $kind != chosen ]]; then
+    first=$(user_by_username "$MOCK_USERNAME" | jq -r '.id // empty')
+    [[ -n $first ]] || fail "$kind: the first request opened no account"
+  fi
+  [[ $(links "$first") == 0 ]] || fail "$kind: the first request already wrote the link"
+  a6_to_tenant "between-$kind-other" "between-$kind-other"
+  a6_at_tenant
+  [[ $(a6_status) == success && $(links "$other") == 1 ]] || fail "$kind: the link in between was not made ($(a6_status))"
+  request "$FIRST_JAR" "$SECOND_REQUEST"
+  [[ $STATUS == 409 && $BODY == *"$(message_en ytuLinkSchoolEmailInUse)"* ]] \
+    || fail "$kind: the late first login was not refused with its message (HTTP $STATUS)"
+  [[ $(links "$first") == 0 && $(links "$other") == 1 ]] || fail "$kind: the YTÜ account does not have exactly one owner"
+  if [[ $kind == chosen ]]; then
+    kcadm get "users/$first" -r "$REALM" | jq -e '(.attributes.schoolEmail // []) == [] and (.attributes.university // []) == [] and .firstName == "Yerel"' >/dev/null \
+      || fail 'the refused link changed the chosen account'
+  else
+    # The account the first request opened stays as Keycloak left it: its address is not verified.
+    kcadm get "users/$first" -r "$REALM" | jq -e '.emailVerified == false' >/dev/null || fail "$kind: the refused first login verified an address"
+  fi
+  # The person is not stuck: the same YTÜ sign-in opens the account that has the link.
+  ytu_login "between-$kind-again" "$MOCK_USERNAME"
+  [[ $LANDED == app && $(links "$first") == 0 && $(links "$other") == 1 ]] \
+    || fail "$kind: the YTÜ sign-in does not open the account with the link ($(page_summary))"
+  if [[ $kind == native ]]; then reconcile "$ADMIN_CONFIG" 0 KEYCLOAK_EXISTING_ACCOUNT_PROMPT=on >/dev/null; fi
+done
+# The other way round: the opened account's username is the School e-mail itself, which already counts as
+# proven. The link in between is refused and the first login finishes.
+mock_person between-name@std.yildiz.edu.tr 'Fizik'
+other=$(local_person between-name-other between.name.other@example.invalid)
+ytu_login between-name "$MOCK_USERNAME"
+walk "$(form_action '')" --data-urlencode sky-existing-account-action=new-account
+paused_before_the_link name
+a6_to_tenant between-name-other between-name-other
+a6_at_tenant
+a6_refused "$other" 'a first login that opened its account a moment ago'
+follow "$FIRST_JAR" "$SECOND_REQUEST"
+[[ $LANDED == app ]] || fail "the first login did not finish ($(page_summary))"
+[[ $(links "$(user_by_username "$MOCK_USERNAME" | jq -r .id)") == 1 ]] || fail 'the first login did not write its link'
+printf '  between the two requests: one owner, the other is refused with a message; also with the prompt off passed\n'
+
+stage 'a School e-mail or Microsoft account held by another request: try again, nothing written'
+keycloak_sql() { docker exec -i "$PG_CONTAINER" psql -X -q -At -v ON_ERROR_STOP=1 -U keycloak -d keycloak -c "$1"; }
+held_keys() {
+  keycloak_sql "select count(*) from pg_locks l join pg_stat_activity a using (pid) where a.application_name='held-key' and l.locktype='advisory' and l.granted"
+}
+wait_held_keys() {
+  local count=''
+  for _ in $(seq 1 100); do
+    count=$(held_keys)
+    [[ $count == "$1" ]] && return
+    sleep 0.1
+  done
+  fail "$count locks are held, not $1"
+}
+# hold_key SCOPE: another database session holds the lock until release_key.
+hold_key() {
+  docker exec -d -e PGAPPNAME=held-key "$PG_CONTAINER" psql -X -q -U keycloak -d keycloak \
+    -c "select pg_advisory_lock(hashtextextended('$1',0)); select pg_sleep(300)"
+  wait_held_keys 1
+}
+release_key() {
+  keycloak_sql "select pg_terminate_backend(pid) from pg_stat_activity where application_name='held-key'" >/dev/null
+  wait_held_keys 0
+}
+realm_id=$(kcadm get "realms/$REALM" | jq -r .id)
+address_key() { printf 'sky-email-address:%s:%s:%s:%s' "${#realm_id}" "$realm_id" "${#1}" "$1"; }
+subject_key() { printf 'sky-broker-subject:%s:%s:3:OBS:%s:%s' "${#realm_id}" "$realm_id" "${#1}" "$1"; }
+is_busy_page() { [[ $STATUS == 503 && $BODY == *"$(message_en ytuLinkBusy)"* ]]; }
+# A link of a signed-in person: the application is told to offer another try.
+busy=$(local_person busy-a6 busy.a6@example.invalid)
+mock_person busy-a6@std.yildiz.edu.tr 'Fizik'
+busy_subject=$MOCK_ID
+a6_to_tenant busy-a6 busy-a6
+hold_key "$(address_key busy-a6@std.yildiz.edu.tr)"
+a6_at_tenant
+[[ $(a6_status) == error && $(links "$busy") == 0 ]] || fail "a link whose address is held did not ask to try again ($(a6_status))"
+# Only that address is held: a link of another person is not kept waiting.
+other=$(local_person busy-other busy.other@example.invalid)
+mock_person busy-other@std.yildiz.edu.tr 'Fizik'
+a6_to_tenant busy-other busy-other
+a6_at_tenant
+[[ $(a6_status) == success && $(links "$other") == 1 ]] || fail "a held address kept another person from linking ($(a6_status))"
+release_key
+MOCK_USERNAME=busy-a6@std.yildiz.edu.tr
+a6_to_tenant busy-a6-again busy-a6
+a6_at_tenant
+[[ $(a6_status) == success && $(links "$busy") == 1 ]] || fail "the second try did not link ($(a6_status))"
+# A first login: its first step, then the answer "no, my first time"; a reload asks again.
+mock_person busy-first@std.yildiz.edu.tr 'Fizik'
+ytu_to_tenant busy-first
+tenant_form=$(form_action kc-form-login)
+hold_key "$(subject_key "$MOCK_ID")"
+walk "$tenant_form" --data-urlencode "username=$MOCK_USERNAME" --data-urlencode "password=$MOCK_PASSWORD" --data-urlencode credentialId=
+is_busy_page || fail "a first login whose Microsoft account is held did not ask to try again (HTTP $STATUS)"
+release_key
+follow "$JAR" "$WALKED"
+on_link_stage question || fail "a reload did not continue the first login ($(page_summary))"
+answer=$(form_action '')
+hold_key "$(address_key busy-first@std.yildiz.edu.tr)"
+walk "$answer" --data-urlencode sky-existing-account-action=new-account
+is_busy_page || fail "a new account whose address is held did not ask to try again (HTTP $STATUS)"
+[[ -z $(user_by_username "$MOCK_USERNAME") ]] || fail 'an account was opened without the lock'
+release_key
+follow "$JAR" "$(sed -E 's/session_code=[^&]*&//' <<<"$answer")"
+[[ $LANDED == app ]] || fail "a reload did not open the account ($(page_summary))"
+[[ $(links "$(user_by_username "$MOCK_USERNAME" | jq -r .id)") == 1 ]] || fail 'the account opened by the reload has no link'
+# The second request of a first login waits as well: a lock released in time only delays it.
+second=$(local_person busy-second busy.second@example.invalid)
+mock_person busy-second@std.yildiz.edu.tr 'Fizik'
+to_second_request() {
+  local mails
+  mails=$(mail_count busy.second@example.invalid)
+  ytu_login "$1" "$MOCK_USERNAME"
+  link_action existing
+  link_action send --data-urlencode username=busy-second
+  for _ in $(seq 1 30); do (($(mail_count busy.second@example.invalid) > mails)) && break; sleep 1; done
+  code=$(mail_code busy.second@example.invalid)
+  walk "$(form_action '')" --data-urlencode sky-existing-account-action=verify --data-urlencode "code=$code"
+  paused_before_the_link "$1"
+}
+to_second_request busy-second-late
+hold_key "$(subject_key "$MOCK_ID")"
+request "$FIRST_JAR" "$SECOND_REQUEST"
+[[ $STATUS == 503 && $BODY == *"$(message_en ytuFirstLoginBusy)"* && $(links "$second") == 0 ]] \
+  || fail "a second request whose Microsoft account stays held did not say to sign in again (HTTP $STATUS)"
+release_key
+to_second_request busy-second-again
+hold_key "$(subject_key "$MOCK_ID")"
+(sleep 2; release_key) &
+release=$!
+follow "$FIRST_JAR" "$SECOND_REQUEST"
+wait "$release" || fail 'the lock was not released'
+[[ $LANDED == app && $(links "$second") == 1 ]] || fail "a lock released in time kept the link from being written ($(page_summary))"
+# The login events name the refusal only by its key, never the address or the Microsoft account.
+kcadm get events -r "$REALM" -q "user=$busy" -q max=100 | jq -e --arg address busy-a6@std.yildiz.edu.tr --arg subject "$busy_subject" '
+  map(select(.error != null)) | length > 0
+    and all(.[]; tojson | ascii_downcase | (contains($address) or contains($subject)) | not)' >/dev/null \
+  || fail 'the event of a link that ran out of time is missing, or names the address or the Microsoft account'
+printf '  held by another request: the link and the first login ask to try again, others do not wait, a reload finishes passed\n'
+
+stage 'the chosen account is refused while a third account has proven the School e-mail'
+third=$(local_person third-holder third.holder@example.invalid personalEmail=third-own@std.yildiz.edu.tr \
+  personalEmailVerifiedAt=2026-10-01T00:00:00Z)
+chosen=$(local_person third-chosen third.chosen@example.invalid)
+mock_person third-own@std.yildiz.edu.tr 'Fizik'
+ytu_login third "$MOCK_USERNAME"
+link_action existing
+link_action send --data-urlencode username=third-chosen
+code=$(mail_code third.chosen@example.invalid)
+link_action verify --data-urlencode "code=$code"
+on_link_stage identifier && shows_error school_email_in_use ytuLinkSchoolEmailInUse \
+  || fail "the chosen account was not refused with its message ($(page_summary))"
+[[ $BODY != *'third.holder@example.invalid'* && $BODY != *'third-holder'* ]] || fail 'the refusal names the other account'
+[[ $(links "$chosen") == 0 && $(links "$third") == 0 ]] || fail 'a refused choice linked an account'
+link_action send --data-urlencode username=third-own@std.yildiz.edu.tr
+code=$(mail_code third.holder@example.invalid)
+link_action verify --data-urlencode "code=$code"
+[[ $LANDED == app && $(links "$third") == 1 && $(links "$chosen") == 0 ]] \
+  || fail "the account that has proven the address could not be linked ($(page_summary))"
+printf '  a third account has proven the School e-mail: the chosen one is refused, that one links passed\n'
+
+stage 'the profile page of a first login refuses an address typed as the username'
+local_person typed-holder typed.holder@example.invalid personalEmail=typed-own@std.yildiz.edu.tr \
+  personalEmailVerifiedAt=2026-10-01T00:00:00Z >/dev/null
+mock_person typed-own@std.yildiz.edu.tr 'Fizik'
+ytu_login typed "$MOCK_USERNAME"
+link_action new-account
+name_error=$(message_en usernameWithAtMessage)
+[[ -n $name_error && $BODY == *"value=\"$MOCK_USERNAME\""* && $BODY != *"$name_error"* ]] \
+  || fail "the profile page does not open with the name Microsoft sent and no error ($(page_summary))"
+# profile_page_keeps LABEL FIELD=VALUE...: the page comes back and the typed address opened no account.
+typed=somebody.else@std.yildiz.edu.tr
+profile_page_keeps() {
+  local label=$1 field fields=()
+  shift
+  for field in "$@"; do fields+=(--data-urlencode "$field"); done
+  follow "$JAR" "$(form_action kc-idp-review-profile-form)" "${fields[@]}"
+  [[ $LANDED == page && $BODY == *'id="kc-idp-review-profile-form"'* ]] || fail "$label: the profile page did not come back ($(page_summary))"
+  [[ -z $(user_by_username "$typed") && -z $(user_by_username "$MOCK_USERNAME") ]] || fail "$label: an account was opened"
+}
+# Keycloak reads the username from two fields; with this many fields the second one would win.
+many=()
+for ((n = 1; n <= 500; n++)); do many+=("field$n=x"); done
+for other in "username=$typed" "username=typed@example.invalid" "user.attributes.username=$typed" \
+  "both" "many"; do
+  case $other in
+    both) profile_page_keeps "$other" "username=$MOCK_USERNAME" "user.attributes.username=$typed" ;;
+    many) profile_page_keeps "$other" "username=$MOCK_USERNAME" "user.attributes.username=$typed" "${many[@]}" ;;
+    *) profile_page_keeps "$other" "$other" ;;
+  esac
+  [[ $BODY == *"$name_error"* ]] || fail "$other: an address typed as the username was not refused ($(page_summary))"
+done
+# The e-mail is view-only on this page: Keycloak itself refuses another one, under either name.
+for field in email user.attributes.email; do
+  profile_page_keeps "$field" "username=$MOCK_USERNAME" "$field=$typed" "${many[@]}"
+done
+follow "$JAR" "$(form_action kc-idp-review-profile-form)" --data-urlencode "username=$MOCK_USERNAME"
+[[ $LANDED == app ]] || fail "the name Microsoft sent was not accepted ($(page_summary))"
+[[ $(links "$(user_by_username "$MOCK_USERNAME" | jq -r .id)") == 1 ]] || fail 'the account with the name Microsoft sent has no link'
+printf '  profile page: an address typed as the username is refused in both fields, the name Microsoft sent is accepted passed\n'
 
 stage 'native resident passkey proof with explicit mediation'
 passkey_id=$(local_person b12-passkey passkey.b12@example.invalid)

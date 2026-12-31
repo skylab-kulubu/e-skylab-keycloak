@@ -13,6 +13,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -142,14 +144,104 @@ class LoginIdentifiersTest {
     }
 
     @Test
-    void oneAddressOfTwoPeopleIsAmbiguous() {
+    void oneProvenAddressOfTwoPeopleIsAmbiguous() {
         UserModel ada = person("ada");
+        when(ada.isEmailVerified()).thenReturn(true);
         when(users.getUserByEmail(realm, "shared@std.yildiz.edu.tr")).thenReturn(ada);
         UserModel bob = person("bob");
         school(bob, "shared@std.yildiz.edu.tr");
         ytuLinked(bob);
 
         assertInstanceOf(LoginIdentifiers.Ambiguous.class, resolve("shared@std.yildiz.edu.tr"));
+    }
+
+    @Test
+    void aSchoolEmailProvenByTheYtuLinkWinsOverAnotherPersonsUnverifiedPrimary() {
+        UserModel unproven = person("unproven");
+        when(users.getUserByEmail(realm, "ada@std.yildiz.edu.tr")).thenReturn(unproven);
+        UserModel ada = person("ada");
+        school(ada, "Ada@std.yildiz.edu.tr");
+        ytuLinked(ada);
+
+        LoginIdentifiers.Person match = assertPerson(resolve("ada@std.yildiz.edu.tr"));
+
+        assertSame(ada, match.user());
+        assertFalse(match.byKeycloakLookup(), "Keycloak's own lookup finds the other person");
+    }
+
+    @Test
+    void theOwnersUsernameDoesNotHideThatKeycloaksLookupFindsSomebodyElse() {
+        UserModel unproven = person("unproven");
+        when(users.getUserByEmail(realm, "ada@std.yildiz.edu.tr")).thenReturn(unproven);
+        UserModel ada = person("ada@std.yildiz.edu.tr");
+        when(users.getUserByUsername(realm, "ada@std.yildiz.edu.tr")).thenReturn(ada);
+        school(ada, "ada@std.yildiz.edu.tr");
+        ytuLinked(ada);
+
+        LoginIdentifiers.Person match = assertPerson(resolve("ada@std.yildiz.edu.tr"));
+
+        assertSame(ada, match.user());
+        assertFalse(match.byKeycloakLookup());
+    }
+
+    @Test
+    void anUnverifiedPrimaryGivesWayToNothingButASchoolEmailWithTheYtuLink() {
+        UserModel unproven = person("unproven");
+        when(users.getUserByEmail(realm, "x@std.yildiz.edu.tr")).thenReturn(unproven);
+        UserModel unlinked = person("unlinked");
+        school(unlinked, "x@std.yildiz.edu.tr");
+        assertSame(unproven, assertPerson(resolve("x@std.yildiz.edu.tr")).user());
+
+        UserModel personal = person("personal");
+        personal(personal, "x@std.yildiz.edu.tr", STAMP);
+        assertInstanceOf(LoginIdentifiers.Ambiguous.class, resolve("x@std.yildiz.edu.tr"));
+    }
+
+    @Test
+    void anUnverifiedPrimaryStaysWhenAnotherRouteProvesTheSamePerson() {
+        for (String route : List.of("username", "personal")) {
+            String address = route + "@std.yildiz.edu.tr";
+            UserModel holder = person("holder-" + route);
+            when(users.getUserByEmail(realm, address)).thenReturn(holder);
+            if ("username".equals(route)) {
+                when(users.getUserByUsername(realm, address)).thenReturn(holder);
+            } else {
+                personal(holder, address, STAMP);
+            }
+            UserModel ada = person("ada-" + route);
+            school(ada, address);
+            ytuLinked(ada);
+
+            assertInstanceOf(LoginIdentifiers.Ambiguous.class, resolve(address), route);
+        }
+    }
+
+    @Test
+    void anAmbiguousInputLogsTheNumberOfAccountsAndNeverTheInput() {
+        when(realm.getName()).thenReturn("e-skylab");
+        UserModel ada = person("ada");
+        when(ada.isEmailVerified()).thenReturn(true);
+        when(users.getUserByEmail(realm, "shared@std.yildiz.edu.tr")).thenReturn(ada);
+        UserModel bob = person("bob");
+        school(bob, "shared@std.yildiz.edu.tr");
+        ytuLinked(bob);
+        List<String> lines = new ArrayList<>();
+        Handler recorder = new Handler() {
+            @Override public void publish(LogRecord entry) { lines.add(entry.getMessage()); }
+            @Override public void flush() { }
+            @Override public void close() { }
+        };
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger(LoginIdentifiers.class.getName());
+        log.addHandler(recorder);
+        try {
+            resolve("shared@std.yildiz.edu.tr");
+        } finally {
+            log.removeHandler(recorder);
+        }
+
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).startsWith("sky_login_identifier_ambiguous realm=e-skylab accounts=2"), lines.get(0));
+        assertFalse(lines.get(0).contains("shared@") || lines.get(0).contains("ada") || lines.get(0).contains("bob"));
     }
 
     @Test

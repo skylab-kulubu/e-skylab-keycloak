@@ -84,6 +84,11 @@ const { getKcContextMock } = createGetKcContextMock({
   kcContextExtensionPerPage: {
     "sky-existing-account.ftl": { skyExistingAccountStage: "question" },
     "passkey-offer.ftl": {},
+    // The account a YTÜ link goes to, which the SPI adds to Keycloak's own page.
+    "link-idp-action.ftl": {
+      skyLinkAccountName: `${previewUser.firstName} ${previewUser.lastName}`,
+      skyLinkAccountAddress: "ayse.yilmaz@example.com"
+    },
     "sky-after-sign-up-school.ftl": { skyYtuLinkAvailable: true },
     "sky-after-sign-up-credentials.ftl": {},
     "sky-personal-email-offer.ftl": { skyOfferStage: "address", skyOfferCodeMinutes: "10" },

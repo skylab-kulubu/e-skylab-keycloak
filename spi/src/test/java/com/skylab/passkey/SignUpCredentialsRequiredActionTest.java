@@ -25,6 +25,21 @@ class SignUpCredentialsRequiredActionTest {
         assertEquals(java.util.Map.of("state","original-oidc-state"),f.clientNotes);
         verify(f.user,never()).addRequiredAction(anyString());
     }
+    @Test void aRefusedLinkIsExplainedOnPageTwoUntilThePageIsAnswered() {
+        var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.CREDENTIALS);
+        SignUpCredentialsRequiredAction.tellWhyNotLinked(f.auth,com.skylab.account.YtuLinkGuard.SCHOOL_EMAIL_IN_USE);
+        var form=f.required.form();
+        f.credentials.requiredActionChallenge(f.required);f.credentials.requiredActionChallenge(f.required); // A reload.
+        verify(form,times(2)).setError("ytuLinkSchoolEmailInUse");
+        f.body.putSingle(SignUpCredentialsRequiredAction.CHOICE,"skip");f.credentials.processAction(f.required);
+        verify(f.required).success();
+        assertFalse(f.authNotes.containsKey("sky-after-sign-up.not-linked"));
+    }
+    @Test void withoutARefusalPageTwoShowsNoError() {
+        var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.CREDENTIALS);
+        f.credentials.requiredActionChallenge(f.required);
+        verify(f.required.form(),never()).setError(anyString());
+    }
     @ParameterizedTest @ValueSource(strings={"unknown","SUCCESS",""})
     void unknownNativeStatusDoesNotAdvance(String status) {
         var f=new AfterSignUpFixture();f.start();f.stage(AfterSignUpState.Stage.LINK_PENDING);

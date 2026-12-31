@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.keycloak.authentication.authenticators.broker.util.SerializedBrokeredIdentityContext;
+import org.keycloak.broker.provider.AbstractIdentityProvider;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
 import org.keycloak.broker.provider.IdentityProviderMapper;
 import org.keycloak.models.FederatedIdentityModel;
@@ -143,6 +144,23 @@ class YtuLinkGuardTest {
         assertEquals(YtuLinkGuard.SCHOOL_EMAIL_IN_USE, YtuLinkGuard.refusal(session, realm, broker));
 
         verify(query).setParameter("subject", "subject");
+    }
+
+    @Test
+    void theDepartmentOfALinkedAccountIsReadBeforeTheLocksOfTheSecondRequest() {
+        KeycloakSessionFactory factories = session.getKeycloakSessionFactory();
+
+        YtuLinkGuard.checkFinishedFirstLogin(session, realm, user, broker, true);
+
+        var order = inOrder(factories, em);
+        order.verify(factories).getProviderFactory(IdentityProviderMapper.class, MicrosoftMapper.PROVIDER_ID);
+        order.verify(em).createNativeQuery(OwnershipKeys.TRY_LOCK_QUERY);
+
+        // Keycloak imports the department of an account this login opened before it asks here.
+        when(auth.getAuthNote(AbstractIdentityProvider.BROKER_REGISTERED_NEW_USER)).thenReturn("true");
+        clearInvocations(factories);
+        YtuLinkGuard.checkFinishedFirstLogin(session, realm, user, broker, false);
+        verify(factories, never()).getProviderFactory(IdentityProviderMapper.class, MicrosoftMapper.PROVIDER_ID);
     }
 
     @Test

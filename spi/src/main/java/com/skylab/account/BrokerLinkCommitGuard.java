@@ -108,7 +108,7 @@ public final class BrokerLinkCommitGuard {
             if (proof.expiresAt() <= Time.currentTime()) throw refused();
 
             takeProvenName(user, broker, proof.binding().firstName(), proof.binding().lastName());
-            // The department mapper may call Graph after this hook. The same fixed deadline is
+            // Keycloak's importers still run after this hook. The same fixed deadline is
             // checked in Keycloak's prepare phase, before the JPA transaction can commit the link.
             session.getTransactionManager().enlistPrepare(new AbstractKeycloakTransaction() {
                 @Override protected void commitImpl() {

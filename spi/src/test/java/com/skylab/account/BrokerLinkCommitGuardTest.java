@@ -58,6 +58,7 @@ class BrokerLinkCommitGuardTest {
         when(session.singleUseObjects()).thenReturn(store);
         when(session.getTransactionManager()).thenReturn(tx);
         when(session.users()).thenReturn(users);
+        when(session.identityProviders()).thenReturn(mock(IdentityProviderStorageProvider.class)); // No department to import.
         when(store.get(anyString())).thenAnswer(c -> entries.get(c.getArgument(0)));
         when(store.remove(anyString())).thenAnswer(c -> entries.remove(c.getArgument(0)));
         doAnswer(c -> entries.put(c.getArgument(0), Map.copyOf(c.getArgument(2))))

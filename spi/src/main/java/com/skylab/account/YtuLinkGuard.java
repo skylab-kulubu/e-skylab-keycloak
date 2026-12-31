@@ -109,6 +109,8 @@ public final class YtuLinkGuard {
         boolean opened = Boolean.parseBoolean(auth.getAuthNote(AbstractIdentityProvider.BROKER_REGISTERED_NEW_USER));
         String school = broker.getUserAttribute(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE);
         String asked = chosen ? school : opened ? foundFree(school, broker.getEmail()) : null;
+        // As in refusal(). Keycloak has already imported the department of an account this login opened.
+        if (!opened) MicrosoftMapper.readAhead(session, broker);
         String refusal = refusal(EmailAddressOwnership.provenByAnother(session, realm, user, broker.getIdpConfig().getAlias(),
                 broker.getId(), asked, OwnershipKeys.WAIT_MILLISECONDS));
         if (refusal != null) {

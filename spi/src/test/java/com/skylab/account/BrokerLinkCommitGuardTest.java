@@ -92,7 +92,11 @@ class BrokerLinkCommitGuardTest {
         IdentityProviderModel idp = new IdentityProviderModel();
         idp.setAlias("OBS"); idp.setEnabled(true);
         when(session.getProvider(LoginFormsProvider.class)).thenReturn(form);
-        when(form.createErrorPage(any())).thenAnswer(c -> Response.status(c.<Response.Status>getArgument(0)).build());
+        when(form.createErrorPage(any())).thenAnswer(c -> { // There is no JAX-RS runtime to build one.
+            Response page = mock(Response.class);
+            when(page.getStatus()).thenReturn(c.<Response.Status>getArgument(0).getStatusCode());
+            return page;
+        });
         broker = new BrokeredIdentityContext("subject", idp);
         broker.setAuthenticationSession(auth);
         broker.setUserAttribute("schoolEmail", "school@std.yildiz.edu.tr");

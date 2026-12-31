@@ -359,6 +359,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     confirmLinkIdpTitle: "Bu hesap zaten var",
     confirmLinkIdpReviewProfile: "Profili gözden geçir",
     confirmLinkIdpContinue: "Mevcut hesaba bağla",
+    confirmLinkEmailCode: "E-postana gelen kodla gir",
     emailLinkIdpTitle: "YTÜ hesabını bağla",
     emailLinkIdp1:
       "{1} adresi zaten bir SKY LAB hesabına ait. YTÜ girişini ({0}) bu hesaba bağlaman için talimatları e-postayla gönderdik.",
@@ -783,6 +784,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     confirmLinkIdpTitle: "This account already exists",
     confirmLinkIdpReviewProfile: "Review profile",
     confirmLinkIdpContinue: "Link to the existing account",
+    confirmLinkEmailCode: "Sign in with a code from your email",
     emailLinkIdpTitle: "Link your YTÜ account",
     emailLinkIdp1:
       "{1} already belongs to a SKY LAB account. We sent you an e-mail with instructions to link your YTÜ sign-in ({0}) to that account.",

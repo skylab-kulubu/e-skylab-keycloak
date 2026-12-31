@@ -42,7 +42,9 @@ bağlamayı engellemez; adresi yalnız yazmış biri gerçek sahibini durduramaz
   kodunu tükettiği için yenilemek işe yaramaz). Arada aynı YTÜ hesabı başka hesaba bağlandıysa
   bağlantı geri alınır ve kişi aynı metni görür. Bu, "hesabın var mı" sorusu kapalı realm'de de
   çalışır. Açılmış hesap bağlantısız ve adresi doğrulanmamış kalır; kişinin sonraki YTÜ girişi
-  bağlantının olduğu hesabı açar.
+  bağlantının olduğu hesabı açar. Kilit alınamadığı için bağlantı hiç yazılmadıysa sonraki YTÜ girişi
+  "Bu hesap zaten var" sayfasına gelir. O hesabın parolası olmayabilir; sayfadaki "E-postana gelen
+  kodla gir" giriş sayfasına götürür, kod hesabı açar ve adresini doğrular.
 - **Var olan hesabı seçen kişi.** "Evet, giriş yap ve bağla" ile seçilen hesaba, okul adresi üçüncü
   bir hesapta kanıtlıysa bağlantı yazılmaz. Kişi hesabını yazdığı sayfaya aynı metinle döner.
 - **Kapanmayan yollar.** Öbür hesaptaki doğrulanmamış birincil, bağlamadan sonra giriş koduyla ya da

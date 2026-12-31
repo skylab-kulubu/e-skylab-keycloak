@@ -87,6 +87,15 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
       <div className="sl-legacy-content">{children}</div>
       <BrokerLinkEscape kcContext={kcContext} i18n={i18n} />
 
+      {/* The account can have no password (its first YTÜ login stopped halfway): the login page's e-mail code opens it. */}
+      {kcContext.pageId === "login-idp-link-confirm.ftl" && (
+        <div className="sl-legacy-try-another-way">
+          <a id="sl-link-confirm-email-code" className="sl-text-button" href={url.loginRestartFlowUrl}>
+            {msgStr("confirmLinkEmailCode")}
+          </a>
+        </div>
+      )}
+
       {auth?.showTryAnotherWayLink && (
         <form
           id="kc-select-try-another-way-form"

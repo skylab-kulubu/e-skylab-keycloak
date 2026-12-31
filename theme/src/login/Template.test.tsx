@@ -145,7 +145,7 @@ describe("every Keycloak page renders inside the login page chrome", () => {
       ["delete-credential.ftl", ["#kc-accept", "#kc-decline"]],
       ["terms.ftl", ["#kc-terms-text", "#kc-accept", "#kc-decline"]],
       ["idp-review-user-profile.ftl", ["#kc-idp-review-profile-form", "#firstName"]],
-      ["login-idp-link-confirm.ftl", ["#kc-register-form", "#updateProfile", "#linkAccount"]],
+      ["login-idp-link-confirm.ftl", ["#kc-register-form", "#updateProfile", "#linkAccount", "#sl-link-confirm-email-code"]],
       ["login-idp-link-email.ftl", ["#instruction1", "#instruction2", "#instruction3"]],
       ["passkey-offer.ftl", ["#kc-passkey-offer-form", 'button[name="passkey-choice"][value="yes"]', 'button[name="passkey-choice"][value="no"]']],
       [

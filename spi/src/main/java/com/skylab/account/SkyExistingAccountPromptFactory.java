@@ -13,6 +13,7 @@ import org.keycloak.broker.provider.AbstractIdentityProvider;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
 import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.AuthenticationExecutionModel;
+import org.keycloak.models.Constants;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.RealmModel;
@@ -22,6 +23,7 @@ import org.keycloak.provider.ProviderConfigProperty;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /** Factories for the three narrowly scoped first-broker-login additions. */
 public class SkyExistingAccountPromptFactory implements AuthenticatorFactory {
@@ -106,13 +108,16 @@ public class SkyExistingAccountPromptFactory implements AuthenticatorFactory {
      * Keycloak signs people in by username or e-mail, so a username that is somebody's address would take
      * it from them. Only the name Microsoft sent may hold an {@code @}; any other one a person types on
      * the first login's profile page is refused there, before Keycloak stores it.
+     *
+     * <p>Keycloak reads the username from two fields, {@code username} and {@code user.attributes.username}.
+     * When both are posted, the number of posted fields decides which one it keeps, so both are checked.
      */
     private static boolean addressTypedAsUsername(AuthenticationFlowContext context,
                                                   SerializedBrokeredIdentityContext serialized) {
         MultivaluedMap<String, String> form = context.getHttpRequest().getDecodedFormParameters();
-        List<String> typed = form.get(UserModel.USERNAME);
-        if (typed == null || typed.stream().allMatch(name -> name == null || name.indexOf('@') < 0
-                || sentByMicrosoft(name, serialized))) return false;
+        if (Stream.of(UserModel.USERNAME, Constants.USER_ATTRIBUTES_PREFIX + UserModel.USERNAME)
+                .flatMap(field -> form.getOrDefault(field, List.of()).stream())
+                .allMatch(name -> name == null || name.indexOf('@') < 0 || sentByMicrosoft(name, serialized))) return false;
         context.challenge(context.form()
                 .setErrors(List.of(new FormMessage(UserModel.USERNAME, USERNAME_WITH_AT)))
                 .setAttribute(LoginFormsProvider.UPDATE_PROFILE_CONTEXT_ATTR, serialized)

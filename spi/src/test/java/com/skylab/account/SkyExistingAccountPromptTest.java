@@ -37,6 +37,7 @@ import org.mockito.ArgumentCaptor;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -318,12 +319,23 @@ class SkyExistingAccountPromptTest {
         new SkyExistingAccountPromptFactory.Review().create(session).action(context);
     }
 
-    @Test
-    void theProfilePageRefusesAUsernameThatIsAnAddressUnlessMicrosoftSentIt() {
+    private void postProfile(Map<String, String> fields) {
+        posted.clear();
+        fields.forEach(posted::putSingle);
+        new SkyExistingAccountPromptFactory.Review().create(session).action(context);
+    }
+
+    private Response profilePage() {
         when(form.setErrors(anyList())).thenReturn(form);
         when(form.setFormData(any())).thenReturn(form);
         Response page = mock(Response.class);
         when(form.createUpdateProfilePage()).thenReturn(page);
+        return page;
+    }
+
+    @Test
+    void theProfilePageRefusesAUsernameThatIsAnAddressUnlessMicrosoftSentIt() {
+        Response page = profilePage();
 
         for (String[] typed : new String[][]{{"victim@example.org"}, {" victim@example.org "}, {"@"}, {"ada", "victim@example.org"}}) {
             clearInvocations(context, form);
@@ -341,6 +353,56 @@ class SkyExistingAccountPromptTest {
             assertThrows(NullPointerException.class, () -> reviewProfile(typed));
         }
         verify(session, times(2)).getProvider(UserProfileProvider.class);
+    }
+
+    /** Keycloak strips "user.attributes." from posted names; its map order decides which username stays. */
+    @Test
+    void theProfilePageRefusesAnAddressInKeycloaksOtherUsernameFieldToo() {
+        Response page = profilePage();
+        String other = "user.attributes.username";
+        String microsoft = "school@std.yildiz.edu.tr";
+        Map<String, String> many = new HashMap<>(Map.of("username", microsoft, other, "victim@example.org"));
+        for (int field = 0; field < 500; field++) many.put("field" + field, "x");
+
+        for (Map<String, String> fields : List.of(
+                Map.of(other, "victim@example.org"),
+                Map.of("username", "ada.lovelace", other, "victim@example.org"),
+                Map.of("username", "victim@example.org", other, microsoft),
+                many)) {
+            clearInvocations(context, form);
+            postProfile(fields);
+            verify(context).challenge(page);
+            verify(form).setErrors(anyList());
+        }
+        verify(session, never()).getProvider(UserProfileProvider.class);
+
+        for (Map<String, String> fields : List.of(
+                Map.of(other, "ada.lovelace"),
+                Map.of(other, microsoft),
+                Map.of("username", microsoft, other, "ada.lovelace"))) {
+            assertThrows(NullPointerException.class, () -> postProfile(fields));
+        }
+        verify(session, times(3)).getProvider(UserProfileProvider.class);
+    }
+
+    /** The page opens with the name Microsoft sent, an address, in the field: only a change is refused. */
+    @Test
+    void theAddressMicrosoftPutInTheUsernameFieldGivesNoErrorUntilThePersonChangesIt() {
+        Response page = profilePage();
+        notes.put(AbstractIdpAuthenticator.ENFORCE_UPDATE_PROFILE, "true");
+        String prefilled = SerializedBrokeredIdentityContext
+                .readFromAuthenticationSession(auth, AbstractIdpAuthenticator.BROKERED_CONTEXT_NOTE).getUsername();
+        assertEquals("school@std.yildiz.edu.tr", prefilled);
+
+        new SkyExistingAccountPromptFactory.Review().create(session).authenticate(context);
+        verify(context).challenge(page);
+        verify(form, never()).setErrors(anyList());
+
+        assertThrows(NullPointerException.class, () -> reviewProfile(prefilled)); // On to Keycloak's own page.
+        verify(form, never()).setErrors(anyList());
+
+        reviewProfile("other." + prefilled);
+        verify(form).setErrors(anyList());
     }
 
     @Test

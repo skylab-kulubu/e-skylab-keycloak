@@ -915,16 +915,39 @@ local_person typed-holder typed.holder@example.invalid personalEmail=typed-own@s
 mock_person typed-own@std.yildiz.edu.tr 'Fizik'
 ytu_login typed "$MOCK_USERNAME"
 link_action new-account
-for typed in somebody.else@std.yildiz.edu.tr typed@example.invalid; do
-  [[ $BODY == *'id="kc-idp-review-profile-form"'* ]] || fail "the profile page is missing ($(page_summary))"
-  follow "$JAR" "$(form_action kc-idp-review-profile-form)" --data-urlencode "username=$typed"
-  [[ $BODY == *"$(message_en usernameWithAtMessage)"* ]] || fail "an address typed as the username was not refused ($(page_summary))"
-  [[ -z $(user_by_username "$typed") ]] || fail 'an address typed as the username opened an account'
+name_error=$(message_en usernameWithAtMessage)
+[[ -n $name_error && $BODY == *"value=\"$MOCK_USERNAME\""* && $BODY != *"$name_error"* ]] \
+  || fail "the profile page does not open with the name Microsoft sent and no error ($(page_summary))"
+# profile_page_keeps LABEL FIELD=VALUE...: the page comes back and the typed address opened no account.
+typed=somebody.else@std.yildiz.edu.tr
+profile_page_keeps() {
+  local label=$1 field fields=()
+  shift
+  for field in "$@"; do fields+=(--data-urlencode "$field"); done
+  follow "$JAR" "$(form_action kc-idp-review-profile-form)" "${fields[@]}"
+  [[ $LANDED == page && $BODY == *'id="kc-idp-review-profile-form"'* ]] || fail "$label: the profile page did not come back ($(page_summary))"
+  [[ -z $(user_by_username "$typed") && -z $(user_by_username "$MOCK_USERNAME") ]] || fail "$label: an account was opened"
+}
+# Keycloak reads the username from two fields; with this many fields the second one would win.
+many=()
+for ((n = 1; n <= 500; n++)); do many+=("field$n=x"); done
+for other in "username=$typed" "username=typed@example.invalid" "user.attributes.username=$typed" \
+  "both" "many"; do
+  case $other in
+    both) profile_page_keeps "$other" "username=$MOCK_USERNAME" "user.attributes.username=$typed" ;;
+    many) profile_page_keeps "$other" "username=$MOCK_USERNAME" "user.attributes.username=$typed" "${many[@]}" ;;
+    *) profile_page_keeps "$other" "$other" ;;
+  esac
+  [[ $BODY == *"$name_error"* ]] || fail "$other: an address typed as the username was not refused ($(page_summary))"
+done
+# The e-mail is view-only on this page: Keycloak itself refuses another one, under either name.
+for field in email user.attributes.email; do
+  profile_page_keeps "$field" "username=$MOCK_USERNAME" "$field=$typed" "${many[@]}"
 done
 follow "$JAR" "$(form_action kc-idp-review-profile-form)" --data-urlencode "username=$MOCK_USERNAME"
 [[ $LANDED == app ]] || fail "the name Microsoft sent was not accepted ($(page_summary))"
 [[ $(links "$(user_by_username "$MOCK_USERNAME" | jq -r .id)") == 1 ]] || fail 'the account with the name Microsoft sent has no link'
-printf '  profile page: an address typed as the username is refused, the name Microsoft sent is accepted passed\n'
+printf '  profile page: an address typed as the username is refused in both fields, the name Microsoft sent is accepted passed\n'
 
 stage 'native resident passkey proof with explicit mediation'
 passkey_id=$(local_person b12-passkey passkey.b12@example.invalid)

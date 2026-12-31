@@ -42,6 +42,8 @@ public final class YtuLinkGuard {
     public static final String SCHOOL_EMAIL_IN_USE = "ytuLinkSchoolEmailInUse";
     /** The message key when another request held the address or the Microsoft account for too long. */
     public static final String BUSY = "ytuLinkBusy";
+    /** The same in a first login's second request: Keycloak has spent its code, so a reload cannot repeat it. */
+    static final String FINISH_BUSY = "ytuFirstLoginBusy";
 
     private YtuLinkGuard() {
     }
@@ -90,8 +92,12 @@ public final class YtuLinkGuard {
 
     /**
      * The same question again in the first login's second request, where Keycloak has just inserted the
-     * link and the locks of the first request are gone. Never waits: that insert already holds a lock on
-     * the account's row. A refusal is an error page of its own, and rolls the link back.
+     * link and the locks of the first request are gone. A refusal is an error page of its own, and rolls
+     * the link back.
+     *
+     * <p>That insert already holds a lock on the account's row, which another tab of the same person can
+     * be waiting for while it holds the address. The wait is a retried try-lock with an end, so the two
+     * cannot block each other for good.
      *
      * <p>The School e-mail is asked when the person chose the account on the prompt ({@code chosen}) or
      * this login opened it with a free address. An account Keycloak itself found by that address is only
@@ -104,10 +110,10 @@ public final class YtuLinkGuard {
         String school = broker.getUserAttribute(IdentityResource.SCHOOL_EMAIL_ATTRIBUTE);
         String asked = chosen ? school : opened ? foundFree(school, broker.getEmail()) : null;
         String refusal = refusal(EmailAddressOwnership.provenByAnother(session, realm, user, broker.getIdpConfig().getAlias(),
-                broker.getId(), asked, OwnershipKeys.NO_WAIT));
+                broker.getId(), asked, OwnershipKeys.WAIT_MILLISECONDS));
         if (refusal != null) {
             session.getTransactionManager().setRollbackOnly();
-            throw new ErrorPageException(session, auth, status(refusal), refusal);
+            throw new ErrorPageException(session, auth, status(refusal), BUSY.equals(refusal) ? FINISH_BUSY : refusal);
         }
     }
 

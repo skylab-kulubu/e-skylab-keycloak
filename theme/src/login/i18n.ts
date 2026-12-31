@@ -447,6 +447,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     identityProviderAlreadyLinkedMessage: "Bu YTÜ hesabı zaten başka bir SKY LAB hesabına bağlı.",
     ytuLinkSchoolEmailInUse: "Bu okul adresiyle başka bir hesabın var. Onunla giriş yap.",
     ytuLinkBusy: "Şu an tamamlanamadı. Sayfayı yenileyip yeniden dene.",
+    ytuFirstLoginBusy: "Giriş tamamlanamadı. Biraz sonra yeniden giriş yap.",
     usernameWithAtMessage: "Kullanıcı adında @ olamaz."
   },
   en: {
@@ -870,6 +871,7 @@ const { useI18n, ofTypeI18n } = i18nBuilder.withThemeName<ThemeName>().withCusto
     identityProviderAlreadyLinkedMessage: "This YTÜ account is already linked to another SKY LAB account.",
     ytuLinkSchoolEmailInUse: "You already have another account with this school address. Sign in with that one.",
     ytuLinkBusy: "This could not be completed right now. Reload the page and try again.",
+    ytuFirstLoginBusy: "Your sign-in could not be completed. Sign in again in a moment.",
     usernameWithAtMessage: "A username cannot contain @."
   }
 }).build();

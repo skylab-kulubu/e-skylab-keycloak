@@ -268,9 +268,11 @@ class BrokerLinkCommitGuardTest {
             when(provenOwners.getResultList()).thenReturn(List.of("proven-meanwhile"));
             refusedWith(Response.Status.CONFLICT, YtuLinkGuard.SCHOOL_EMAIL_IN_USE);
             when(provenOwners.getResultList()).thenReturn(List.of());
-            when(subjectClaim.getSingleResult()).thenReturn(false);
-            refusedWith(Response.Status.SERVICE_UNAVAILABLE, YtuLinkGuard.BUSY);
-            when(subjectClaim.getSingleResult()).thenReturn(true);
+            // It waits like the first request; the interrupt ends the five seconds at once.
+            doAnswer(c -> { Thread.currentThread().interrupt(); return false; }).when(subjectClaim).getSingleResult();
+            refusedWith(Response.Status.SERVICE_UNAVAILABLE, YtuLinkGuard.FINISH_BUSY);
+            assertTrue(Thread.interrupted());
+            doReturn(false, true).when(subjectClaim).getSingleResult();
             assertDoesNotThrow(() -> check((s, r, u) -> snapshot()));
         }
         verify(linkOwners, atLeastOnce()).setParameter("exclude", "target");

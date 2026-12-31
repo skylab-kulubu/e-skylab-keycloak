@@ -16,8 +16,8 @@ import java.util.concurrent.TimeUnit;
  * same address or the same Microsoft account.
  *
  * <p>One order everywhere: the realm row (only the writers of {@link EmailAddressOwnership} that hold
- * it), then the address, then the Microsoft account, then the account's own row. A request that may
- * already hold an account's row does not wait ({@link #NO_WAIT}).
+ * it), then the address, then the Microsoft account, then the account's own row. A request that already
+ * holds an account's row either does not wait ({@link #NO_WAIT}) or gives up after the usual wait.
  *
  * <p>The lock is tried again and again instead of waited for in the database: a lock timeout there would
  * abort the transaction, and the person could not be answered any more.

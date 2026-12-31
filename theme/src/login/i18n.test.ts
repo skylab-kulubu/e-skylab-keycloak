@@ -80,6 +80,7 @@ const serverMessageKeys = [
   "identityProviderAlreadyLinkedMessage",
   "ytuLinkSchoolEmailInUse",
   "ytuLinkBusy",
+  "ytuFirstLoginBusy",
   "usernameWithAtMessage"
 ];
 
